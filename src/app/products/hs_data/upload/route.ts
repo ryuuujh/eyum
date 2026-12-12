@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { hs_error_text, hs_refresh_enabled, run_hs_worker, type HsUploadResult } from '@/features/products/hs_refresh';
+import { hs_write_blocked } from '@/features/products/hs_data';
 
 const MAX = 20_000_000;
 const back = (req: Request, q: Record<string, string>) =>
@@ -12,6 +13,8 @@ const back = (req: Request, q: Record<string, string>) =>
 
 export async function POST(req: Request) {
   if (!hs_refresh_enabled()) return back(req, { error: '갱신 작업자가 꺼져 있음' });
+  const blocked = await hs_write_blocked();
+  if (blocked) return back(req, { error: blocked });
   const form = await req.formData();
   const files = (['hsk', 'standard'] as const)
     .map((key) => [key, form.get(key)] as const)

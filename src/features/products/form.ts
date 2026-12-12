@@ -208,7 +208,7 @@ export const PRODUCT_TEXT_KEYS = [
 ] as const;
 export const EXPORT_TEXT_KEYS = [
   'hs6', 'hsk10', 'unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
-  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count',
+  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count', 'pallet_h_cm', 'pallet_kg',
 ] as const;
 export const PRODUCT_NUMBER_LABELS: Record<string, string> = {
   net_content_value: '총 내용량', servings_per_pack: '포장당 제공 횟수',
@@ -720,7 +720,7 @@ export function nutrition_value_issues(c: CompForm): Partial<Record<keyof Nutrit
   return issues;
 }
 
-export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition' | 'export'; field?: string; component_id?: string };
+export type FormIssue = { message: string; tab?: 'basic' | 'comps' | 'nutrition' | 'label' | 'export'; field?: string; component_id?: string };
 
 export function form_issues(f: ProductForm): FormIssue[] {
   const e: FormIssue[] = [];
@@ -749,6 +749,11 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const value = f.p[key as keyof ProductForm['p']];
     if (value.trim() && !(decimal_value(value) > 0)) e.push({ message: `${label}을(를) 0보다 큰 숫자로 입력 소수점은 점(.) 사용`, tab: 'basic', field: key });
   }
+  f.packaging.forEach((row, i) => {
+    if (!row.part.trim() && (row.material.trim() || row.separable)) {
+      e.push({ tab: 'label', message: `포장 재질 ${i + 1}행: 포장 부위 입력 필요. 안 쓰는 행은 재질과 분리 여부 비우기` });
+    }
+  });
   const bad_label = NUTRIENT_KEYS.filter((k) => f.label_nut.values[k].trim() !== '' && !(decimal_value(f.label_nut.values[k]) >= 0));
   if (bad_label.length) e.push({ message: `완제품 표시 영양정보는 0 이상의 숫자만 가능 (${bad_label.map((k) => LABEL_NUT_NAMES[k][0]).join(', ')}).`, tab: 'nutrition' });
   if (NUTRIENT_KEYS.some((k) => f.label_nut.values[k].trim() !== '') && !f.label_nut.basis.trim()) e.push({ message: '완제품 표시 영양정보의 기준 입력 (예: 1컵(110g)당)', tab: 'nutrition' });
@@ -926,7 +931,7 @@ export function next_statuses(f: ProductForm, before: ProductDetail | null, toda
 export const COPY_CLEARED_PRODUCT = ['name_ko', 'name_en', 'gtin', 'report_no', 'net_content_value', 'servings_per_pack',
   'pack_w_mm', 'pack_d_mm', 'pack_h_mm', 'label_w_mm', 'label_h_mm', 'outer_label_w_mm', 'outer_label_h_mm'] as const;
 export const COPY_CLEARED_EXPORT = ['unit_price', 'currency', 'units_per_ctn', 'ctn_net_kg', 'ctn_gross_kg', 'ctn_l_cm', 'ctn_w_cm', 'ctn_h_cm',
-  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count'] as const;
+  'unit_gross_g', 'pallet_l_cm', 'pallet_w_cm', 'pallet_layers', 'pallet_ctn_count', 'pallet_h_cm', 'pallet_kg'] as const;
 export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()): ProductForm {
   const from = to_form(d);
   const old_id = from.id;

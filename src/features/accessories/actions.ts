@@ -239,8 +239,11 @@ export async function save_accessory_info(id: string, f: FormData) {
       unitsPerCtn: merge(`${tag}입수`, `units_${o.optionId}`, num(o.unitsPerCtn)),
       ctnNetKg: merge(`${tag}순중량`, `net_${o.optionId}`, num(o.ctnNetKg)),
       ctnGrossKg: merge(`${tag}총중량`, `gross_${o.optionId}`, num(o.ctnGrossKg)),
+      // 12/12 채채: CI/PL용 원산지도 같은 표에서 (넣으면 확인됨)
+      ...(f.has(`origin_${o.optionId}`) ? { origin: merge(`${tag}원산지`, `origin_${o.optionId}`, o.origin ?? '') } : {}),
     };
-    const same = next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg);
+    const same = next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg)
+      && (next.origin === undefined || next.origin === (o.origin ?? ''));
     return same ? [] : [{ optionId: o.optionId, ...next }];
   });
   // 12/8 3차 리뷰: 옵션 하나짜리 화면에서 재질 · 용도를 고쳤는데 그사이 옵션이 추가됐으면, 고친 값을 조용히 버리지 않고 알린다
@@ -264,7 +267,7 @@ export async function save_accessory_info(id: string, f: FormData) {
   if (payload.option && only) Object.assign(expect_option(only.optionId), { material: only.material, purpose: only.purpose, optionName: only.optionName, code: only.code ?? '', shape: only.shape, size: only.size });
   for (const w of weights) {
     const o = a.options.find((x) => x.optionId === w.optionId);
-    if (o) Object.assign(expect_option(o.optionId), { unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg });
+    if (o) Object.assign(expect_option(o.optionId), { unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg, ...(w.origin !== undefined ? { origin: o.origin ?? '' } : {}) });
   }
   payload.expect = {
     id,

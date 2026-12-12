@@ -35,7 +35,8 @@ export async function persist_confirmed_fields(product_id: string, items: TodoIt
 /** 저장 한 번 = DB 함수 한 번 (중간에 실패하면 전부 취소). DB가 없으면 예시 데이터에 저장 */
 export async function persist(r: SaveRows, product_id: string, client = write_db(), expected_updated_at?: string,
   component_revisions: { id: string; updated_at: string }[] = [],
-  status_revisions: { entity_type: string; entity_id: string; field_key: string; updated_at: string | null }[] = []) {
+  status_revisions: { entity_type: string; entity_id: string; field_key: string; updated_at: string | null }[] = [],
+  previous_export?: { pallet_h_cm?: number | null; pallet_kg?: number | null } | null) {
   if (!client) {
     if ((expected_updated_at && S.sample_products.find((p) => p.id === product_id)?.updated_at !== expected_updated_at)
       || component_revisions.some((entry) => S.sample_components.find((c) => c.id === entry.id)?.updated_at !== entry.updated_at)
@@ -52,6 +53,14 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     if (error?.code === '42703' || error?.code === 'PGRST204') throw new ExtraNutritionColumnMissing();
     if (error) throw error;
   }
+  await check_pallet_columns(r, client);
+  // 이전 값은 저장 직전 서버 조회 결과다. 폼에서 두 칸을 지우는 경우도 변경으로 검사한다.
+  const changed = (['pallet_h_cm', 'pallet_kg'] as const).some(key =>
+    r.exportInfo && Object.hasOwn(r.exportInfo, key) &&
+    (previous_export === undefined || (r.exportInfo[key] ?? null) !== (previous_export?.[key] ?? null)));
+  if (changed && !await pallet_saved_with_product(client)) {
+    throw new SaveFeatureCheckFailed('DB가 팔레트 높이 · 무게를 제품과 함께 저장하지 못해 저장 못 함 (DB 담당자에게 마이그레이션 20261212000500 적용 요청). 입력값은 유지됨');
+  }
   // 사람이 '예 · 아니오'를 넣었는데 이 DB에는 저장할 칸이 없으면 저장 완료로 보이지 않게 막고 알린다 (12/2 리뷰: 저장은 성공인데 업그레이드 뒤 '미확인')
   const steamed_status = (id: string) => r.statuses.some((x) => x.entity_id === id && x.field_key === 'steamed' && (x.status !== 'missing' || x.wait_reason));
   const lost = has_col ? [] : r.components.filter((c) => (c.steamed && c.steamed !== '미확인') || steamed_status(c.id)).map((c) => c.name);
@@ -67,6 +76,34 @@ export async function persist(r: SaveRows, product_id: string, client = write_db
     : expected_updated_at || component_revisions.length
     ? await client.rpc('save_product_at_revision', { payload, expected_updated_at: expected_updated_at ?? null, component_revisions })
     : await client.rpc('save_product', { payload });
+  if (error) throw error;
+}
+
+// 구버전의 별도 UPDATE는 제품 수정 시각을 검사하지 못하므로 허용하지 않는다.
+async function pallet_saved_with_product(client: NonNullable<ReturnType<typeof write_db>>): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { data, error } = await client.rpc('product_save_features');
+    // 오류가 없어도 목록 모양이 아니면(null 등) 답을 못 받은 것으로 보고 다시 묻는다 (정상 답은 ['pallet'])
+    if (!error && Array.isArray(data)) return data.includes('pallet');
+    if (error && function_missing(error)) return false;
+  }
+  throw new SaveFeatureCheckFailed();
+}
+const function_missing = (error: { code?: string; message?: string }) =>
+  error.code === 'PGRST202' || error.code === '42883' || /could not find the function|function .* does not exist/i.test(error.message ?? '');
+export class SaveFeatureCheckFailed extends Error {
+  constructor(message = 'DB 저장 기능 확인 실패로 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장') { super(message); }
+}
+
+/** 12/11 팔레트 높이 · 무게: DB에 칸이 없는데 값을 넣었으면 저장 전에 막고 알림(아무것도 저장하지 않음) */
+export class PalletColumnMissing extends Error {
+  constructor() { super('DB에 팔레트 높이 · 무게 칸이 아직 없어 저장 못 함 (DB 담당자에게 마이그레이션 20261211000900 적용 요청). 입력값은 유지됨'); }
+}
+async function check_pallet_columns(r: SaveRows, client: NonNullable<ReturnType<typeof write_db>>) {
+  const e = r.exportInfo as (SaveRows['exportInfo'] & { pallet_h_cm?: number | null; pallet_kg?: number | null }) | null;
+  if (e?.pallet_h_cm == null && e?.pallet_kg == null) return;
+  const { error } = await client.from('product_export').select('pallet_h_cm, pallet_kg').limit(0);
+  if (error?.code === '42703' || error?.code === 'PGRST204') throw new PalletColumnMissing();
   if (error) throw error;
 }
 

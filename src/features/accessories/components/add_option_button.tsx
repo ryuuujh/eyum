@@ -53,7 +53,6 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
                 {about && <div className={cx("mt-0.5 text-xs text-slate-500")}>{about}</div>}
                 <label className={cx("mt-3 block")}><span className={cx(`block ${ui.label}`)}>목록에서 부를 이름</span>
                   <input className={cx(ui.input)} value={v.defaultName} placeholder="예: 종이" onChange={(e) => setV({ ...v, defaultName: e.target.value })} /></label>
-                <p className={cx("mt-1 text-xs text-slate-500")}>옵션이 둘이 되면 목록에 &quot;└ {v.defaultName || '이 이름'}&quot;처럼 따로 표시됨. HS: 그대로.</p>
               </div>
             )}
             <div className={cx(box)}>

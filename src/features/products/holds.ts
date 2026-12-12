@@ -5,6 +5,8 @@ import type { Change } from './change';
 import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count, weight_value } from './packaging_values';
 import { storage_condition_of } from './form';
+import { piece_bodies } from './read_compare';
+import { strip_unclear } from './word_check';
 
 const unit_of = (s?: string | null) => s?.match(/(g|mL)\b/)?.[1] ?? null;
 export const UNIT_HOLD = '구성품 단위가 변경되어 영양 기준(100g당 · 100mL당) 확인 불가';
@@ -156,5 +158,33 @@ export function enforce_product_name<T extends { name?: string; result?: { chang
     }
     // 담당자가 직접 푼 칸은 어떤 계산으로도 다시 체크하지 않는다
     return { ...it, hold, picked: picked.filter((k) => !(it.unpicked ?? []).includes(k)) };
+  });
+}
+
+/** 12/10 채채(Open Food Facts 측정): 원재료 목록에 [판독 불가]가 한두 곳만 있어도 칸 전체가 빠져 원재료 칸이 거의 늘 비었다.
+ *  원재료 칸만 읽은 원료와 [판독 불가] 자리를 함께 받아 미리 체크하지 않고 보류한다(빈 자리를 사진을 보고 채운 뒤 체크). 다른 칸은 전처럼 버린다 */
+export const UNCLEAR_INGREDIENTS_HOLD = '원재료 일부가 [판독 불가]. 사진을 보고 [판독 불가] 자리를 고친 뒤 체크';
+export function hold_unclear_ingredients(changes: Change[]): Change[] {
+  return changes.flatMap((c) => !c.value?.includes('[판독 불가]') ? [c]
+    : /^component:[^:]+:ingredients$/.test(c.key) ? [{ ...c, hold: c.hold ?? UNCLEAR_INGREDIENTS_HOLD }] : []);
+}
+
+/** 12/10 채채(Open Food Facts 측정): 조각 비우기를 항목 기준으로 바꿔 [판독 불가]가 3곳 이상인 조각도 칸 뽑기에 쓰게 되었다.
+ *  그런 흐린 조각은 또렷하게 적힌 글자도 틀릴 수 있어(홈런볼 품목보고번호에 0이 하나 더 붙음) 그 조각에서만 나온 값은 미리 체크하지 않는다 */
+export const BLURRY_PIECE_MIN = 3;
+export function hold_blurry_piece_values(changes: Change[], text: string): Change[] {
+  const k = (v: string) => strip_unclear(v, ' ').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  // 조각으로 자르지 않은 통사진(조각 머리 없음)은 사진 전체를 조각 하나로 본다 (자른 사진만 보류하면 같은 흐린 사진을 통째로 올렸을 때 새어 나감)
+  const bodies = piece_bodies(text);
+  const pieces = (bodies.length ? bodies : [{ piece: 1, count: text.split('[판독 불가]').length - 1, body: text }]).map((p) => ({ ...p, key: k(p.body) }));
+  const blurry = pieces.filter((p) => p.count >= BLURRY_PIECE_MIN);
+  if (!blurry.length) return changes;
+  return changes.map((c) => {
+    if (c.hold) return c;
+    const ev = k(c.evidence ?? '');
+    if (ev.length < 4) return c;
+    const from = blurry.filter((p) => p.key.includes(ev));
+    if (!from.length || pieces.some((p) => p.count < BLURRY_PIECE_MIN && p.key.includes(ev))) return c;
+    return { ...c, hold: bodies.length ? `흐린 글자가 ${from[0].count}곳인 조각(조각 ${from[0].piece})에서 읽은 값. 사진을 보고 맞으면 체크` : `흐린 글자가 ${from[0].count}곳인 사진에서 읽은 값. 사진을 보고 맞으면 체크` };
   });
 }
