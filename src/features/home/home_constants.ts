@@ -189,7 +189,7 @@ export function event_type_label(type: string, custom: CustomEventType[]) {
  */
 export const type_colors = {
   // 초록 바탕은 화면 공용 옅은 초록과 같은 계열 (그 전 막대 색)
-  green: { name: "초록", bg: "#e6f4ed", hover: "#d5ebdf", fg: "#1f6a35", dot: "#46a05c" },
+  green: { name: "초록", bg: "#e6efe7", hover: "#d6e4d8", fg: "#2f5b3a", dot: "#38643f" },
   blue: { name: "파랑", bg: "#e6eefb", hover: "#d5e2f7", fg: "#24569e", dot: "#4a7fd0" },
   purple: { name: "보라", bg: "#efeafb", hover: "#e2d9f6", fg: "#6b3aa6", dot: "#8466cf" },
   orange: { name: "주황", bg: "#fdefdf", hover: "#f9e0c4", fg: "#94470b", dot: "#e08a2e" },

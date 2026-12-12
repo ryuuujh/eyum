@@ -117,7 +117,7 @@
 }
 
 .state_badge[data-state="off"] {
-  background: #eef1f6;
+  background: #eff2f0;
   color: var(--color_muted);
 }
 
@@ -351,7 +351,7 @@
   display: inline-flex;
   padding: .125rem;
   border-radius: var(--radius_control);
-  background: #eef1f6;
+  background: #eff2f0;
 }
 
 .segment button {
@@ -505,7 +505,7 @@ a.category_chip:hover {
 }
 
 .resolved_chip {
-  background: #eef1f6;
+  background: #eff2f0;
   color: var(--color_muted);
 }
 
@@ -802,7 +802,7 @@ a.category_chip:hover {
 }
 
 .calendar_weekdays [data-weekday="0"] {
-  color: #c2410c;
+  color: #a9553c;
 }
 
 .calendar_weekdays [data-weekday="6"] {
@@ -833,7 +833,7 @@ a.category_chip:hover {
 }
 
 .calendar_day[data-outside] {
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .calendar_day[data-today] {
@@ -860,7 +860,7 @@ a.category_chip:hover {
 }
 
 .calendar_day[data-weekday="0"] .day_number {
-  color: #c2410c;
+  color: #a9553c;
 }
 
 .calendar_day[data-weekday="6"] .day_number {
@@ -868,7 +868,7 @@ a.category_chip:hover {
 }
 
 .calendar_day[data-outside] .day_number {
-  color: #a3afc0;
+  color: #abaeac;
 }
 
 .calendar_day[data-today] .day_number {
@@ -881,7 +881,7 @@ a.category_chip:hover {
   padding: 0 .3rem;
   border: 0;
   border-radius: .3rem;
-  background: #eef1f6;
+  background: #eff2f0;
   color: var(--color_muted);
   font-size: .625rem;
   font-weight: 700;
@@ -987,7 +987,7 @@ a.category_chip:hover {
 }
 
 .event_dot:hover {
-  background: #eef1f6;
+  background: #eff2f0;
 }
 
 .event_time {
@@ -1182,7 +1182,7 @@ a.notice_dialog_row:hover {
   width: 3.5rem;
   padding: .125rem 0;
   border-radius: .375rem;
-  background: #eef1f6;
+  background: #eff2f0;
   color: var(--color_muted);
   font-size: .6875rem;
   font-weight: 750;
@@ -1327,7 +1327,7 @@ a.notice_dialog_row:hover {
 .note_item {
   padding: .5rem .625rem;
   border-radius: var(--radius_control);
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .note_item + .note_item {
@@ -1368,7 +1368,7 @@ a.notice_dialog_row:hover {
 }
 
 .note_icon:hover, .note_icon:focus-visible {
-  background: #eef1f6;
+  background: #eff2f0;
   color: var(--color_text);
 }
 
@@ -1413,12 +1413,12 @@ a.notice_dialog_row:hover {
 }
 
 .note_confirm_cancel {
-  background: #eef1f6;
+  background: #eff2f0;
   color: var(--color_muted);
 }
 
 .note_confirm_cancel:hover, .note_confirm_cancel:focus-visible {
-  background: #e2e7ef;
+  background: #e4e7e5;
   color: var(--color_text);
 }
 
@@ -1441,7 +1441,7 @@ a.notice_dialog_row:hover {
 
 .note_item[data-resolved] .note_content {
   text-decoration: line-through;
-  text-decoration-color: #a3afc0;
+  text-decoration-color: #abaeac;
 }
 
 /* ---------------- 팝업·입력 ---------------- */
@@ -1623,7 +1623,7 @@ textarea.input {
   gap: var(--space_3);
   padding: var(--space_3);
   border-radius: var(--radius_control);
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .type_chip {
@@ -1694,7 +1694,7 @@ textarea.input {
   margin-top: var(--space_3);
   padding: var(--space_2) var(--space_3);
   border-radius: var(--radius_control);
-  background: #f7f9fc;
+  background: #f7faf8;
   font-size: .875rem;
   white-space: pre-wrap;
 }
@@ -2247,7 +2247,7 @@ textarea.input {
 }
 
 .type_row:hover {
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .type_remove {
@@ -2344,7 +2344,7 @@ textarea.input {
 }
 
 .type_row:hover {
-  background: #f4f7fb;
+  background: #f5f8f6;
 }
 
 /* 지금 고른 항목: 초록 글자와 연한 초록 배경 */
@@ -2358,7 +2358,7 @@ textarea.input {
   width: 1.375rem;
   height: 1.375rem;
   border-radius: .3125rem;
-  color: #8a99ad;
+  color: #959896;
   font-size: .6875rem;
 }
 
@@ -2366,7 +2366,7 @@ textarea.input {
   margin-right: .25rem;
   padding: 0 .375rem;
   border-radius: 999px;
-  background: #eef2f7;
+  background: #eff2f0;
   color: var(--color_muted);
   font-size: .625rem;
   font-weight: 600;
@@ -2391,7 +2391,7 @@ textarea.input {
 }
 
 .type_input::placeholder {
-  color: #9aa8b9;
+  color: #a4a7a5;
 }
 
 .type_input:focus {
@@ -2566,7 +2566,7 @@ textarea.input {
 }
 
 .country_search::placeholder {
-  color: #94a3b8;
+  color: #9fa2a0;
 }
 
 .country_search:focus {
@@ -2582,7 +2582,7 @@ textarea.input {
 }
 
 .country_option:hover, .country_option:focus-visible {
-  background: #f1f5f9;
+  background: #f2f5f3;
 }
 
 .country_option[aria-current] {
@@ -2590,7 +2590,7 @@ textarea.input {
 }
 
 .country_code {
-  color: #94a3b8;
+  color: #9fa2a0;
   font-size: .625rem;
   font-weight: 500;
 }
@@ -2598,7 +2598,7 @@ textarea.input {
 .country_hint {
   padding-top: .3125rem;
   font-size: .625rem;
-  color: #94a3b8;
+  color: #9fa2a0;
 }
 
 /* 공휴일 (싱가포르·프랑스): 날짜 숫자 옆에 [국가 코드] 이름을 작게, 넘치면 '…' (마우스를 올리면 전체) */
@@ -2608,7 +2608,7 @@ textarea.input {
 }
 
 .calendar_day[data-holiday]:not([data-outside], [data-today], [data-foreign-holiday]) .day_number {
-  color: #c2410c;
+  color: #a9553c;
 }
 
 .holiday_label {
@@ -2619,7 +2619,7 @@ textarea.input {
   align-items: center;
   gap: .375rem;
   overflow: hidden;
-  color: #c2410c;
+  color: #a9553c;
   font-size: .625rem;
   font-weight: 600;
   white-space: nowrap;
@@ -2641,7 +2641,7 @@ textarea.input {
 }
 
 .calendar_day[data-holiday][data-outside] .day_add {
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .calendar_day[data-holiday][data-today] .day_add {
@@ -2706,7 +2706,7 @@ textarea.input {
   padding: 0 .1875rem;
   border-radius: .1875rem;
   background: #fff1ea;
-  color: #c2410c;
+  color: #a9553c;
   font-size: .5625rem;
   font-weight: 700;
   line-height: .875rem;
@@ -2745,7 +2745,7 @@ textarea.input {
   width: .875rem;
   height: .875rem;
   place-items: center;
-  border: 1.5px solid #b8c2cf;
+  border: 1.5px solid #bec1bf;
   border-radius: .25rem;
   background: var(--color_surface);
   color: var(--color_surface);
@@ -2921,7 +2921,7 @@ textarea.input {
 }
 
 .date_nav:hover {
-  background: #f1f5f9;
+  background: #f2f5f3;
   color: var(--color_text);
 }
 
@@ -2941,7 +2941,7 @@ textarea.input {
 
 .date_weekday[data-weekday="0"],
 .date_day[data-weekday="0"] {
-  color: #c2410c;
+  color: #a9553c;
 }
 
 .date_weekday[data-weekday="6"],
@@ -2976,11 +2976,11 @@ textarea.input {
 }
 
 .date_day[data-outside] {
-  color: #b6c0cd;
+  color: #bcbfbd;
 }
 
 .date_day[data-active]::before {
-  background: #f1f5f9;
+  background: #f2f5f3;
 }
 
 .date_day[data-today]::before {
@@ -3016,7 +3016,7 @@ textarea.input {
 }
 
 .date_day:disabled {
-  color: #c8d0db;
+  color: #cdd0ce;
   cursor: not-allowed;
 }
 
@@ -3043,7 +3043,7 @@ textarea.input {
 }
 
 .strip_item:has(> .rate_open:not(:disabled)):hover {
-  background: #d8eee2;
+  background: #d6e4d8;
 }
 
 .strip_item:has(> .rate_open:focus-visible), .popover_rate:has(> .rate_open:focus-visible) {
@@ -3125,7 +3125,7 @@ textarea.input {
   gap: .125rem;
   padding: .75rem .875rem;
   border-radius: .75rem;
-  background: #f4f7fa;
+  background: #f4f7f5;
 }
 
 .rate_tile_label {
@@ -3181,7 +3181,7 @@ textarea.input {
   gap: .125rem;
   padding: .1875rem;
   border-radius: .625rem;
-  background: #eef2f6;
+  background: #eff2f0;
 }
 
 .rate_periods button {
@@ -3248,7 +3248,7 @@ textarea.input {
   padding: .5rem .875rem;
   border: 1px solid transparent;
   border-radius: .625rem;
-  background: #f4f7fa;
+  background: #f4f7f5;
   color: var(--color_text);
   font-size: 1.0625rem;
   font-variant-numeric: tabular-nums;
@@ -3289,7 +3289,7 @@ textarea.input {
 }
 
 .rate_grid {
-  stroke: #e8edf3;
+  stroke: #eaedeb;
   stroke-width: 1;
 }
 
@@ -3311,7 +3311,7 @@ textarea.input {
 }
 
 .rate_crosshair {
-  stroke: #9aa7b8;
+  stroke: #a3a6a4;
   stroke-width: 1;
 }
 
@@ -3428,7 +3428,7 @@ textarea.input {
 }
 
 .time_list li[data-active] {
-  background: #f1f5f9;
+  background: #f2f5f3;
 }
 
 .time_list li[aria-selected="true"] {
@@ -3662,14 +3662,14 @@ textarea.input {
     right: .25rem;
     gap: 0;
     border-radius: .375rem;
-    background: #f7f9fc; /* 메모 배경과 같게 (삭제 확인 글자가 길어져도 아래 글자와 섞이지 않게) */
+    background: #f7faf8; /* 메모 배경과 같게 (삭제 확인 글자가 길어져도 아래 글자와 섞이지 않게) */
     font-size: .6875rem;
   }
 
   .side_column .notes_card .scroll_list .note_icon {
     width: 1.25rem;
     height: 1.25rem;
-    color: #a3afc0;
+    color: #abaeac;
   }
 
   .side_column .notes_card .scroll_list .note_icon svg {
@@ -3805,11 +3805,11 @@ textarea.input {
 }
 
 .scope_option:hover, .scope_option:focus-visible {
-  background: #f1f5f9;
+  background: #f2f5f3;
 }
 
 .scope_option[aria-pressed="true"] {
-  background: var(--color_primary_tint, #e6f4ed);
+  background: var(--color_primary_tint, #e6efe7);
   color: var(--color_primary);
   font-weight: 650;
 }
@@ -3826,7 +3826,7 @@ textarea.input {
 }
 
 .scope_more[aria-expanded="true"] {
-  background: #f1f5f9;
+  background: #f2f5f3;
 }
 
 .scope_more[data-picked] {
@@ -3972,10 +3972,10 @@ textarea.input {
   padding: .3125rem;
   overflow-y: auto;
   border-radius: .625rem;
-  background: #f7f9fc;
+  background: #f7faf8;
   list-style: none;
   scrollbar-width: thin;
-  scrollbar-color: #c5cfdc transparent;
+  scrollbar-color: #cbcecc transparent;
 }
 
 .pick_option {
@@ -4737,14 +4737,14 @@ dialog .country_panel[data-fit] .pick_list_compact {
   align-self: center;
   padding: .0625rem .375rem;
   border-radius: .375rem; /* 알약 모양 → 팀 공통 버튼 모서리로 통일 (2026-12-09 담당자 요청) */
-  background: #eef1f6;
-  color: #55607a;
+  background: #eff2f0;
+  color: #5e615f;
   font-weight: 650;
   line-height: 1.4;
 }
 
 .clock_state[data-tone="day"] {
-  background: #d9f2e4;
+  background: #d6e4d8;
   color: #0b6b43;
 }
 
@@ -4767,7 +4767,7 @@ dialog .country_panel[data-fit] .pick_list_compact {
   background: var(--color_surface);
   box-shadow: 0 .625rem 1.75rem rgb(24 42 69 / 14%), 0 1px 3px rgb(24 42 69 / 8%);
   scrollbar-width: thin;
-  scrollbar-color: #c5cfdc transparent;
+  scrollbar-color: #cbcecc transparent;
 }
 
 .type_panel, .country_panel, .scope_panel, .time_list, .city_country_list {
@@ -4776,7 +4776,7 @@ dialog .country_panel[data-fit] .pick_list_compact {
 
 .type_panel :is(ul, ol), .country_panel :is(ul, ol), .scope_panel :is(ul, ol), .bell_panel :is(ul, ol) {
   scrollbar-width: thin;
-  scrollbar-color: #c5cfdc transparent;
+  scrollbar-color: #cbcecc transparent;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -4807,7 +4807,7 @@ dialog .country_panel[data-fit] .pick_list_compact {
 }
 
 .type_row:hover, .country_option:hover, .country_option:focus-visible, .scope_option:hover, .scope_option:focus-visible, .time_list li[data-active] {
-  background: #f1f5f9;
+  background: #f2f5f3;
 }
 
 .type_row[data-current], .country_option[aria-current], .scope_option[aria-pressed="true"], .time_list li[aria-selected="true"] {
@@ -4857,7 +4857,7 @@ dialog .country_panel[data-fit] .pick_list_compact {
     box-shadow: 0 .625rem 1.75rem rgb(24 42 69 / 14%), 0 1px 3px rgb(24 42 69 / 8%);
     color: var(--color_text);
     scrollbar-width: thin;
-    scrollbar-color: #c5cfdc transparent;
+    scrollbar-color: #cbcecc transparent;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -4894,7 +4894,7 @@ dialog .country_panel[data-fit] .pick_list_compact {
   .card select option:hover, .card select option:focus-visible, .dialog select option:hover, .dialog select option:focus-visible,
   .select option:hover, .select option:focus-visible, .select_small option:hover, .select_small option:focus-visible {
     outline: 0;
-    background: #f1f5f9;
+    background: #f2f5f3;
   }
 
   .card select option:checked, .dialog select option:checked, .select option:checked, .select_small option:checked {
@@ -5566,7 +5566,7 @@ textarea.input.auto_grow {
   }
 
   /* 시차(−1h)를 한 단계 키우고 진하게 (2026-12-09 담당자 요청: 너무 작음). 이름과 같거나 조금 큰 크기 */
-  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { color: #55607a; font-size: .75rem; line-height: 1; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { color: #5e615f; font-size: .75rem; line-height: 1; }
 
   @container (min-width: 10.5rem) {
     .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { font-size: .8125rem; }
@@ -5622,9 +5622,9 @@ textarea.input.auto_grow {
 
 .holiday_flag {
   padding: 0 .15625rem;
-  border: 1px solid #d5dbe5;
-  background: #f4f6fa;
-  color: #55607a;
+  border: 1px solid #d8dbd9;
+  background: #f4f7f5;
+  color: #5e615f;
   font-size: .53125rem;
   line-height: .75rem;
   letter-spacing: 0;
@@ -5692,7 +5692,7 @@ textarea.input.auto_grow {
 }
 
 .calendar_card .calendar_weekdays {
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .calendar_card .calendar_weekdays span {
@@ -5701,15 +5701,15 @@ textarea.input.auto_grow {
 
 .calendar_card .calendar_week + .calendar_week,
 .calendar_card .calendar_weekdays {
-  border-color: #e6ebf2;
+  border-color: #e8ebe9;
 }
 
 .calendar_card .calendar_day + .calendar_day {
-  border-left-color: #e6ebf2;
+  border-left-color: #e8ebe9;
 }
 
 .calendar_card .calendar_day[data-outside] {
-  background: #fafbfd;
+  background: #f9fcfa;
 }
 
 .calendar_card .event_bar {
@@ -5773,12 +5773,12 @@ textarea.input.auto_grow {
 /* (2026-12-09 다시 변경, 담당자 확인) 청록 → 사이드바·다른 탭과 같은 연두빛 초록(공용 옅은 초록). 오늘 칸에 바탕이 없어져 겹칠 걱정이 없음 */
 .calendar_card .event_bar {
   background: var(--color_primary_tint);
-  box-shadow: inset .1875rem 0 0 #3d9b78;
+  box-shadow: inset .1875rem 0 0 #38643f;
   color: var(--color_primary);
 }
 
 .calendar_card .event_bar:hover {
-  background: #d5ebdf;
+  background: #d6e4d8;
 }
 
 .calendar_card .event_bar[data-cont-before] {
@@ -5786,7 +5786,7 @@ textarea.input.auto_grow {
 }
 
 .calendar_card .event_dot::before {
-  background: #3d9b78;
+  background: #38643f;
 }
 
 /* 시각 칸 간격 고르기 (2026-12-09 담당자: 보기 별로 — 한 칸만 낮·밤 표시가 빠지고, 한국 칸은 이름과 시각이 붙어 있음)
@@ -5805,13 +5805,13 @@ textarea.input.auto_grow {
 }
 
 /* ================= HOME 전체 색 정돈 (2026-12-09 담당자 요청: 전체 UI를 깔끔하게, 색감도) =================
-   그 전에는 옅은 초록이 두 가지였다: 칩·배지·마우스 올림은 연두빛 초록(#e6f4ed), 캘린더 일정 막대는 청록(#dff3f1).
+   그 전에는 옅은 초록이 두 가지였다: 칩·배지·마우스 올림은 연두빛 초록(#e6efe7), 캘린더 일정 막대는 청록(#e6efe7).
    - 옅은 강조색을 청록 한 가지로: HOME 안에서만 옅은 초록 변수를 청록으로 바꾼다 (칩·배지·마우스 올림·테두리가 일정 막대와 같은 색).
      진한 초록(버튼·오늘 날짜·'오늘' 배지)은 서비스 기준색 그대로 → '진한 초록 = 누르는 것·오늘, 옅은 청록 = 표시'
    - 오늘 칸: 바탕을 채우지 않고 날짜 동그라미만 (청록 막대와 겹쳐 보이지 않게)
    - 목록 스크롤바: 화살표 달린 기본 모양 대신 가는 막대 */
-/* (2026-12-09 되돌림, 담당자 확인) HOME만 옅은 초록을 청록(#dff3f1 / #bfe3df)으로 바꾸던 것을 없앰:
-   사이드바·다른 탭과 같은 공용 연두빛 초록(globals.css의 #e6f4ed / #c6e3d5)을 그대로 쓴다. 옅은 초록은 여전히 한 가지 */
+/* (2026-12-09 되돌림, 담당자 확인) HOME만 옅은 초록을 청록(#e6efe7 / #bfe3df)으로 바꾸던 것을 없앰:
+   사이드바·다른 탭과 같은 공용 연두빛 초록(globals.css의 #e6efe7 / #c6e3d5)을 그대로 쓴다. 옅은 초록은 여전히 한 가지 */
 .clock_state[data-tone="day"] {
   background: var(--color_primary_tint);
   color: var(--color_primary);
@@ -5842,11 +5842,11 @@ textarea.input.auto_grow {
 
 .dashboard .scroll_list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: #cfd8e3;
+  background: #d5d8d6;
 }
 
 .dashboard .scroll_list::-webkit-scrollbar-thumb:hover {
-  background: #aebacb;
+  background: #b6b9b7;
 }
 
 /* 현지 시각: 낮·밤 알약 대신 시각 글자 색으로, 남는 자리에 '1시간 느림' (2026-12-09 담당자 요청)
@@ -5862,7 +5862,7 @@ textarea.input.auto_grow {
     display: none;
   }
 
-  /* 칸 바탕은 나누지 않는다(넣어 봤다가 되돌림, 담당자 확인). 시각 글자만: 낮 = 밝은 초록(#12a05c), 그 밖 = 본문 남색. 진한 초록·옅은 회색 조합에서 변경(담당자가 보여 준 예시 화면의 색 방식).
+  /* 칸 바탕은 나누지 않는다(넣어 봤다가 되돌림, 담당자 확인). 시각 글자만: 낮 = 밝은 초록(#38643f), 그 밖 = 본문 남색. 진한 초록·옅은 회색 조합에서 변경(담당자가 보여 준 예시 화면의 색 방식).
      밝은 초록과 어두운 남색으로 구분한다 */
   .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item[data-tone] .strip_value {
     color: var(--color_text);
@@ -5870,14 +5870,14 @@ textarea.input.auto_grow {
   }
 
   .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item[data-tone="day"] .strip_value {
-    color: #12a05c;
+    color: #38643f;
     font-weight: 700;
   }
 
   .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_full {
     flex: none;
     margin-left: .3125rem;
-    color: #55607a;
+    color: #5e615f;
     font-size: .6875rem;
     font-weight: 600;
     line-height: 1;
@@ -5944,8 +5944,8 @@ textarea.input.auto_grow {
 /* 메모의 관련 업무 칩(기타·바이어 요청 등)은 옅은 회색 (2026-12-09 담당자 질문: 칩 색을 더 깔끔하게)
    청록은 '상태'(작성 중)와 '누르면 이동'(탭에서 쓴 메모의 탭 이름 링크)에만 남긴다. 분류 이름까지 청록이면 줄마다 색 덩어리가 둘씩 생겨 어수선함 */
 .note_item span.category_chip {
-  background: #eef1f5;
-  color: #55607a;
+  background: #eff2f0;
+  color: #5e615f;
 }
 
 /* '오늘' 배지를 옅은 청록으로 (2026-12-09 담당자 확인): 진하게 칠한 것은 [+ 일정 등록] 하나만 남겨 강조가 흩어지지 않게.
@@ -5989,7 +5989,7 @@ span.day_number:hover {
   gap: .375rem;
   margin-top: .5rem;
   padding: .5rem .375rem .125rem;
-  border-top: 1px solid #e6ebf2;
+  border-top: 1px solid #e8ebe9;
 }
 
 .up_list .up_group:first-child {
@@ -6039,11 +6039,11 @@ span.day_number:hover {
   height: .3125rem;
   margin-top: .375rem;
   border-radius: 999px;
-  background: #b9c4d3;
+  background: #c0c3c1;
 }
 
 .up_dot[data-ongoing] {
-  background: #3d9b78;
+  background: #38643f;
 }
 
 .up_list .row_text {
@@ -6138,7 +6138,7 @@ span.day_number:hover {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #6b778c;
+  color: #747775;
   font-size: .5rem;
   font-weight: 700;
   letter-spacing: -.02em;
@@ -6246,7 +6246,7 @@ span.day_number:hover {
   flex: 1 1 auto;
   order: 1;
   height: 1px;
-  background: #e9edf3;
+  background: #eaedeb;
   content: "";
 }
 
@@ -6280,8 +6280,8 @@ span.day_number:hover {
   margin-left: 0;
   padding: 0 .25rem;
   border-radius: .25rem;
-  background: #f1f4f8;
-  color: #55607a;
+  background: #f2f5f3;
+  color: #5e615f;
   font-size: .625rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -6333,8 +6333,8 @@ span.day_number:hover {
 .upcoming_card .up_list .up_group[data-today] .up_group_label {
   padding: 0 .4375rem;
   border-radius: .375rem; /* 알약 모양 → 팀 공통 버튼 모서리로 통일 (2026-12-09 담당자 요청) */
-  background: #eef1f5;
-  color: #55607a;
+  background: #eff2f0;
+  color: #5e615f;
   font-size: .6875rem;
   line-height: 1.125rem;
 }
@@ -6351,7 +6351,7 @@ span.day_number:hover {
 }
 
 .upcoming_card .up_list .up_group[data-tone="week"]::after {
-  background: #d6e3f8;
+  background: #e0e3e1;
 }
 
 .upcoming_card .up_list .up_dot {
@@ -6360,7 +6360,7 @@ span.day_number:hover {
   height: .875rem;
   margin: 0 .0625rem 0 0;
   border-radius: 999px;
-  background: #d3dae4;
+  background: #d7dad8;
 }
 
 .upcoming_card .up_list li[data-tone="today"] .up_dot {
@@ -6376,7 +6376,7 @@ span.day_number:hover {
 }
 
 .upcoming_card .up_list .upcoming_row[data-ended] .up_dot {
-  background: #d3dae4;
+  background: #d7dad8;
   opacity: 1;
 }
 
@@ -6425,7 +6425,7 @@ span.day_number:hover {
 
 .upcoming_card.upcoming_card .up_list .up_group::after,
 .upcoming_card.upcoming_card .up_list .up_group[data-tone="week"]::after {
-  background: #e9edf3;
+  background: #eaedeb;
 }
 
 .upcoming_card.upcoming_card .up_list .up_group[data-tone="today"]::after {
@@ -6434,8 +6434,8 @@ span.day_number:hover {
 
 .upcoming_card.upcoming_card .up_list .up_group .up_group_dday,
 .upcoming_card.upcoming_card .up_list .up_dday {
-  background: #f1f4f8;
-  color: #55607a;
+  background: #f2f5f3;
+  color: #5e615f;
 }
 
 .upcoming_card.upcoming_card .up_list li .up_dot,
@@ -6446,11 +6446,11 @@ span.day_number:hover {
   height: .4375rem;
   margin: 0 .0625rem 0 0;
   border-radius: 999px;
-  background: var(--type_dot, #b9c4d3);
+  background: var(--type_dot, #c0c3c1);
 }
 
 .upcoming_card.upcoming_card .up_list .upcoming_row[data-ended] .up_dot {
-  background: var(--type_dot, #b9c4d3);
+  background: var(--type_dot, #c0c3c1);
   opacity: .55;
 }
 
@@ -6467,9 +6467,9 @@ span.day_number:hover {
    2. 묶음 제목과 첫 줄은 붙이고 묶음 사이는 벌려, 선·색 없이도 묶음이 나뉘게
    3. '오늘' 묶음 일정 제목만 한 단계 굵게 (색을 더 쓰지 않고 강조)
    4. 점 7px → 8px
-   5. D-n 칩 글자 한 단계 연하게 (#636e82, 칩 바탕 대비 4.66) */
+   5. D-n 칩 글자 한 단계 연하게 (#6b6e6c, 칩 바탕 대비 4.66) */
 .upcoming_card.upcoming_card .up_list .upcoming_row:hover {
-  background: #f3f5f8;
+  background: #f3f6f4;
 }
 
 .upcoming_card.upcoming_card .up_list .up_group {
@@ -6497,7 +6497,7 @@ span.day_number:hover {
 
 .upcoming_card.upcoming_card .up_list .up_group .up_group_dday,
 .upcoming_card.upcoming_card .up_list .up_dday {
-  color: #636e82;
+  color: #6b6e6c;
   font-weight: 500;
 }
 
@@ -6529,7 +6529,7 @@ span.day_number:hover {
   margin-left: -.375rem;
   padding: 0 .375rem;
   border-radius: .375rem;
-  background: #eef1f5;
+  background: #eff2f0;
   color: var(--color_text);
 }
 
@@ -6546,15 +6546,15 @@ span.day_number:hover {
 }
 
 .up_flat > li + li {
-  border-top: 1px solid #eef1f5;
+  border-top: 1px solid #eff2f0;
 }
 
 .up_chip {
   flex: none;
   width: 2.875rem;
   border-radius: .3125rem;
-  background: #f1f4f8;
-  color: #55607a;
+  background: #f2f5f3;
+  color: #5e615f;
   font-size: .6875rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -6612,7 +6612,7 @@ span.day_number:hover {
   flex: none;
   width: 1.125rem;
   margin-right: -.25rem;
-  color: #7a869a;
+  color: #838684;
   font-size: .625rem;
   font-weight: 700;
   letter-spacing: -.02em;
@@ -6625,7 +6625,7 @@ span.day_number:hover {
 
 /* 국가가 없는 일정: 코드 자리에 옅은 줄표. 두 글자 코드의 가운데쯤에 오도록 */
 .upcoming_card .up_list .up_cc[data-empty] {
-  color: #b3bccb;
+  color: #b9bcba;
   text-align: center;
   padding-right: .25rem;
 }
@@ -6746,7 +6746,7 @@ span.day_number:hover {
 
 .state_title {
   margin: 0;
-  color: #3d4a61;
+  color: #474a48;
   font-size: .8125rem;
   font-weight: 600;
   line-height: 1.4;
@@ -6754,7 +6754,7 @@ span.day_number:hover {
 
 .state_sub {
   margin: 0;
-  color: #7a869a;
+  color: #838684;
   font-size: .71875rem;
   line-height: 1.4;
 }
@@ -6784,7 +6784,7 @@ span.day_number:hover {
   gap: .25rem .5rem;
   margin: 0;
   padding: .25rem .375rem 0;
-  color: #7a869a;
+  color: #838684;
   font-size: .71875rem;
   line-height: 1.4;
 }
@@ -6798,7 +6798,7 @@ span.day_number:hover {
 
 /* 공휴일 안내도 같은 회색 (주황 글자였음) */
 .calendar_card .holiday_error {
-  color: #7a869a;
+  color: #838684;
 }
 
 /* [전체 보기] 창 단순화 (2026-12-10 담당자 요청): 칩 · 국가 코드 · 제목 ……… 날짜. 가운데 회색 '국가 · 유형' 글자는 뺌 */
@@ -6811,14 +6811,14 @@ span.day_number:hover {
 .up_flat_cc {
   flex: none;
   width: 1.25rem;
-  color: #7a869a;
+  color: #838684;
   font-size: .6875rem;
   font-weight: 700;
   letter-spacing: -.02em;
 }
 
 .up_flat_cc[data-empty] {
-  color: #b3bccb;
+  color: #b9bcba;
   text-align: center;
 }
 
@@ -6848,8 +6848,8 @@ span.day_number:hover {
 
 .detail_country {
   position: relative;
-  background: #eef1f5;
-  color: #55607a;
+  background: #eff2f0;
+  color: #5e615f;
 }
 
 .dialog .detail_title {
@@ -6865,7 +6865,7 @@ span.day_number:hover {
   gap: .5rem .75rem;
   padding: .75rem .875rem;
   border-radius: var(--radius_control);
-  background: #f7f9fc;
+  background: #f7faf8;
 }
 
 .dialog .detail_list dt {
@@ -6922,8 +6922,8 @@ span.day_number:hover {
   margin-left: .3125rem;
   padding: 0 .25rem;
   border-radius: .25rem;
-  background: #f1f4f8;
-  color: #55607a;
+  background: #f2f5f3;
+  color: #5e615f;
   font-size: .625rem;
   font-weight: 700;
   line-height: 1rem;
@@ -6939,7 +6939,7 @@ span.day_number:hover {
 }
 
 .up_flat_time[data-all_day] {
-  color: #9aa4b5;
+  color: #a1a4a2;
 }
 
 /* ================= HOME 전체 세부 맞춤 (2026-12-10 담당자 요청: 전체를 조화롭게) =================
@@ -7185,8 +7185,8 @@ span.day_number:hover {
    'CoA 번역'·'제품 관리'처럼 그 탭에서 쓴 메모의 칩도 '기타'와 같은 옅은 회색. 누르면 그 탭으로 가는 것은 그대로이고,
    마우스를 올리면 밑줄과 초록 글자로 누를 수 있음을 알린다 */
 .note_item.note_item .category_chip, .dialog .category_chip {
-  background: #eef1f5;
-  color: #55607a;
+  background: #eff2f0;
+  color: #5e615f;
 }
 
 .note_item.note_item a.category_chip:hover, .note_item.note_item a.category_chip:focus-visible {
@@ -7203,7 +7203,7 @@ span.day_number:hover {
   gap: .5rem;
   margin: 0;
   min-height: 2.625rem;
-  background: #f7f9fc;
+  background: #f7faf8;
   color: var(--color_text);
   font-size: .9375rem;
   cursor: default;
@@ -7302,7 +7302,7 @@ span.day_number:hover {
 
   /* 마우스를 올리면 회색 원 + 진한 글자 (빨강은 지우는 것처럼 보여 쓰지 않음 — 목록에서만 빼고 일정은 그대로, 2026-12-10 담당자) */
   .dialog select option .option_remove:hover {
-    background: #e2e8f0;
+    background: #e5e8e6;
     color: var(--color_text);
   }
 
@@ -7448,7 +7448,7 @@ span.day_number:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #9aa6b5;
+  color: #a2a5a3;
   font-size: .8125rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -7473,17 +7473,17 @@ span.day_number:hover {
 }
 
 .time_wheel .wheel_item[data-current][data-empty] {
-  color: #8a96a6;
+  color: #929593;
   font-weight: 600;
 }
 
 .time_wheel .wheel_item[aria-disabled] {
-  color: #d3d9e1;
+  color: #d6d9d7;
   cursor: default;
 }
 
 .time_wheel .wheel_item[aria-disabled]:hover {
-  color: #d3d9e1;
+  color: #d6d9d7;
 }
 
 .time_wheel .wheel_colon {
@@ -7498,8 +7498,8 @@ span.day_number:hover {
    바로 옆 메모 카드의 'CoA 번역' 칩(회색)과 같은 말이 다른 색으로 보이던 것을 맞춤. 홈의 초록은 캘린더 일정·[+ 일정 등록]처럼
    지금 할 일·누르는 것에만 남긴다. 크기(폭 64px·높이 20px·11px·굵기 700)는 그대로 */
 .work_row.work_row .status_chip {
-  background: #eef1f5;
-  color: #55607a;
+  background: #eff2f0;
+  color: #5e615f;
 }
 
 /* ================= 일정 유형 색 (2026-12-11 담당자 요청: 막대가 모두 초록이라 단조로움 → 유형마다 색, 팀이 고름) =================
@@ -7511,11 +7511,11 @@ span.day_number:hover {
 }
 
 .calendar_card.calendar_card.calendar_card .event_bar:hover {
-  background: var(--type_hover, #d5ebdf);
+  background: var(--type_hover, #d6e4d8);
 }
 
 .calendar_card.calendar_card.calendar_card .event_dot::before {
-  background: var(--type_dot, #3d9b78);
+  background: var(--type_dot, #38643f);
 }
 
 .detail_chips.detail_chips .type_chip {
@@ -7530,7 +7530,7 @@ span.day_number:hover {
   width: .5rem;
   height: .5rem;
   border-radius: 999px;
-  background: var(--type_dot, #3d9b78);
+  background: var(--type_dot, #38643f);
   vertical-align: .0625rem;
 }
 
@@ -7554,7 +7554,7 @@ span.day_number:hover {
 
 .type_row .type_color_button:hover, .type_row .type_color_button:focus-visible, .type_row .type_color_button[aria-expanded="true"] {
   outline: 0;
-  background: #e2e8f0;
+  background: #e5e8e6;
 }
 
 .type_row .type_color_button:disabled {
@@ -7580,7 +7580,7 @@ span.day_number:hover {
   margin: .125rem 0 .25rem;
   padding: .375rem .5rem;
   border-radius: .5rem;
-  background: #f4f7fb;
+  background: #f5f8f6;
   list-style: none;
 }
 
@@ -7591,7 +7591,7 @@ span.day_number:hover {
   border: 2px solid var(--color_surface);
   border-radius: 999px;
   background: var(--type_dot);
-  box-shadow: 0 0 0 1px #d3dae4;
+  box-shadow: 0 0 0 1px #d7dad8;
   cursor: pointer;
 }
 
@@ -7669,4 +7669,193 @@ span.day_number:hover {
 
 .calendar_card.calendar_card.calendar_card .event_dot:hover {
   background: var(--type_bg, var(--color_primary_tint));
+}
+
+/* ================= 서비스 전체 UI 규격 적용 (2026-12-11, 채채: 상준님 HOME 작업 뒤 이어서) =================
+   기준: 팀용 규격 문서(전체 UI 다듬기) — 강조 #38643f, 연한 강조 #e6efe7, 글자 #1c211f, 흐린 글자 #5d6461, 선 #e1e3e1,
+   화면 바탕 #f1f2f1, 흰 카드 모서리 24·테두리·그림자 없음, 안쪽 칸 #f1f2f1 모서리 14, 글씨체 Noto Sans KR, 일 #a9553c·토 #4a6ea8.
+   배치·기능은 그대로 두고 색·모양만 바꾼다. 앞 묶음들보다 우선하게 .dashboard를 겹쳐 쓴다. */
+.dashboard {
+  --color_primary: #38643f;
+  --color_primary_tint: #e6efe7;
+  --color_primary_border: #cfdccf;
+  --color_info: #4a6ea8;
+  --color_info_tint: #ebeeec;
+  --color_text: #1c211f;
+  --color_muted: #5d6461;
+  --color_border: #e1e3e1;
+  --color_surface: #fff;
+  --radius_card: 1.5rem;
+  --shadow_card: none;
+  color: var(--color_text);
+  font-family: var(--font_home_noto), "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
+/* HOME에서만 화면 바탕을 규격 회색으로 (제품 관리 탭과 같은 방식) */
+:global(.app_shell):has(.dashboard) :global(.main_content) {
+  background: #f1f2f1;
+}
+
+/* 흰 카드: 테두리·그림자 없이 모서리 24 */
+.dashboard.dashboard.dashboard .card {
+  border: 0;
+  border-radius: 1.5rem;
+  box-shadow: none;
+}
+
+.dashboard.dashboard.dashboard .card_head h2 {
+  font-size: .9375rem;
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+
+/* 환율·현지 시각 칸: 회색 안쪽 칸 모서리 14, 숫자 굵게 */
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .strip_card .strip_item {
+  border: 0;
+  border-radius: .875rem;
+  background: #f1f2f1;
+  box-shadow: none;
+}
+
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .strip_card .strip_item:has(> .rate_open:not(:disabled)):hover {
+  background: #e6efe7;
+}
+
+.dashboard.dashboard.dashboard .strip_value {
+  color: var(--color_text);
+  font-weight: 800;
+}
+
+/* 오르면 붉은 갈색, 내리면 파랑 (규격 상태색) */
+.dashboard.dashboard.dashboard .rate_change[data-dir="up"] {
+  color: #b2453f;
+}
+
+.dashboard.dashboard.dashboard .rate_change[data-dir="down"] {
+  color: #4a6ea8;
+}
+
+/* 캘린더: 일·토 색, 오늘 동그라미, 선 색 */
+.dashboard.dashboard.dashboard .calendar_weekdays [data-weekday="0"],
+.dashboard.dashboard.dashboard .calendar_day[data-weekday="0"] .day_number,
+.dashboard.dashboard.dashboard .calendar_day[data-holiday] .day_number {
+  color: #a9553c;
+}
+
+.dashboard.dashboard.dashboard .calendar_weekdays [data-weekday="6"],
+.dashboard.dashboard.dashboard .calendar_day[data-weekday="6"]:not([data-holiday]) .day_number {
+  color: #4a6ea8;
+}
+
+.dashboard.dashboard.dashboard .calendar_day[data-outside] .day_number {
+  color: #a7ada9;
+}
+
+.dashboard.dashboard.dashboard .calendar_day[data-today] .day_number,
+.dashboard.dashboard.dashboard .calendar_day[data-today][data-weekday] .day_number {
+  background: var(--color_primary);
+  color: #fff;
+}
+
+.dashboard.dashboard.dashboard .calendar_day[data-outside] {
+  background: #f7f8f7;
+}
+
+/* 2026-12-11 채채 시안(HomeFlowSide8 느낌) 맞춤: 흰 카드 안 회색 묶음 상자 */
+/* 다가오는 일정: 날짜 묶음마다 회색 둥근 상자 */
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list { gap: 0; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li { background: #f1f2f1; padding-left: .75rem; padding-right: .75rem; border: 0; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li.up_group { margin-top: .625rem; padding-top: .625rem; border-radius: .875rem .875rem 0 0; border: 0; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li.up_group:first-child { margin-top: 0; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li:not(.up_group):has(+ li.up_group),
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li:not(.up_group):last-child { border-radius: 0 0 .875rem .875rem; padding-bottom: .375rem; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li .upcoming_row { background: transparent; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_list > li .upcoming_row:hover { background: #e6efe7; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card .up_group::after { display: none; }
+/* 메모: 줄마다 회색 둥근 상자 */
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .notes_card .note_item { background: #f1f2f1; border: 0; border-radius: .875rem; padding: .75rem .875rem; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .notes_card .note_item + .note_item { margin-top: .5rem; border-top: 0; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .notes_card .source_chip, .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .notes_card .category_chip { background: #fff; border-color: transparent; }
+/* 캘린더: 둥근 테두리 안에 넣고 요일 줄은 회색 */
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card .calendar { border: 1px solid #e1e3e1; border-radius: .875rem; overflow: hidden; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card .calendar_weekdays { background: #f1f2f1; }
+/* 카드 머리의 '전체 보기' 같은 글자 버튼은 회색 알약 */
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .card_head :is(.link_button, .button_small) { border: 0; min-height: 0; height: auto;  background: #f1f2f1; color: #1c211f; border-radius: 999px; padding: .25rem .75rem; font-size: .75rem; font-weight: 600; text-decoration: none; }
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .card_head :is(.link_button, .button_small):hover { background: #e6efe7; }
+
+
+/* 2026-12-12 채채: 위 띠는 한 줄(캔버스 StripOneLine). 칸 높이 36·모서리 10, 환율=코드(작게)·값·등락, 현지 시각=이름·시차 왼쪽, 시각 오른쪽 */
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item { box-sizing: border-box; height: 2.25rem; min-height: 2.25rem; border-radius: .625rem; padding: 0 .75rem; background: #f1f2f1; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item) .strip_label { font-size: .6875rem; font-weight: 700; color: #5d6461; margin-right: .4375rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .strip_value { font-size: .9375rem; font-weight: 800; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .strip_empty { font-size: .75rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .rate_change { font-size: .6875rem; font-weight: 700; margin-left: .4375rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item { display: flex; align-items: center; justify-content: flex-start; gap: .375rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .strip_label { order: 1; display: flex; align-items: baseline; gap: .375rem; min-width: 0; margin: 0; font-size: .75rem; font-weight: 700; color: #1c211f; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .city_name { position: static; transform: none; translate: 0 0 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { margin: 0; font-size: .6875rem; font-weight: 500; color: #5d6461; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_line { order: 2; margin-left: auto; display: flex; align-items: center; gap: .375rem; height: auto; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item > .remove_button { order: 3; }
+  /* 출처·연결 안내 글은 띠에서 빼고 '환율' 제목의 마우스 설명으로 (오류일 때만 띠에 남김) */
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .card_note, .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .state_line:not([role="alert"]) { display: none; }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item) { display: flex; align-items: center; justify-content: center; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item) .rate_open { display: flex; align-items: center; justify-content: center; gap: 0; min-width: 0; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .strip_label, .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .city_name { flex: none; overflow: visible; text-overflow: clip; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .strip_name { display: none; }
+  @container (max-width: 7rem) {
+    .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { display: none; }
+  }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item) .rate_open { background: transparent; border: 0; box-shadow: none; padding: 0; height: 100%; }
+}
+@media (min-width: 1201px) {
+  @container (max-width: 9.5rem) {
+    .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_state { display: none; }
+  }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { display: inline; width: auto; min-width: 0; flex: none; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_full, .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_diff { display: none; }
+  @container (max-width: 7rem) {
+    .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_short { display: none; }
+  }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .city_name { width: auto; min-width: 0; text-align: left; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_state { display: inline-block; }
+  @container (max-width: 9.5rem) {
+    .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item .clock_state { display: none; }
+  }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item > .remove_button { position: static; inset: auto; transform: none; flex: none; order: 3; margin-left: .25rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item):has(> .remove_button) .rate_open { flex: 1 1 auto; }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:has(> .remove_button) { gap: .375rem; padding-right: .375rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card:has(.clock_item > .remove_button) .clock_item :is(.clock_short, .clock_state) { display: none; }
+}
+@media (min-width: 1201px) {
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item:has(> .remove_button) { padding-left: .5rem; padding-right: .25rem; gap: .25rem; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .clock_item > .remove_button { margin-left: 0; }
+}
+/* 2026-12-12 채채: 다가오는 일정 열 넓게. 캔버스 새 판(사이드바 220·위 고정 바 없음)에서 오른쪽 열 330px ≈ 본문의 29% → 같은 비율.
+   위 고정 바가 없어지면 높이만 늘어나고(캘린더가 남는 높이를 씀) 이 비율은 그대로 맞음 */
+.dashboard.dashboard.dashboard.dashboard .middle_row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) calc(max(18rem, (100% - var(--home_side_extra, 0px)) * .29) + var(--home_side_extra, 0px) * .5);
+}
+@media (min-width: 1201px) {
+  /* 칸이 좁을 때 양쪽이 잘리지 않게: 넘치면 왼쪽부터 채움 */
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item), .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item:not(.clock_item) .rate_open { justify-content: safe center; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .rate_change { flex: none; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .strip_value { flex: none; }
+  .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .rate_change .rate_amount { display: inline; }
+  @container (max-width: 9.5rem) {
+    .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .rate_change .rate_amount { display: none; }
+    .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_card .strip_item .rate_change { margin-left: .3125rem; }
+  }
 }
