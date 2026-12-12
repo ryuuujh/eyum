@@ -58,8 +58,8 @@ test('FR 원재료 확인에도 무게 순서·첨가물 기능명+이름/E 번�
   assert.ok(fr.findIndex(x => x.id === 'fr_ingredient_names') < fr.findIndex(x => x.id === 'compound_ingredients') && fr.findIndex(x => x.id === 'compound_ingredients') < fr.findIndex(x => x.id === 'fr_quid'), '원재료 줄 맨 앞');
   assert.ok(!output_checks('sg', 'unit', { sg_nutrition_held: false }).some(x => x.id === 'fr_ingredient_names'));
   const eu = 'https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:02011R1169-20250401';
-  // 2026-12-12(FR 출처 정리 §101): DGCCRF 표시 안내가 붙는다.
-  assert.deepEqual(basis_links(c.basis).map(b => b.href), [`${eu}#art_18`, `${eu}#anx_VII`, 'https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/etiquetage-des-denrees-alimentaires-les-regles-connaitre']);
+  // 2026-12-12(FR 출처 정리 §101): DGCCRF 표시 안내가 붙는다. 2026-12-13(§118): 제20·21조·부속서 II 원문 대조로 근거를 더했다.
+  assert.deepEqual(basis_links(c.basis).map(b => b.href), [`${eu}#art_18`, `${eu}#art_20`, `${eu}#art_21`, `${eu}#anx_II`, `${eu}#anx_VII`, 'https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/etiquetage-des-denrees-alimentaires-les-regles-connaitre']);
 });
 
 import { validate_product } from '../adapters/product_validator.ts';

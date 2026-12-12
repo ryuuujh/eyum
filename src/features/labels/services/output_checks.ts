@@ -81,10 +81,28 @@ export function omitted_conditional_keys(country: LabelCountry, pack: LabelPack,
 // ②·④와 넣은 물은 이미 있어 ①·③만 더했다. 등록 순서가 실제 투입 무게 순서인지, 첨가물을 어떤 이름으로 적었는지는 자료로 판정할 수 없어 담당자가 확인한다.
 function ingredient_names_check(country: LabelCountry): OutputCheck {
   return country === 'fr'
-    ? { id: 'fr_ingredient_names', title: '원재료 순서·이름', required: true,
-      label: '원재료: 제조 시 투입 무게가 많은 순서로 기재(넣은 물 포함) · 첨가물: 기능명 + 이름 또는 E 번호로 기재(예: "acidifiant : acide citrique", "acidifiant : E330") · 다르면 제품 관리 원재료 또는 미리보기에서 수정',
-      note: '넣은 물: 완제품 무게 기준 순서, 완제품 무게의 5% 이하면 생략 가능(고기·생선·조개류 등 제외) · 일반 명칭: 부속서 VII Part B 범주명만 사용 가능 · 식물성 기름: 식물 이름 병기(예: huile végétale (colza))',
-      basis: 'EU 1169/2011 제18조 · 부속서 VII Part A·B·C · DGCCRF 표시 안내' }
+    // 2026-12-13(담당자 요청 — 원재료 줄 원문 대조): 원재료 줄을 쓸 때 알아야 할 조건을 이 확인에 모두 보인다.
+    //  원문 확인(EUR-Lex 1169/2011 통합본 2025-04-01, 영·불): 제18조 제1~4항, 제20조, 제21조 제1항, 부속서 II, 부속서 VII Part A·B·C·D.
+    //  복합 원재료(Part E)·함량(제22조·부속서 VIII)·첨가물 추가 문구(부속서 III)는 원재료 줄의 다른 확인에 있다.
+    ? { id: 'fr_ingredient_names', title: '원재료 표시 확인', required: true,
+      label: [
+        '"Ingrédients" 제목으로 시작',
+        '모든 원재료를 제조에 넣을 때의 무게가 많은 순서로 기재',
+        '넣은 물: 완제품에 남은 무게 기준으로 순서를 정해 기재, 완제품의 5% 이하면 생략 가능',
+        '완제품의 2% 미만 원재료는 순서와 관계없이 다른 원재료 뒤에 기재 가능',
+        '원재료는 구체적인 이름으로 기재, 범주명(sucre·sirop de glucose·amidon·épices 등)은 부속서 VII Part B 범주만 사용 가능',
+        '정제 식물성 기름·지방을 묶어 적으면 바로 뒤에 식물 이름 기재(예: huiles végétales (colza, tournesol)), 경화유는 "totalement hydrogénée"·"partiellement hydrogénée" 기재',
+        '첨가물: 기능명 + 이름 또는 E 번호로 기재(예: "acidifiant : acide citrique", "acidifiant : E330"), 여러 기능이면 이 식품에서의 주된 기능',
+        '향료: "arôme(s)" 또는 더 구체적인 이름, 훈연 향은 "arôme de fumée", "naturel"은 규칙 1334/2008 제16조 요건을 갖출 때만 사용',
+        '나노 원재료: 이름 뒤에 "[nano]" 기재',
+        '알레르기 원재료(부속서 II 14종): 부속서 II 이름과 분명히 연결되게 기재(예: "sauce soja (soja, blé)"), 그 이름을 굵게 등으로 강조(앱이 굵게 표시한 이름이 맞는지 확인)',
+        '같은 알레르기 원료에서 나온 원재료·가공보조제가 여럿이면 각각 표시',
+        '생략 가능: 완제품에서 기능이 없는 이월 첨가물, 가공보조제, 건조 원재료 복원용 물(단, 알레르기 원료에서 나온 것은 생략 불가)',
+        '다르면 제품 관리 원재료 또는 미리보기에서 수정',
+        '모두 맞으면 체크',
+      ].join(' · '),
+      note: '넣은 물 무게 = 완제품 무게 - 다른 원재료 무게 합계 · 5% 이하 생략 예외: 고기·고기 조제품·비가공 수산물·비가공 쌍각류 조개 · 농축·건조 원재료를 제조 중 복원: 농축·건조 전 무게 순서 가능 · 물을 넣어 먹는 농축·건조 식품: 복원한 제품 기준 순서 가능("ingrédients du produit reconstitué" 등 문구 함께) · 향신료·허브 혼합물이나 과일·채소 혼합물은 "en proportion variable" 조건으로 순서 예외 · 부속서 II 제외 예: 밀 원료 포도당 시럽(덱스트로스 포함)·말토덱스트린, 보리 원료 포도당 시럽, 증류주(에틸알코올 포함) 제조용 곡물, 완전 정제 대두유·대두 지방 · 표기 예: "Ingrédients : gâteaux de riz coréens 65 % (riz, eau, sel), sauce pimentée (gochujang (sirop de glucose, piment rouge en poudre, riz, sel), sucre, sauce soja (eau, soja, blé, sel)), acidifiant : E330."',
+      basis: 'EU 1169/2011 제18조 · 제20조 · 제21조 · 부속서 II · 부속서 VII Part A·B·C·D · DGCCRF 표시 안내' }
     : { id: 'sg_ingredient_names', title: '원재료 순서·이름', required: true,
     label: '원재료: 제조 시 투입 무게가 많은 순서로, 실제 이름으로 기재 · 첨가물: 화학명(예: citric acid) 또는 INS 번호(예: INS 330)로 기재 · 다르면 제품 관리 원재료 또는 미리보기에서 수정',
     note: '일반 명칭(vegetable oil·sugar·emulsifier·colouring 등): 식품규정 First Schedule 명칭만 실제 이름·번호 대신 사용 가능 · 예: "emulsifier (INS 322(i)), citric acid (INS 330)" 또는 "emulsifier, INS 330"',
