@@ -5,7 +5,7 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import { drop_source_page_breaks, with_break_image_room, block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
+import { opened_blocks, with_break_image_room, block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
 import { original_file, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 import { label_tab_stops, text_em } from "./coa_label_tabs";
@@ -27,8 +27,9 @@ export function clean_file_base(name: string) {
 
 export function export_data(original: CoaOriginal, translation: CoaTranslation): ExportData {
   return {
-    // 승인 전 문서는 옛 자동 쪽 나누기(원본 쪽 시작)를 빼고 내보낸다 — 열지 않고 바로 내보내도 화면과 같게 (2026-12-12 리뷰 7). 승인본과 담당자가 넣은 쪽 나누기는 그대로
-    blocks: translation.status === "approved" ? translation.blocks : drop_source_page_breaks(translation.blocks),
+    // 편집 화면에 올릴 때와 같은 정리를 거친다 — 열지 않고 바로 내보내도 화면·미리보기와 같게 (2026-12-12 리뷰 7·재검토 C).
+    // 승인 전 문서는 옛 자동 쪽 나누기(원본 쪽 시작)를 빼고, 승인본과 담당자가 넣은 쪽 나누기는 그대로
+    blocks: opened_blocks(translation.blocks, translation.status === "approved", translation.target_lang, original.source_text),
     // 기본 이름: 보관함에서 바꾼 성적서 이름·번역본 이름이 들어간다. 내보내기 창에서 그때그때 바꿀 수 있다
     file_base: clean_file_base(`${original.title}_${translation.target_lang}_번역본${translation.label ? `_${translation.label}` : ""}`),
     target_lang: translation.target_lang,

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, drop_source_page_breaks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, with_saved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
@@ -396,7 +396,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
       set_target_lang(chosen);
       set_saved(record);
       // 처음 번역이 없는 예전 번역본은 연 때의 글을 기준으로 삼아, 그 뒤에 바뀐 낱말을 '저장된 번역과 다름'으로 보인다
-      set_work(record ? { blocks: with_label_tabs(with_signature_lines(with_saved_baseline(without_signature_kind(record.status === "approved" ? record.blocks : drop_source_page_breaks(strip_approved_baseline(record.blocks)), chosen)), item.source_text)), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
+      set_work(record ? { blocks: opened_blocks(record.blocks, record.status === "approved", chosen, item.source_text), country: record.country, label: record.label, ai_model: record.ai_model } : { blocks: [], country: suggested_country(chosen, country), label: "", ai_model: null });
       set_doc_gen((n) => n + 1);
       set_dirty(false);
       set_message(null);
@@ -907,7 +907,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     }
     const data = export_data(original, record);
     // 쪽 경계에 걸친 그림은 미리보기가 계산한 자리로 — 출력에만 쓰고 문서는 그대로 (리뷰 6)
-    export_as(kind, { ...data, blocks: with_image_fix(data.blocks, image_fix.current) });
+    // 화면(편집·미리보기)에 떠 있는 문서를 그대로 내보낸다 — 방금 저장했거나 고치지 않은 문서라 저장본과 내용이 같고, 미리보기가 본 문서와 글자 하나까지 같다 (재검토 C)
+    export_as(kind, { ...data, blocks: with_image_fix(work_ref.current.blocks, image_fix.current) });
   }
 
   /** 지금 작업 중인 CoA를 닫고 초기 화면으로 (원본·번역본은 보관함에 그대로 남는다) */

@@ -154,8 +154,15 @@ export function merge_twin_lines(blocks: DocBlock[]): DocBlock[] {
       before && before.kind !== "table" && block.kind !== "table" && text_kind(before) && text_kind(block) &&
       key(block.target).length > 0 && key(block.target).length <= 80 && /\p{L}/u.test(block.target) &&
       key(before.target) === key(block.target) && key(before.source) !== key(block.source) &&
+      // 병기 줄로 볼 수 있는 것만: 한 줄이 이미 번역 언어로 쓰여 있거나(원문 = 번역문), 둘 다 제목·소제목일 때.
+      // 원문이 다른 두 문단이 같은 번역을 받은 것만으로는 합치지 않는다 ('Đạt'·'Không đạt'가 둘 다 'Passed'면 둘째 결과가 사라진다)
+      (key(before.source) === key(block.target) || key(block.source) === key(block.target) || (before.kind !== "paragraph" && block.kind !== "paragraph")) &&
       // 수치가 든 줄은 합치지 않는다 (PR 리뷰 2026-12-12 — 'Số: 12'·'No: 12'를 합치면 원문에는 12가 두 번, 번역에는 한 번이라 '(빠짐) → 12'가 떴음)
       !/\p{N}/u.test(`${before.source}${block.source}${block.target}`) &&
+      // 시험 결과가 있는 줄('이름: 값')이나 원문과 번역이 맞지 않는 줄은 합치지 않는다 (2026-12-12 재검토 B — 'Salmonella: ND'와 'E. coli: -'가 같은 번역을 받으면
+      // 한 줄로 합쳐져 둘째 결과와 경고가 사라졌음). 두 언어로 쓴 같은 제목('Ghi chú:'·'Note:'처럼 ':' 뒤가 빈 것 포함)은 합친다
+      ![before.source, block.source, block.target].some((text) => /[:：]\s*\S/u.test(text)) &&
+      verify_pair(before.source, before.target).length === 0 && verify_pair(block.source, block.target).length === 0 &&
       !block.image && !before.image && !block.page_break_before && before.frame === block.frame && before.page === block.page
     ) {
       out[out.length - 1] = { ...before, source: `${before.source}\n${block.source}` };
@@ -180,9 +187,27 @@ export function is_image_holder(blocks: DocBlock[], block: DocBlock) {
 /** 미리보기가 계산한 '출력에만 쓰는 그림 자리' (쪽 경계에 걸친 그림을 한 쪽 안으로). key = 계산할 때의 문서 모양 */
 export type ImageFix = { key: string; spots: Record<string, { x: number; y: number }> };
 
-/** 문서 모양을 가르는 글 (비교용 기록 ai_target·saved_target·approved_target·ignored는 빼고) — 저장만 해도 바뀌는 값은 넣지 않는다 */
+/**
+ * 문서 모양을 가르는 글 (비교용 기록 ai_target·saved_target·approved_target·ignored는 빼고) — 저장만 해도 바뀌는 값은 넣지 않는다.
+ * 속성 순서와 상관없이 같은 글이 나온다 (2026-12-12 재검토 C3 — DB(JSONB)에 저장했다 읽으면 속성 순서가 바뀌어 같은 문서인데 다르다고 봤음)
+ */
 export function layout_key(blocks: DocBlock[]) {
-  return JSON.stringify(blocks, (name, value) => (/^(?:ai|saved|approved)_target$|^ignored$/.test(name) ? undefined : value));
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (!value || typeof value !== "object") return value;
+    const from = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(from).filter((name) => from[name] !== undefined && !/^(?:ai|saved|approved)_target$|^ignored$/.test(name)).sort().map((name) => [name, sorted(from[name])]));
+  };
+  return JSON.stringify(sorted(blocks));
+}
+
+/**
+ * 저장된 번역본을 화면에 올릴 때의 정리 (옛 자동 쪽 나누기 빼기, 서명 칸을 문단으로, '이름  값' 간격을 탭으로, 한 줄이던 서명 합치기).
+ * 편집 화면과 내보내기가 같은 정리를 거쳐야 화면·미리보기와 출력이 같다 (2026-12-12 재검토 C2 — 옛 초안은 화면에서만 공백 두 칸이 탭으로 바뀌어,
+ * 미리보기가 계산한 그림 자리를 내보내기가 '다른 문서'로 보고 쓰지 않았음). 검수 완료본은 쪽 나누기·검수 기준을 그대로 둔다
+ */
+export function opened_blocks(blocks: DocBlock[], approved: boolean, lang: string, source_text: string | null | undefined): DocBlock[] {
+  return with_label_tabs(with_signature_lines(with_saved_baseline(without_signature_kind(approved ? blocks : drop_source_page_breaks(strip_approved_baseline(blocks)), lang)), source_text));
 }
 
 /**
@@ -1533,16 +1558,37 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
       out.push({ from, to: text.length, text: text.slice(from) });
       return out;
     };
-    // 항목 경계: 세미콜론·줄바꿈 (쉼표로도 양쪽 수가 같으면 더 잘게). 양쪽 항목 수가 다르면 짝을 알 수 없어 봐주지 않는다 — 더 굵게 나눠 다시 맞추면 다른 항목의 ND까지 봐주게 된다
-    const cut = [/[;\n]|,(?=\s)/g, /[;\n]/g].find((re) => parts_of(source, re).length === parts_of(target, re).length);
-    if (cut) {
-      const s_parts = parts_of(source, cut);
+    // 항목 경계: 세미콜론·줄바꿈·쉼표(숫자 사이 소수점 쉼표는 아님 — 쉼표 뒤 공백이 한쪽에만 없어도 같은 경계).
+    // 양쪽 항목 수가 다르면 짝을 알 수 없어 봐주지 않는다 (2026-12-12 재검토 A)
+    const cut = /[;\n]|,(?!\d)/g;
+    const s_parts = parts_of(source, cut);
+    const t_parts = parts_of(target, cut);
+    if (s_parts.length === t_parts.length) {
       const inside = (part: { from: number; to: number }) => (token: Token) => token.index >= part.from && token.index < part.to;
-      parts_of(target, cut).forEach((part, at) => {
-        const nd = aside.target.filter(nd_like).filter(inside(part));
-        const room = Math.min((s_parts[at].text.match(kph_word) ?? []).length, Math.max(0, nd.length - s_all.filter(nd_like).filter(inside(s_parts[at])).length));
-        nd.slice(0, room).forEach((token) => kph_spared.add(token));
+      // 다른 결과 값: 글자·숫자에 붙지 않은 줄표('-' = 해당 없음)와 숫자. KPH·ND 앞에 이런 값이 몇 개 있는지로 한 항목 안에서 자리가 바뀐 것을 가린다
+      // ('A KPH B -' → 'A - B ND', 'A: KPH | B: 10' → 'A: 10 | B: ND')
+      const dashes_before = (text: string, upto: number) => (text.slice(0, upto).match(/(?<![\p{L}\p{N}])[-–—](?![\p{L}\p{N}])|\p{N}+(?:[.,]\p{N}+)*/gu) ?? []).length;
+      // 항목 이름(첫 ':' 앞, 없으면 전체)의 낱말: 양쪽에 그대로 남은 낱말(학명·약어 등)로 같은 항목인지 본다
+      const result_words = new Set(["kph", "not", "detected", "non"]);
+      const name_words = (text: string) => new Set((text.split(/[:：]/u)[0].toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((word) => !result_words.has(word)));
+      const picked = s_parts.map((s_part, at) => {
+        const t_part = t_parts[at];
+        const kph = [...s_part.text.matchAll(new RegExp(kph_word.source, kph_word.flags))];
+        const nd = aside.target.filter(nd_like).filter(inside(t_part));
+        const room = Math.min(kph.length, Math.max(0, nd.length - s_all.filter(nd_like).filter(inside(s_part)).length));
+        const spared = nd.slice(0, room);
+        // 한 항목 안에서 KPH와 ND의 자리가 같아야 한다 ('A KPH B -' → 'A - B ND'는 다른 시험에 붙은 것)
+        const same_slot = spared.every((token, nth) => dashes_before(s_part.text, kph[nth].index) === dashes_before(t_part.text, token.index - t_part.from));
+        const s_names = name_words(s_part.text);
+        const t_names = name_words(t_part.text);
+        return { spared: same_slot ? spared : [], broken: !same_slot, named: [...s_names].some((word) => t_names.has(word)), s_names, t_names, shape: `${kph.length}/${dashes_before(s_part.text, s_part.text.length)}` };
       });
+      // 항목이 여럿이고 결과가 서로 다르면(일부만 KPH) 순서가 바뀐 번역일 수 있다: 봐주는 항목마다 이름이 양쪽에 그대로 있어야 하고,
+      // 한쪽 항목의 이름이 다른 자리의 항목에 가 있으면(순서 바뀜) 칸 전체를 봐주지 않는다. 결과가 모두 같으면 순서와 상관없다
+      const mixed = new Set(picked.map((part) => part.shape)).size > 1;
+      const moved = picked.some((part, at) => picked.some((other, to) => to !== at && [...part.s_names].some((word) => other.t_names.has(word) && !part.t_names.has(word))));
+      if (!picked.some((part) => part.broken) && !(mixed && moved))
+        for (const part of picked) if (!mixed || part.named) part.spared.forEach((token) => kph_spared.add(token));
     }
   }
   const t_all = aside.target.filter((token) => !kph_spared.has(token));

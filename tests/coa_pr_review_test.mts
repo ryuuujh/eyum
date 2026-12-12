@@ -1,7 +1,7 @@
 // PR #56 반려 리뷰(2026-12-12, a32b52c·e40a6c7 대상) 8개 항목이 다시 생기지 않게. 자료는 모두 지어낸 것
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { check_against_source, is_image_holder, layout_key, merge_twin_lines, verify_blocks, verify_pair, with_ai_baseline, with_image_fix, without_judgement_words, type DocBlock } from "../src/features/certificates/coa_document.ts";
+import { check_against_source, is_image_holder, layout_key, merge_twin_lines, opened_blocks, verify_blocks, verify_pair, with_ai_baseline, with_image_fix, without_judgement_words, type DocBlock } from "../src/features/certificates/coa_document.ts";
 import { blocks_xml, export_data, print_html } from "../src/features/certificates/coa_export.ts";
 import { clear_shade, keep_main_ink } from "../src/features/certificates/coa_seal.ts";
 import type { CoaOriginal, CoaTranslation } from "../src/features/certificates/coa_storage.ts";
@@ -146,4 +146,70 @@ test("리뷰 7: 내보낼 자료 — 승인 전은 자동 쪽 나누기를 빼�
   assert.deepEqual(breaks("draft"), ["d"]);
   assert.deepEqual(breaks("needs_rereview"), ["d"]);
   assert.deepEqual(breaks("approved"), ["b", "d"]);
+});
+
+// ══ PR #61 재검토(2026-12-12, fcf74b3 대상) A·B·C
+
+// ── A. KPH → ND 예외: 순서가 바뀌거나 경계가 달라도 다른 시험의 ND는 봐주지 않는다
+for (const [name, source, target, expect] of [
+  ["시험 순서가 바뀜", "Salmonella: KPH ; E. coli: -", "E. coli: ND ; Salmonella: -", true],
+  ["쉼표 뒤 공백이 번역에만 없음", "Salmonella: KPH, E. coli: -", "Salmonella: -,E. coli: ND", true],
+  ["구분 기호 없이 자리가 바뀜", "Salmonella KPH E. coli -", "Salmonella - E. coli ND", true],
+  ["슬래시로 나눈 항목에서 자리가 바뀜", "Salmonella: KPH / E. coli: -", "Salmonella: - / E. coli: ND", true],
+  ["숫자 결과와 자리가 바뀜", "Salmonella: KPH | E. coli: 10", "Salmonella: 10 | E. coli: ND", true],
+  ["이름이 번역돼 짝을 알 수 없고 결과가 섞임", "Vi khuẩn: KPH ; Nấm mốc: -", "Mold: ND ; Bacteria: -", true],
+  ["줄바꿈으로 나눈 항목의 순서가 바뀜", "Salmonella: KPH\nE. coli: -", "E. coli: ND\nSalmonella: -", true],
+  ["모든 항목이 KPH면 순서와 상관없이 경고 없음", "Salmonella: KPH ; E. coli: KPH", "E. coli: ND ; Salmonella: ND", false],
+  ["일부만 KPH인 정상 번역은 경고 없음", "Salmonella: KPH ; E. coli: - ; Listeria: KPH", "Salmonella: ND ; E. coli: - ; Listeria: ND", false],
+  ["숫자 결과가 섞인 정상 번역은 경고 없음", "Coliforms: KPH ; E. coli: 10 CFU/g", "Coliforms: ND ; E. coli: 10 CFU/g", false],
+  ["소수점 쉼표는 항목 경계가 아님", "Salmonella: KPH (LOD: 0,5)", "Salmonella: ND (LOD: 0,5)", false],
+] as const) {
+  test(`재검토 A: ${name}`, () => {
+    assert.equal(warned(source, [para(source, target)]) > 0, expect);
+  });
+}
+
+// ── B. 다른 시험이 같은 번역을 받아도 줄을 합치지 않는다 (합치면 둘째 결과와 경고가 사라짐)
+test("재검토 B: 'Salmonella: ND'·'E. coli: -'가 같은 번역이면 두 줄과 경고가 남는다", () => {
+  const blocks = [para("Salmonella: ND", "Salmonella: ND"), para("E. coli: -", "Salmonella: ND", "b")];
+  const merged = merge_twin_lines(blocks);
+  assert.equal(merged.length, 2);
+  assert.ok(warned("Salmonella: ND\nE. coli: -", merged) > 0);
+});
+test("재검토 B: 콜론 없는 결과 줄, 원문이 다른 두 판정 줄도 합치지 않는다", () => {
+  assert.equal(merge_twin_lines([para("Salmonella ND", "Salmonella ND"), para("E. coli -", "Salmonella ND", "b")]).length, 2);
+  assert.equal(merge_twin_lines([para("Đạt", "Passed"), para("Không đạt", "Passed", "b")]).length, 2);
+});
+test("재검토 B: 두 언어로 쓴 같은 제목·이름표는 전처럼 합친다", () => {
+  assert.equal(merge_twin_lines([para("PHIẾU KẾT QUẢ KIỂM NGHIỆM", "TEST REPORT", "a", { kind: "title" } as Partial<DocBlock>), para("TEST REPORT", "TEST REPORT", "b", { kind: "title" } as Partial<DocBlock>)]).length, 1);
+  assert.equal(merge_twin_lines([para("Ghi chú:", "Note:"), para("Note:", "Note:", "b")]).length, 1);
+  assert.equal(merge_twin_lines([para("PHIẾU KẾT QUẢ", "시험 성적서", "a", { kind: "title" } as Partial<DocBlock>), para("TEST REPORT", "시험 성적서", "b", { kind: "heading" } as Partial<DocBlock>)]).length, 1);
+});
+
+// ── C. 미리보기가 바로잡은 그림 자리가 내보내기에서도 쓰인다 (옛 초안·DB를 거친 문서 포함)
+const seal = { name: "demo.png", data_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aFYAAAAASUVORK5CYII=", width: 60, height: 60, width_mm: 20, position: "free", offset_x_mm: 32, offset_y_mm: -12 } as NonNullable<DocBlock["image"]>;
+const draft = (label: string) => [para("Mock summary", "Mock summary", "a", { image: seal } as Partial<DocBlock>), para(label, label, "b")];
+function printed_top(screen: DocBlock[], saved: DocBlock[]) {
+  const data = export_data({ title: "demo" } as CoaOriginal, { target_lang: "en", status: "draft", blocks: saved } as CoaTranslation);
+  const html = print_html({ ...data, blocks: with_image_fix(data.blocks, { key: layout_key(screen), spots: { a: { x: 32, y: 1.6 } } }) });
+  return Number(/class="free_image"[^>]*?top:calc\(([-\d.]+)mm/.exec(html)?.[1]);
+}
+test("재검토 C: 공백 두 칸이 든 옛 초안도 화면과 같은 정리를 거쳐 바로잡은 자리로 나간다", () => {
+  const saved = draft("Total:  12");
+  assert.equal(printed_top(opened_blocks(saved, false, "en", null), saved), 1.6);
+  assert.equal(saved[0].image?.offset_y_mm, -12, "저장된 문서가 바뀜");
+});
+test("재검토 C: DB가 속성 순서만 바꾼 같은 문서는 같은 문서로 본다", () => {
+  const made = draft("Total: 12");
+  const { id, kind, source, target, image: held } = made[0] as Extract<DocBlock, { source: string }>;
+  const from_db = [{ id, kind, image: held, source, target } as DocBlock, made[1]];
+  assert.equal(layout_key(from_db), layout_key(made));
+  assert.equal(printed_top(made, from_db), 1.6);
+});
+test("재검토 C: 그사이 글이 바뀐 문서에는 옛 계산을 쓰지 않는다", () => {
+  assert.equal(printed_top(opened_blocks(draft("Total: 12"), false, "en", null), draft("Extra line\nTotal: 12")), -12);
+});
+test("재검토 C: 화면에 올리는 정리는 두 번 해도 같다 (저장 뒤 다시 열어도 같은 문서)", () => {
+  const once = opened_blocks(draft("Total:  12"), false, "en", null);
+  assert.equal(layout_key(opened_blocks(once, false, "en", null)), layout_key(once));
 });
