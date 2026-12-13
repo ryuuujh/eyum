@@ -1,7 +1,7 @@
 import { eu_cn_2026 } from "./eu_cn_2026";
 import { with_fr_cn_translation } from "./fr_cn_ko";
 
-export type FrCnRow = { code: string; description: string; detail: string; ko?: string; detail_ko?: string };
+export type FrCnRow = { code: string; description: string; detail: string; ko?: string; detail_ko?: string; short_name?: string };
 
 export async function lookup_fr_cn(hs6: string, read: (heading: string) => Promise<unknown>): Promise<FrCnRow[]> {
   if (!/^\d{6}$/.test(hs6)) throw new Error("invalid_hs6");

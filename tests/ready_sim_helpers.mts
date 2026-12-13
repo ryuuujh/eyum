@@ -7,8 +7,9 @@ import type { ReviewProduct } from '../src/features/regulations/screening.ts';
 import { apply_choice, apply_text, empty_input, type ReviewInput } from '../src/features/regulations/review_input.ts';
 import { start_flow, type ReviewFlow } from '../src/features/regulations/review_flow.ts';
 import { changed_drafts, remember_loaded, restore_drafts, type CountryCode, type ReadyByCountry } from '../src/features/regulations/review_draft.ts';
-import { no_ready, prune_for, toggle_ready, type ReadyKeys } from '../src/features/regulations/ready_checks.ts';
-import { build_snapshot } from '../src/features/regulations/review_snapshot.ts';
+import { no_ready, prune_for, ready_items, toggle_ready, type ReadyKeys } from '../src/features/regulations/ready_checks.ts';
+import { build_snapshot, type ReviewSnapshot } from '../src/features/regulations/review_snapshot.ts';
+import { archive_item } from '../src/features/regulations/archive_preparation.ts';
 import { create_draft_saver } from '../src/features/regulations/draft_saver.ts';
 import { supabase_review_store, type ReviewStore } from '../src/features/regulations/storage.ts';
 import { ChecklistView } from '../src/features/regulations/checklist_result.tsx';
@@ -25,11 +26,13 @@ export const countries = { sg: { code: 'sg', name: '싱가포르' }, fr: { code:
 //     upload_gate: 버킷 파일 올리기 응답 지연, result_gate: 결과 저장(regulation_review_results 추가) 응답 지연.
 //     result_delete: 결과 삭제 실패(지우지 않음), result_delete_lost: 지우고 응답만 잃음, result_get: 결과 한 건 조회 실패.
 //     result_reply_gate: 결과 저장을 DB에 넣은 뒤 응답만 지연.
+export const initial_version = (id: string) => `initial-${id}`;
 export function memory_server(options: { max_rows?: number; team_members?: string[] } = {}) {
   const max_rows = options.max_rows ?? 1000;
   const members = new Set(options.team_members);
   const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [], regulation_evidence_files: [] };
   const objects = new Map<string, { owner: string; bytes: Uint8Array; type: string }>();
+  const archive_files = new Map<string, { owner: string; product: string; country: string; path: string }>();
   const faults = { upload: 0, evidence_insert: 0, evidence_list: 0, results_lost: 0, list_gate: null as Promise<void> | null,
     upload_gate: null as Promise<void> | null, result_gate: null as Promise<void> | null, result_delete: 0, result_delete_lost: 0, result_get: 0,
     result_reply_gate: null as Promise<void> | null };
@@ -89,7 +92,8 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           if (table === 'regulation_review_results') { log.result_inserts.push(payload.request_id); if (faults.result_gate) await faults.result_gate; }
           if (tables[table].some((row) => row.owner_id === user && row.request_id === payload.request_id)) return { data: null, error: { code: '23505' } };
           // 추가한 순번(삭제 뒤에도 겹치지 않음. 삭제가 없으면 예전과 같은 r1, r2 …)
-          const row = { ...payload, id: `r${++inserted[table]}`, saved_at: at_time };
+          const id = `r${++inserted[table]}`;
+          const row = { ...payload, id, saved_at: at_time, archive_version: initial_version(id) };
           tables[table].push(row);
           // result_reply_gate: DB에는 넣고 응답만 그 약속이 끝날 때까지 늦춘다
           if (table === 'regulation_review_results' && faults.result_reply_gate) await faults.result_reply_gate;
@@ -97,15 +101,8 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           return { data: JSON.parse(JSON.stringify(row)), error: null };
         }
         if (q.op === 'delete') {
-          // RLS 흉내: 이 계정의 행 중 조건에 맞는 것만 지운다(다른 계정 행은 보이지 않아 0건). 결과 테이블에만 삭제 권한이 있다(나머지 42501).
-          if (table !== 'regulation_review_results') return { data: null, error: { code: '42501', message: 'permission denied' } };
-          log.result_deletes.push(q.filters.find(([key]: any) => key === 'id')?.[1] as string);
-          if (faults.result_delete > 0) { faults.result_delete -= 1; return { data: null, error: { code: '08006', message: 'network (모의 실패)' } }; }
-          const gone = rows();
-          tables[table] = tables[table].filter((row) => !gone.some((item) => item.id === row.id && item.owner_id === row.owner_id));
-          // result_delete_lost: DB에서는 지우고 응답만 잃는다
-          if (faults.result_delete_lost > 0) { faults.result_delete_lost -= 1; return { data: null, error: { code: '08006', message: 'response lost (모의)' } }; }
-          return { data: gone, error: null };
+          // 작성자도 버전을 대조하는 RPC로만 삭제한다.
+          return { data: null, error: { code: '42501', message: 'permission denied' } };
         }
         // result_get: 결과 한 건 조회(id 지정) 실패
         if (table === 'regulation_review_results' && q.filters.some(([key]: any) => key === 'id') && faults.result_get > 0) {
@@ -144,16 +141,77 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           objects.set(path, { owner: user, bytes: new Uint8Array(await body.arrayBuffer()), type: options.contentType ?? '' });
           return { data: { path }, error: null };
         },
+        async remove(paths: string[]) {
+          const linked = (path: string) => [...archive_files.values()].some(file => file.path === path)
+            || tables.regulation_evidence_files.some(row => row.object_path === path);
+          return { data: paths.filter(path => objects.get(path)?.owner === user && !linked(path) && objects.delete(path))
+            .map(name => ({ name })), error: null };
+        },
         async createSignedUrl(path: string, seconds: number) {
           await Promise.resolve();
           const object = objects.get(path);
-          const shared = object && teammate(object.owner) && tables.regulation_evidence_files.some((row) => row.object_path === path);
+          const shared = object && teammate(object.owner) && (tables.regulation_evidence_files.some((row) => row.object_path === path)
+            || [...archive_files.values()].some(file => file.path === path));
           if (!object || (object.owner !== user && !shared)) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
           return { data: { signedUrl: `memory://signed/${path}?ttl=${seconds}` }, error: null };
         },
       }),
     };
-    const rpc = async (name: string, args: { file_id: string; author_id: string; product: string; country: string }) => {
+    const rpc = async (name: string, args: Record<string, any>) => {
+      if (name === 'regulation_collaboration_file_path') {
+        const file = archive_files.get(args.file_id);
+        const visible = file && (file.owner === user || teammate(file.owner)) && file.owner === args.author_id
+          && file.product === args.product && file.country === args.country;
+        return { data: visible ? file.path : null, error: null };
+      }
+      if (name === 'copy_regulation_archive_result' || name === 'copy_regulation_archive_with_files') {
+        if (args.actor !== user) return { error: { code: '42501' } };
+        const mine = tables.regulation_review_results.filter(row => row.owner_id === user);
+        const saved = mine.find(row => row.request_id === args.request_key);
+        if (saved) return { data: structuredClone(saved), error: null };
+        const source = mine.find(row => row.id === args.source_key);
+        if (!source) return { data: null, error: null };
+        if (source.archive_version !== args.expected_version) return { error: { code: '40001', message: 'archive_source_changed' } };
+        const snapshot: ReviewSnapshot = structuredClone(source.snapshot);
+        const items = snapshot.groups.flatMap(group => group.rows.flatMap(row => ready_items(row)));
+        for (const [key, ready] of Object.entries(args.ready_changes ?? {})) {
+          const targets = items.filter(item => item.key === key);
+          if (targets.length !== 1 || typeof ready !== 'boolean') return { error: { code: '22023' } };
+          archive_item(snapshot, targets[0].entry)!.target.ready = ready;
+        }
+        const linked = new Map<string, string>();
+        if (name === 'copy_regulation_archive_with_files') {
+          for (const [key, file] of Object.entries<any>(args.evidence_changes)) {
+            const targets = items.filter(item => item.key === key);
+            const path = user + '/' + file.id;
+            if (targets.length !== 1 || file.archive !== true || !objects.has(path) || archive_files.has(file.id) || linked.has(file.id)) {
+              return { error: { code: '22023' } };
+            }
+            archive_item(snapshot, targets[0].entry)!.target.evidence = structuredClone(file);
+            linked.set(file.id, path);
+          }
+        }
+        const result = await query('regulation_review_results').insert({
+          ...source, request_id: args.request_key, title: args.copy_title, snapshot,
+        }).select().single();
+        if (tables.regulation_review_results.some(row => row.owner_id === user && row.request_id === args.request_key)) {
+          for (const [id, path] of linked) archive_files.set(id, { owner: user, product: source.product_code, country: source.country_code, path });
+        }
+        return result;
+      }
+      if (name === 'delete_regulation_archive_result') {
+        if (args.actor !== user) return { error: { code: '42501' } };
+        log.result_deletes.push(args.result_key);
+        if (faults.result_delete > 0) { faults.result_delete--; return { error: { code: '08006' } }; }
+        const list = tables.regulation_review_results;
+        const at = list.findIndex(row => row.id === args.result_key && (row.owner_id === user || teammate(row.owner_id)));
+        if (at >= 0 && args.expected_version !== list[at].archive_version) {
+          return { error: { code: '40001', message: 'archive_result_changed' } };
+        }
+        if (at >= 0) list.splice(at, 1);
+        if (faults.result_delete_lost > 0) { faults.result_delete_lost--; return { error: { code: '08006' } }; }
+        return { data: at >= 0, error: null };
+      }
       if (name === 'detach_regulation_evidence') {
         const file = tables.regulation_evidence_files.find((row) => row.id === args.file_id && row.owner_id === user);
         if (!file) return { error: { code: '42501' } };

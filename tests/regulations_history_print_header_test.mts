@@ -7,6 +7,16 @@ import { saved, text_of } from './history_print_helpers.mts';
 
 const fr_title = '프랑스 복합식품 검토 · 냉장 크림 소스와 상온 치즈 분말 봉지의 공식 증명서와 사적증명서, 사전통지와 국경검사 서류를 함께 확인한 기록 · 현지 수입자 및 통관 대리인 협의 반영, 포장 단위별 수입 요건 최종 검토';
 const header_of = (html: string) => html.slice(html.indexOf('<header class="meta" data-print-meta>'), html.indexOf('</header>') + 9);
+test('PDF의 검토 중인 후보는 저장 순서와 당시 품명을 따르고 예전 메모를 숨긴다', async () => {
+  for (const snapshot of [sg_ready_snapshot('A'), fr_both_snapshot()]) {
+    const [record] = await saved([{ snapshot, title: '후보 인쇄 검증' }]);
+    const print = (hs_notes: typeof snapshot.hs_notes) => history_print_html(record.summary, { ...record.snapshot, hs_notes });
+    for (const empty of [undefined, []]) assert.doesNotMatch(print(empty), /data-print-hs-candidates/);
+    const html = print([{ code: '19019099', name: '저장 품명 <A>' }, { code: '19019091', memo: '숨겨진 예전 메모' }]);
+    assert.match(html, /<h2>검토 중인 후보<\/h2>\s*<ul><li><strong>1901\.90\.99<\/strong><span>저장 품명 &lt;A&gt;<\/span><\/li><li><strong>1901\.90\.91<\/strong><\/li><\/ul>/);
+    assert.doesNotMatch(html, /숨겨진 예전 메모/);
+  }
+});
 test('싱가포르·프랑스 머리말: 각 이력의 국가 체크리스트·제품명·이력 제목·저장 당시 날짜, 표시 순서', async () => {
   const [sg, fr] = await saved([{ snapshot: sg_ready_snapshot('A'), title: '싱가포르 · 선적 전 서류 검토' }, { snapshot: fr_both_snapshot(), title: fr_title }]);
   assert.equal([...fr_title].length, 120);

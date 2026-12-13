@@ -13,6 +13,7 @@ import type { ReviewInput } from "./review_input";
 import type { ReadyKeys } from "./ready_checks";
 import type { EvidenceRef } from "./evidence";
 import type { ReviewSnapshot } from "./review_snapshot";
+import type { HsReviewNote } from "./hs_review_notes";
 import { AccountChangedError, type ResultSummary, type ReviewStore } from "./storage";
 
 export type EvidenceLoad = "loading" | "ready" | "failed";
@@ -29,12 +30,13 @@ export function result_block(has_store: boolean, evidence_load: EvidenceLoad, up
 
 // 같은 제품·국가의 저장 내용 열쇠. 다른 국가 질문의 답은 넣지 않는다(공통 답은 넣는다). 순서와 객체 참조에 영향받지 않는다.
 export function result_state_key(product_code: string, country: CountryCode, input: ReviewInput, ready: ReadyKeys,
-  evidence: ReadonlyMap<string, EvidenceRef>): string {
+  evidence: ReadonlyMap<string, EvidenceRef>, hs_notes?: HsReviewNote[]): string {
   const mine = (id: string) => { const owner = id_country(id); return owner === null || owner === country; };
   const pick = <T,>(record: Record<string, T> | undefined) =>
     Object.keys(record ?? {}).filter(mine).sort().map((id) => [id, record![id]] as const);
   return JSON.stringify({
     product_code, country,
+    ...(hs_notes?.length ? { hs_notes } : {}),
     answers: pick(input.answers), texts: pick(input.texts), shown: pick(input.shown),
     ready: [...ready].sort(),
     evidence: [...evidence].map(([entry, ref]) => [entry, ref.id] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
