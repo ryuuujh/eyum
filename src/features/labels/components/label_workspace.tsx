@@ -35,7 +35,7 @@ import { print_label_exact, validate_exact_area, type ActualRequest } from '../s
 import { source_references } from '../services/source_reference';
 import { label_review_result, product_value_keys, form_row_keys, production_input_errors, conditional_row_keys } from '../services/review_display';
 import { ProductionForm } from './production_form';
-import { LabelHeader, ProductTabs } from './label_header';
+import { LabelHeader, ProductTabs, ProductSelect } from './label_header';
 import { ReviewerDialog } from './reviewer_dialog';
 import { LabelSheet } from './label_sheet';
 import { LawNoticePanel } from './law_notice_panel';
@@ -43,6 +43,7 @@ import styles from '../../../app/labels/labels.module.css';
 
 const pack_names = { unit: '개별포장', outer: '외박스' } as const;
 const now_ms=()=>Date.now(); // 번역 재시도 시간 비교용(이벤트 처리에서만 호출)
+const empty_works_filter = { q: '', product: '', pack: '' as '' | 'unit' | 'outer', sort: 'new' as 'new' | 'old' | 'name' };
 const saved_time = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const status_labels = { confirmed: '확인됨', needs_check: '확인 필요', missing: '미확인', on_hold: '보류', not_applicable: '해당 없음' } as const;
 // S2-B: 제품 원본 값 표시는 제품 관리 화면과 중복되어 제거했다. 라벨 탭에는 라벨 검토에 필요한 미확인 항목 요약과 국가별 검토 결과만 남긴다.
@@ -67,6 +68,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const [list_error, set_list_error] = useState('');
   const [list_version, set_list_version] = useState(0);
   const [code, set_code] = useState('');
+  const reset_dialog = useRef<HTMLDialogElement>(null);
+  const works_dialog = useRef<HTMLDialogElement>(null);
+  const [works_filter, set_works_filter] = useState(empty_works_filter);
   const [pack, set_pack] = useState<'unit' | 'outer'>('unit');
   const [product, set_product] = useState<MappedProduct | null>(null);
   const [busy, set_busy] = useState(false);
@@ -487,6 +491,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     return ()=>clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[meaning_sig,key,ai_busy,ai_disabled,note_focus,stale]);
+  useEffect(()=>{const d=works_dialog.current;if(!d)return;if(works&&!d.open)d.showModal();else if(!works&&d.open)d.close();},[works]);
   function toggle_works(){
     if(works){set_works(null);return;}
     if(!work_repo)return;
@@ -617,9 +622,14 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     if(base&&text===base.text){restore_row_text(row_key);return;}
     edit_row(row_key,text,final);
   }
+  // 2026-12-14(채주현, 전체 UI 25차): 입력 초기화 확인을 브라우저 기본 확인 창 대신 화면 안 작은 창(reset_dialog)으로 묻는다. 초기화 동작은 그대로.
   function reset_production(){
     if(!key||!selected||!country_code)return;
-    if(!window.confirm('입력 초기화 · 저장 기록은 유지 · 계속하시겠습니까?'))return;
+    reset_dialog.current?.showModal();
+  }
+  function confirm_reset(){
+    reset_dialog.current?.close();
+    if(!key||!selected||!country_code)return;
     set_shared_links(old=>old[key]?{...old,[key]:null}:old);   // 12/10: 초기화한 입력은 이미 저장된 결과 저장본을 고치는 것이 아니라 새 작업이다
     // 빈 입력을 이 포장 값으로 남겨, 초기화 뒤 다른 포장 값을 다시 이어받지 않게 한다.
     const cleared=ensure_ids(initial_production(selected,country_code,pack));
@@ -734,25 +744,77 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     if(other&&other_key&&!pack_specific_checks.includes(id)){set_contexts(old=>old[other_key]?{...old,[other_key]:{...old[other_key],output_checks:pick_output_check(out_checks,old[other_key].output_checks,id,on)}}:old);mark_dirty(other_key);}
   };
   const status_text=[message,resume_notice,account.mode==='checking'||account.mode==='signed_out'||account.mode==='error'?account_notice[account.mode]:'',store_notices,key?auto_note[key]??'':'',ai_note,note_issue?`주의 문구: ${note_issue}`:''].filter(Boolean).join(' · ');
-  const works_panel=works&&country_code&&<div id="label_works" className={styles.works_panel}>
-          {(()=>{const list=works.filter(w=>w.country===country_code);
-            return list.length?<ul className={styles.works_list}>{list.map(w=><li key={w.id}>
-              <button type="button" className={styles.works_open} disabled={blocked} onClick={()=>open_work(w.id)}>
-                <strong>{w.product_name}</strong> · {pack_names[w.pack]} · <span className={`${styles.badge} ${w.state==='final'?styles.badge_auto:styles.badge_pending}`}>{w.state==='final'?`저장 · 확인 ${w.reviewer}`:'임시저장'}</span> · {saved_time(w.saved_at)}{w.state==='final'&&(w.mine===false||w.owner_label)&&<> · 최초 저장{w.owner_label?` ${w.owner_label}`:' 팀원'}</>}{w.state==='final'&&w.edited_at&&<> · 수정 {w.edited_by_label??'팀원'} {saved_time(w.edited_at)}</>}
-              </button>
-              <button type="button" className={styles.btn_small} aria-label={`${w.product_name} ${saved_time(w.saved_at)} 기록 지우기`} onClick={()=>delete_work(w.id)}>지우기</button>
-            </li>)}</ul>:<p className={styles.muted}>이 수출국으로 저장한 작업이 없습니다.</p>;})()}
-        </div>;
+  // 2026-12-14(채주현, 전체 UI 25차): [이전 작업] 목록을 본문 위 칸 대신 식품 규제 '검토 결과 보관함'처럼 가운데 창(dialog)으로 연다.
+  //  목록·열기·지우기 동작은 그대로이고, 창을 닫으면(닫기·Esc·바깥) 예전처럼 목록이 닫힌 상태(works=null)가 된다.
+  const works_panel=country_code&&<dialog ref={works_dialog} className={styles.works_dialog} aria-labelledby="label_works_title" onClose={()=>set_works(null)}>
+        <div className={styles.works_head}>
+          <h2 id="label_works_title">이전 작업</h2>
+          <button type="button" className={styles.btn_small} onClick={()=>works_dialog.current?.close()}>닫기</button>
+        </div>
+        {works&&<div id="label_works" className={styles.works_panel}>
+          {(()=>{const all=works.filter(w=>w.country===country_code);
+            // 2026-12-14(채주현, 전체 UI 25차 보완): CoA 보관함과 같은 모양 — 검색·제품·포장·정렬 줄, 건수, 표(제품 | 포장 | 상태 | 저장일 | 작업). 열기·지우기 동작은 그대로.
+            const f=works_filter,q=f.q.trim().toLowerCase();
+            const products=[...new Map(all.map(w=>[w.product_code,w.product_name])).entries()];
+            const list=all.filter(w=>(!q||`${w.product_name} ${w.reviewer??''} ${w.owner_label??''}`.toLowerCase().includes(q))&&(!f.product||w.product_code===f.product)&&(!f.pack||w.pack===f.pack))
+              .sort((x,y)=>f.sort==='old'?x.saved_at.localeCompare(y.saved_at):f.sort==='name'?x.product_name.localeCompare(y.product_name,'ko'):y.saved_at.localeCompare(x.saved_at));
+            const filtered=Boolean(q||f.product||f.pack);
+            return <div className={styles.works_box}>
+              <div className={styles.works_filters}>
+                <label className={styles.works_search}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input type="search" value={f.q} placeholder="검색" aria-label="이전 작업 검색" onChange={e=>set_works_filter({...f,q:e.target.value})}/>
+                </label>
+                <select value={f.product} aria-label="제품으로 찾기" onChange={e=>set_works_filter({...f,product:e.target.value})}>
+                  <option value="">모든 제품</option>{products.map(([c,n])=><option key={c} value={c}>{n}</option>)}
+                </select>
+                <select value={f.pack} aria-label="포장으로 찾기" onChange={e=>set_works_filter({...f,pack:e.target.value as ''|'unit'|'outer'})}>
+                  <option value="">모든 포장</option><option value="unit">{pack_names.unit}</option><option value="outer">{pack_names.outer}</option>
+                </select>
+                <select value={f.sort} aria-label="정렬" onChange={e=>set_works_filter({...f,sort:e.target.value as 'new'|'old'|'name'})}>
+                  <option value="new">저장일 최신순</option><option value="old">저장일 오래된순</option><option value="name">제품 이름순</option>
+                </select>
+              </div>
+              <p className={styles.works_meta}>작업 <b>{list.length}</b>건{filtered&&<> · <button type="button" onClick={()=>set_works_filter(empty_works_filter)}>필터 초기화</button></>}</p>
+              {!all.length?<p className={styles.works_empty}>이 수출국으로 저장한 작업이 없습니다.</p>:!list.length?<p className={styles.works_empty}>찾는 작업이 없습니다.</p>:
+              <div className={styles.works_table} role="table" aria-label="이전 작업 목록">
+                <div className={`${styles.works_row} ${styles.works_th}`} role="row"><span role="columnheader">제품</span><span role="columnheader">포장</span><span role="columnheader">상태</span><span role="columnheader">저장일</span><span role="columnheader">작업</span></div>
+                {list.map(w=><div key={w.id} className={styles.works_row} role="row">
+                  <span role="cell" className={styles.works_name}><strong>{w.product_name}</strong>
+                    {(w.state==='final'&&(w.mine===false||w.owner_label)||w.state==='final'&&w.edited_at)&&<small>{w.state==='final'&&(w.mine===false||w.owner_label)&&<>최초 저장{w.owner_label?` ${w.owner_label}`:' 팀원'}</>}{w.state==='final'&&w.edited_at&&<> · 수정 {w.edited_by_label??'팀원'} {saved_time(w.edited_at)}</>}</small>}</span>
+                  <span role="cell">{pack_names[w.pack]}</span>
+                  <span role="cell"><span className={`${styles.badge} ${w.state==='final'?styles.badge_auto:styles.badge_pending}`}>{w.state==='final'?`저장 · 확인 ${w.reviewer}`:'임시저장'}</span></span>
+                  <span role="cell" className={styles.works_date}>{saved_time(w.saved_at)}</span>
+                  <span role="cell" className={styles.works_actions}>
+                    <button type="button" className={styles.works_open} disabled={blocked} onClick={()=>open_work(w.id)}>열기</button>
+                    <button type="button" className={styles.works_delete} aria-label={`${w.product_name} ${saved_time(w.saved_at)} 기록 지우기`} onClick={()=>delete_work(w.id)}>지우기</button>
+                  </span>
+                </div>)}
+              </div>}
+            </div>;})()}
+        </div>}
+      </dialog>;
+  const product_pick=!single_product&&!list_error&&options&&options.length>0?<ProductSelect options={options} code={code} busy={busy} on_select={select_product}/>:null;
   const works_button=<button type="button" className={`${styles.btn_small} ${styles.works_btn}`} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>;
   return <div className={styles.workspace}>
     {/* 2026-12-11(최유진, 담당자 요청): 포장 구분·[내보내기] 줄을 미리보기 위에서 제품 탭 줄 오른쪽으로 올렸다.
         2026-12-13(채주현, 전체 UI 통일 18차): 캔버스 배치대로 포장 구분·[내보내기]는 미리보기 카드 머리로, [이전 작업]은 화면 제목 줄(#top_bar_tools)로 옮겼다. 동작은 그대로다. */}
-    {tool_slot&&country_code?createPortal(works_button,tool_slot):null}
-    {!single_product&&<div className={styles.top_row}>
-      <ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
-        on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>
+    {/* 2026-12-14(채주현, 25차): 제품 고르기는 탭 대신 드롭다운(ProductSelect)으로, 식품 규제처럼 제목 줄 수출국 옆에 둔다. 목록 조회 중·오류·빈 목록 안내만 본문(top_row)에 남는다. */}
+    {tool_slot&&country_code?createPortal(<>{product_pick}{works_button}</>,tool_slot):null}
+    {!single_product&&(!product_pick||!tool_slot)&&<div className={styles.top_row}>
+      {product_pick&&!tool_slot?product_pick:<ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
+        on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>}
     </div>}
     {works_panel}
+    <dialog ref={reset_dialog} className={styles.confirm_dialog} aria-labelledby="label_reset_title">
+      <h2 id="label_reset_title">입력 초기화</h2>
+      <p>이 포장의 라벨 필수 사항 입력을 모두 비워요.</p>
+      <p className={styles.muted}>저장한 작업 기록은 그대로 남아요.</p>
+      <div className={styles.confirm_actions}>
+        <button type="button" className={styles.btn_small} onClick={()=>reset_dialog.current?.close()}>취소</button>
+        <button type="button" className={styles.btn_fill} onClick={confirm_reset}>초기화</button>
+      </div>
+    </dialog>
     {!country_code&&<p className={styles.notice}>상단에서 수출국을 선택해 주세요.</p>}
     {/* 2026-12-13(feature_spec §124): 근거 자료 변경 알림 상세 — 처리 안 된 알림이 있을 때만 한 줄로 보인다. */}
     {country_code&&<LawNoticePanel country={country_code}/>}
@@ -760,6 +822,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     {busy&&<p role="status" className={styles.muted}>제품 데이터를 확인하고 있습니다.</p>}
     <div className={styles.split}>
       <div className={styles.left}>
+        {/* 2026-12-14(채주현, 25차): 미리보기 문구를 누르면 문구 수정 창이 이 자리(왼쪽 칸 맨 위)에 열린다(label_sheet EditPopup → portal). */}
+        <div id="label_edit_slot" className={styles.edit_slot}/>
         {context&&key&&<section className={styles.card} aria-labelledby="label_production_title">
           {/* 12/3 화면 정리(PM): 요약 줄·입력 접힘·생산분 전환·생산분 입력 검토(검토 사항의 "생산분·책임사업자"와 중복)를 없애고 입력칸을 바로 보여 준다. */}
           {/* 2026-12-11(최유진, 담당자 요청): 카드 제목은 화면에서 빼고(화면 읽기용 제목만 유지),

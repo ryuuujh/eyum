@@ -331,3 +331,96 @@
 .works_btn { margin-left: 8px; display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .works_btn:hover:not(:disabled) { border-color: #38643f; color: #38643f; }
 .workspace > .works_panel { margin-bottom: 14px; background: #fff; border-radius: 24px; padding: 18px 20px; }
+
+/* ============ 12/14 25차 (채채 라벨링 수정 목록) ============ */
+/* 제품 고르기: 식품 규제 '검토 제품'과 같은 드롭다운, 제목 줄 수출국 옆 */
+.product_pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.product_select { min-width: 13rem; height: 38px; padding: 0 12px 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.product_select:hover, .product_select:focus-visible { border-color: #38643f; }
+/* 이전 작업: 식품 규제 '검토 결과 보관함'과 같은 가운데 창 */
+.works_dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 24px; background: #fff; color: #1c211f; box-shadow: 0 24px 64px rgba(28, 33, 31, .18); overflow: auto; overscroll-behavior: contain; font-size: 14px; line-height: 1.55; }
+.works_dialog::backdrop { background: rgba(28, 33, 31, .32); }
+.works_head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 24px; border-bottom: 1px solid #eceeed; background: #fff; }
+.works_head h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.works_dialog .works_panel { margin: 0; padding: 12px 24px 22px; border: 0; border-radius: 0; background: #fff; }
+.works_dialog .works_list { gap: 0; }
+.works_dialog .works_list li { min-height: 52px; padding: 6px 0; border-bottom: 1px solid #eceeed; }
+.works_dialog .works_list li:last-child { border-bottom: 0; }
+.works_dialog .works_open { padding: 8px 10px; border-radius: 10px; font-size: 13px; }
+.works_dialog .works_open:hover:not(:disabled) { border-color: transparent; background: #f1f2f1; }
+.works_dialog .works_panel > p { margin: 0; padding: 28px 12px; border: 1px dashed #dcdedc; border-radius: 14px; text-align: center; }
+.works_head .btn_small, .works_dialog .works_list .btn_small { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; }
+.works_dialog .works_list .btn_small { color: #a3382c; }
+/* 입력 초기화 확인 창 */
+.confirm_dialog { width: min(420px, calc(100vw - 32px)); padding: 22px 24px 20px; border: 0; border-radius: 20px; background: #fff; color: #1c211f; box-shadow: 0 24px 64px rgba(28, 33, 31, .18); font-size: 14px; line-height: 1.6; }
+.confirm_dialog::backdrop { background: rgba(28, 33, 31, .32); }
+.confirm_dialog h2 { margin: 0 0 8px; font-size: 16px; font-weight: 800; }
+.confirm_dialog p { margin: 0; }
+.confirm_dialog p.muted { margin-top: 2px; font-size: 12px; }
+.confirm_actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.confirm_actions button { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 18px; border-radius: 999px; font-size: 13px; font-weight: 700; line-height: 1; }
+.confirm_actions .btn_small { border: 1px solid #dcdedc; background: #fff; color: #1c211f; }
+.confirm_actions .btn_fill { border: 1px solid #a3382c; background: #a3382c; color: #fff; }
+/* 필수 입력칸: 제품 관리 빈 필수 칸과 같은 색(옅은 분홍 바탕 #fdf6f5 · 테두리 #e3b7b1) */
+.workspace .missing_input { border-color: #e3b7b1 !important; background: #fdf6f5 !important; }
+/* 안내(ⓘ)·한국어 뜻 툴팁: 검은 상자 대신 흰 카드. ⓘ 설명은 입력칸을 가리지 않게 아이콘 위로 */
+.workspace .tip { padding: 8px 12px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; box-shadow: 0 8px 24px rgba(28, 33, 31, .12); font-size: 12px; font-weight: 500; line-height: 1.6; }
+.workspace .info_mark { color: #9aa19d; }
+.workspace .info_mark:hover, .workspace .info_mark:focus-visible { color: #38643f; }
+.workspace .info_mark .tip { top: auto; bottom: 100%; margin: 0 0 6px; }
+/* 문구 수정 창: 미리보기 문구 아래 떠 있는 작은 창 대신 왼쪽 칸 맨 위에 붙어 열림(화면을 내려도 따라옴) */
+.edit_slot { position: sticky; top: 12px; z-index: 6; }
+.edit_slot:empty { display: none; }
+.workspace .edit_docked { position: static; width: 100%; gap: 10px; padding: 18px 20px; border: 1px solid #cfe0d2; border-radius: 24px; background: #fff; box-shadow: 0 12px 32px rgba(28, 33, 31, .12); font-size: 13px; }
+.edit_docked .edit_popup_title { font-size: 16px; font-weight: 800; }
+.edit_docked .edit_popup_title .muted { font-size: 13px; font-weight: 500; }
+.edit_docked .edit_popup_ref { padding: 10px 12px; border-radius: 12px; background: #f1f2f1; line-height: 1.6; }
+.edit_docked .edit_popup_input { min-height: 5.5rem; padding: 10px 12px; border-radius: 12px; font-size: 14px; }
+.edit_docked .edit_popup_actions button { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 700; line-height: 1; }
+/* 제품 탭 줄이 제목 줄로 올라가 비는 자리: 카드 윗선을 다른 탭(식품 규제)과 같은 높이로 */
+.workspace:not(:has(> .top_row)) { padding-top: 24px; }
+.product_select { line-height: 36px; }
+/* 꺾쇠: 식품 규제 '검토 제품'처럼 칸 배경에 그림(브라우저 꺾쇠는 숨김) */
+.product_select { padding-right: 34px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235d6461' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 12px center; }
+.product_select::picker-icon { display: none; }
+
+/* ============ 12/14 25차 보완 (채채 캡처 3장) ============ */
+/* 제목 줄 단추·드롭다운 초점: 브라우저 파란 굵은 테두리 대신 초록 */
+.works_btn:focus-visible, .product_select:focus-visible { outline: 2px solid #38643f; outline-offset: 2px; }
+.works_btn:focus:not(:focus-visible) { outline: none; }
+/* 문구 수정 창: 따라다니지 않음(아래 입력칸을 가리던 것) */
+.edit_slot { position: static; }
+.edit_docked .edit_popup_input { min-height: 8rem; }
+/* 이전 작업 창: CoA 보관함과 같은 검색 줄 + 표 */
+.works_dialog { width: min(960px, calc(100vw - 32px)); }
+.works_dialog .works_panel { padding: 16px 24px 24px; }
+.works_box { display: grid; gap: 10px; }
+.works_filters { display: grid; grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(8rem, 1fr)); gap: 8px; }
+.works_search { position: relative; display: block; }
+.works_search svg { position: absolute; top: 50%; left: 12px; color: #9aa19d; transform: translateY(-50%); pointer-events: none; }
+.works_search input { width: 100%; height: 38px; padding: 0 12px 0 34px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font: inherit; font-size: 13px; }
+.works_search input:focus { border-color: #38643f; outline: none; }
+.works_filters select { width: 100%; height: 38px; padding: 0 34px 0 12px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235d6461' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 12px center; color: #1c211f; font: inherit; font-size: 13px; line-height: 36px; }
+.works_filters select::picker-icon { display: none; }
+.works_meta { margin: 0; padding: 0 2px; color: #5d6461; font-size: 12px; }
+.works_meta b { color: #1c211f; font-weight: 800; }
+.works_meta button { padding: 0; border: 0; background: none; color: #38643f; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.works_empty { margin: 0; padding: 32px 12px; border: 1px dashed #dcdedc; border-radius: 14px; color: #5d6461; font-size: 13px; text-align: center; }
+.works_table { border: 1px solid #dcdedc; border-radius: 14px; background: #fff; overflow: hidden; }
+.works_row { display: grid; grid-template-columns: minmax(0, 2.2fr) 6rem minmax(0, 1.3fr) 8rem 7.5rem; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; }
+.works_row + .works_row { border-top: 1px solid #eceeed; }
+.works_th { min-height: 38px; background: #f7f8f7; color: #5d6461; font-size: 12px; font-weight: 700; }
+.works_row:not(.works_th):hover { background: #fafbfa; }
+.works_name { display: grid; min-width: 0; }
+.works_name strong { overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.works_name small { overflow: hidden; color: #5d6461; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.works_row > span { font-size: 13px; }
+.works_date { color: #5d6461; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.works_actions { display: flex; align-items: center; gap: 6px; }
+.works_dialog .works_open { display: inline-flex; flex: none; align-items: center; justify-content: center; width: auto; min-width: 4.5rem; height: 32px; padding: 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; text-align: center; }
+.works_dialog .works_open:hover:not(:disabled) { border-color: #38643f; background: #fff; color: #38643f; }
+.works_delete { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: #8d9490; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
+.works_row:hover .works_delete, .works_delete:focus-visible { color: #5d6461; }
+.works_delete:hover { background: #fcecec; color: #a3382c !important; }
+.works_dialog .works_search input { height: 38px; padding: 0 12px 0 34px; }
+.works_dialog .works_search svg { display: block; z-index: 1; }

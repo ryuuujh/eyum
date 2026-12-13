@@ -4,6 +4,7 @@
 // 12/3 박진혁: 미리보기 직접 수정. 수정 가능한 문구를 누르면 툴팁을 바로 닫고 작은 편집 팝업을 띄운다.
 // 팝업은 시트 위에 겹쳐 띄워(absolute) 라벨 배치·크기를 바꾸지 않는다. 적용·복원은 workspace의 기존 편집 처리(edit_draft·restore_row)로 넘긴다.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { DraftRow } from '../services/label_generator';
 import { output_checks_left, type OutputCheck, type OutputCheckId } from '../services/output_checks';
 import type { review_nutrition_label } from '../services/nutrition_label';
@@ -66,15 +67,16 @@ function Pending({ text, editing, on_open, untranslated = false }: { text: strin
 }
 
 // 편집 팝업: 참고 한국어(자동 생성 기준) · 현지어 문구 · 적용/취소 · 자동 생성 문구로 복원. Esc는 취소.
-function EditPopup({ row, original, references, open, lang, on_text, on_apply, on_restore, on_close }: {
-  row: DraftRow; original?: DraftRow; references: SourceReference[]; open: Open; lang: string; on_text: (text: string) => void; on_apply: () => void; on_restore: () => void; on_close: () => void;
+// 2026-12-14(채주현, 전체 UI 25차): docked = 왼쪽 칸 맨 위 자리(#label_edit_slot)에 붙어 열림(누른 문구 아래 떠 있지 않음).
+function EditPopup({ row, original, references, open, lang, on_text, on_apply, on_restore, on_close, docked = false }: {
+  row: DraftRow; original?: DraftRow; references: SourceReference[]; open: Open; lang: string; on_text: (text: string) => void; on_apply: () => void; on_restore: () => void; on_close: () => void; docked?: boolean;
 }) {
   // 12/4: AI 번역 줄이면 한국어(또는 영문) 원문과 AI 역번역을 따로 보여 준다.
   const ai = (row.ai ?? original?.ai) || null;
   const ref_label = ai ? (row.key === 'precaution' && row.status === 'edited' ? (ai.source_lang === 'ko' ? '한국어 원문 (직접 입력)' : '원문 (직접 입력)') : ai.source_lang === 'ko' ? '한국어 원문 (제품 관리)' : '영문 원문 (제품 관리)') : original?.source_fill?.language === 'ko' ? '한국어 원문 (제품 관리)' : '자동 생성 문구의 한국어 뜻';
   const ref_text = ai ? ai.source_text : original?.meaning ?? null;
   const can_restore = Boolean(original && original.text.trim() && original.text !== row.text);
-  return <div role="dialog" aria-label={`${row.label_ko} 문구 수정`} className={styles.edit_popup} style={{ top: open.top, left: open.left }}
+  return <div role="dialog" aria-label={`${row.label_ko} 문구 수정`} className={`${styles.edit_popup} ${docked ? styles.edit_docked : ''}`} style={docked ? undefined : { top: open.top, left: open.left }}
     lang="ko" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); on_close(); } }}>
     <p className={styles.edit_popup_title}><strong>{row.label_ko}</strong> <span className={styles.muted}>{shown_title(row)}</span></p>
     <p className={styles.edit_popup_ref}><span className={styles.muted}>{ref_label}</span><br />{ref_text ?? <span className={styles.muted}>확인 필요</span>}</p>
@@ -190,6 +192,13 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   const wrap = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [open, set_open] = useState<Open | null>(null);
+  // 2026-12-14(채주현, 25차): 문구 수정 창은 라벨 화면 왼쪽 칸 맨 위 자리(#label_edit_slot)에 연다. 자리가 없으면(다른 화면) 예전처럼 문구 아래에 띄운다.
+  const [edit_slot, set_edit_slot] = useState<HTMLElement | null>(null);
+  useEffect(() => { queueMicrotask(() => set_edit_slot(document.getElementById('label_edit_slot'))); }, []);
+  const edit_portal = (node: React.ReactNode) => edit_slot ? createPortal(node, edit_slot) : node;
+  // 열 때 왼쪽 수정 창이 화면에 보이도록만 옮긴다(따라다니며 아래 입력칸을 가리지 않음).
+  const open_key = open?.key;
+  useEffect(() => { if (open_key && edit_slot) edit_slot.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [open_key, edit_slot]);
   const [check, set_check] = useState<CheckOpen | null>(null);
   const check_opener = useRef<HTMLElement | null>(null);
   const name = rows.find(row => row.key === 'product_name');
@@ -260,10 +269,10 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
     </div>
     {check && checks?.rows[check.key] && <CheckPopup open={check} checks={checks.rows[check.key]} state={checks.state} on_pick={checks.on_pick} on_close={close_check}
       law={check.key === 'product_name' && country_code ? { basis: sheet_clause_basis[country_code], clauses: sheet_clauses(country_code) } : undefined} />}
-    {open && open_row && edit && <EditPopup row={open_row} original={edit.originals?.[open_row.key]} references={edit.references?.[open_row.key] ?? []} open={open} lang={country_code === 'fr' ? 'fr' : 'en'}
+    {open && open_row && edit && edit_portal(<EditPopup docked={Boolean(edit_slot)} row={open_row} original={edit.originals?.[open_row.key]} references={edit.references?.[open_row.key] ?? []} open={open} lang={country_code === 'fr' ? 'fr' : 'en'}
       on_text={text => set_open({ ...open, text })}
       on_apply={() => { if (open.text !== open_row.text) edit.on_apply(open_row.key, open.text); close(); }}
       on_restore={() => { edit.on_restore(open_row.key); close(); }}
-      on_close={close} />}
+      on_close={close} />)}
   </div>;
 }
