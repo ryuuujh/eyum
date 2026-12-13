@@ -204,3 +204,61 @@ test('재검토 ③: 긴 한 문장은 빈칸에서만 나눈다 (-18°C 한가�
   for (const x of pieces.slice(0, -1)) assert.match(x, /\s$/);   // 조각은 빈칸에서 끝난다
   assert.equal(text_pieces('A'.repeat(2500)), null);
 });
+
+test('3차 ①: 읽은 시각을 주면 그 뒤 저장이 없을 때만 쓴다 (글은 같고 영어 원문만 바뀐 저장을 덮지 않게)', async () => {
+  delete process.env.OPENAI_API_KEY;
+  const row = { id: 'p1', cooking_en: EN, caution_en: null, ko_texts: { cooking: { from: EN, text: KO, ai: true }, caution: null } as KoTexts };
+  const c = fake_client();
+  await save_ko_texts(c, row, [], row.ko_texts, '2026-12-13T12:00:00.123456+00:00');
+  assert.deepEqual(c.calls[0].guard, { cooking_en: EN, caution_en: null, updated_at: '2026-12-13T12:00:00.123456+00:00' });
+});
+
+// AI 호출을 가짜 응답으로 바꾼다 (네트워크 없음). reply(보낸 글) = 돌려줄 글
+async function with_fake_ai<T>(reply: (input: string) => string, run: (sent: string[]) => Promise<T>): Promise<T> {
+  const real = globalThis.fetch, sent: string[] = [];
+  process.env.OPENAI_API_KEY = 'offline'; process.env.OPENAI_MODEL = 'none';
+  globalThis.fetch = (async (_url: unknown, init?: { body?: unknown }) => {
+    const input = String(JSON.parse(String(init?.body ?? '{}')).input ?? '');
+    sent.push(input);
+    return new Response(JSON.stringify({ id: 'r', object: 'response', status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: reply(input), annotations: [] }] }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as typeof fetch;
+  try { return await run(sent); }
+  finally { globalThis.fetch = real; delete process.env.OPENAI_API_KEY; delete process.env.OPENAI_MODEL; }
+}
+
+test('자체 검토 ①: 긴 글의 조각 경계에 걸친 전화 · 주소도 가려서 보낸다 (나누기 전에 글 전체를 가림), 답에서는 되돌린다', async () => {
+  for (const mid of ['call +65 6123 4567 for help', 'visit 12 rue de Rivoli, 75001 Paris today']) {
+    for (const pad of [1770, 1780, 1785, 1790, 1795]) {
+      const raw = 'stir gently and '.repeat(200).slice(0, pad).trimEnd() + ' ' + mid + ' ' + 'keep frozen and '.repeat(40).trim();
+      await with_fake_ai((input) => '번역 ' + input, async (sent) => {
+        const r = await translate_core(raw);
+        assert.ok(sent.length >= 2);
+        for (const s of sent) assert.doesNotMatch(s, /6123|4567|Rivoli|75001/, `가려지지 않은 채 나감 (pad ${pad})`);
+        assert.ok(r.ok && r.text.includes(mid.replace(/^(call|visit) /, '').replace(/ (for help|today)$/, '')), '답에서 원래 값으로 되돌림');
+      });
+    }
+  }
+});
+
+test('자체 검토 ②: AI가 영어를 그대로 돌려주면 번역으로 저장하지 않는다 (본래 칸 그대로, 다음에 다시 번역)', async () => {
+  const row = { id: 'p1', cooking_en: EN, caution_en: null, ko_texts: null as KoTexts | null };
+  await with_fake_ai((input) => input, async () => {
+    assert.equal((await translate_core(EN)).ok, false);
+    const next = await build_ko_texts(row);
+    assert.equal(next.cooking, null);
+    assert.equal(needs_ko_fill({ ...row, ko_texts: next }), true);
+  });
+  // 가림 표시([전화1])의 한글만 있는 답도 번역이 아니다
+  await with_fake_ai((input) => input, async () => assert.equal((await translate_core('Call 02-1234-5678 now.')).ok, false));
+  await with_fake_ai(() => KO, async () => assert.deepEqual((await build_ko_texts(row)).cooking, { from: EN, text: KO, ai: true, full: true }));
+});
+
+test('자체 검토 ③: Folate와 Folic acid는 다른 줄로 둔다 (한 줄이 다른 줄을 덮어 수치가 사라지지 않게)', () => {
+  assert.notEqual(nutrient_name_key('Folate'), nutrient_name_key('Folic acid'));
+  const acid: ExtraNutrient = { name: 'Folic acid', value: 240, unit: 'µg', basis: '100g', source: 'Folic acid 240 µg' };
+  const rows = set_extra_nutrient([acid], { name: 'Folate', value: 400, unit: 'µg', basis: '100g', source: 'Folate 400 µg' });
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find((x) => x.name === 'Folic acid')?.value, 240);
+  assert.equal(nutrient_label('Folate'), '엽산');
+  assert.equal(nutrient_label('Folic acid'), 'Folic acid');
+});

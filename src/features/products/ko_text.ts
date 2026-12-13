@@ -19,6 +19,7 @@ const INSTRUCTIONS = `너는 식품 라벨 문구를 한국어로 옮긴다. 아
 - 제품 · 구성품 이름은 뜻으로 옮기지 않는다. '이름표'에 있는 이름을 로마자로 적은 말이면(예: Tteokbokki → 떡볶이) 이름표의 한국어 이름을 그대로 쓴다. 이름표에 없는 고유 이름은 소리 나는 대로 적는다.`;
 
 const has_hangul = (t: string) => /[가-힣]/.test(t);
+const MASK_MARK = /\[[^\]\n]{1,12}\]/g;   // [주소1] · [전화 제거됨] 같은 가림 표시 (한글이 들어 있어 번역 여부를 볼 때는 뺀다)
 const clean = (t: string | null | undefined) => String(t ?? '').trim();
 
 function name_list(names: string[] = []) {
@@ -51,28 +52,32 @@ export function text_pieces(t: string): string[] | null {
   return out;
 }
 
-async function translate_once(t: string, names: string[]): Promise<TranslateCore> {
-  const m = mask_for_ai(t);
+/** 가린 글 한 덩이를 번역 (가림 · 되돌림은 translate_core가 글 전체에 한 번만 한다) */
+async function translate_once(masked: string, names: string[]): Promise<TranslateCore> {
   try {
-    const res = await new OpenAI().responses.create({ model: process.env.OPENAI_MODEL!, instructions: INSTRUCTIONS + mask_for_ai(name_list(names)).text, input: m.text, store: false });
+    const res = await new OpenAI().responses.create({ model: process.env.OPENAI_MODEL!, instructions: INSTRUCTIONS + mask_for_ai(name_list(names)).text, input: masked, store: false });
     // 끝까지 쓰지 못한 응답(출력 한도 등)은 일부 글이 있어도 실패로 본다 (부분 번역을 완료본으로 저장하지 않게)
     if ((res.status && res.status !== 'completed') || res.incomplete_details) return { ok: false, error: '해석이 끝나지 않음. 다시 시도' };
     const out = res.output_text.trim();
-    return out ? { ok: true, text: restore_masks(out, m.masks).text } : { ok: false, error: '해석 실패. 다시 시도' };
+    // 한글이 하나도 없는 답(영어를 그대로 돌려준 것)은 번역이 아니다 → 실패로 두고 다음에 다시 (12/13 자체 검토)
+    return out && has_hangul(out.replace(MASK_MARK, '')) ? { ok: true, text: out } : { ok: false, error: '해석 실패. 다시 시도' };
   } catch (e) {
     return { ok: false, error: e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도 도달. 잠시 후 다시 시도' : '해석 실패. 다시 시도' };
   }
 }
 
 /** 영어 → 한국어 (권한 확인은 부르는 쪽이 함). 주소 · 전화는 가려서 보냄.
- *  긴 글은 문장 끝에서 나눠 조각마다 번역하고, 한 조각이라도 실패하면 전체 실패 (앞부분만 번역한 값을 내지 않음) */
+ *  긴 글은 문장 끝에서 나눠 조각마다 번역하고, 한 조각이라도 실패하면 전체 실패 (앞부분만 번역한 값을 내지 않음).
+ *  가림은 나누기 전에 글 전체에 한다: 조각마다 가리면 조각 경계에 걸친 전화 · 주소가 반씩 나뉘어 안 가려진 채 나갔다 (12/13 자체 검토) */
 export async function translate_core(text: string, names: string[] = []): Promise<TranslateCore> {
   const t = clean(text);
   if (!/[A-Za-z]/.test(t)) return { ok: false, error: '해석할 영어 문구 없음' };
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return { ok: false, error: 'AI 키가 없어 해석을 보여 줄 수 없음' };
   if (t.length > LONGEST) return { ok: false, error: '문구가 너무 길어 해석하지 않음. 원문 확인' };
-  if (t.length <= ONE_CALL) return translate_once(t, names);
-  const pieces = text_pieces(t);
+  const m = mask_for_ai(t);
+  const back = (r: TranslateCore): TranslateCore => r.ok ? { ok: true, text: restore_masks(r.text, m.masks).text } : r;
+  if (t.length <= ONE_CALL) return back(await translate_once(m.text, names));
+  const pieces = text_pieces(m.text);
   if (!pieces) return { ok: false, error: '문구를 나눌 수 없어 해석하지 않음. 원문 확인' };
   let out = '';
   for (const piece of pieces) {
@@ -84,7 +89,7 @@ export async function translate_core(text: string, names: string[] = []): Promis
     if (!r.ok) return r;
     out += r.text + gap;
   }
-  return out.trim() ? { ok: true, text: out.trim() } : { ok: false, error: '해석 실패. 다시 시도' };
+  return out.trim() ? back({ ok: true, text: out.trim() }) : { ok: false, error: '해석 실패. 다시 시도' };
 }
 
 /** 앞부분만 번역했을 수 있는 옛 값 (긴 원문인데 끝까지 번역했다는 표시가 없음) → 쓰지 않고 다시 번역 */
@@ -163,7 +168,8 @@ type Writer = { from: (t: 'products') => { update: (v: { ko_texts: KoTexts; cook
  *  번역 줄과 본래 칸은 한 번에, 두 본래 칸이 번역을 시작할 때 값 그대로일 때만 쓴다. 그 사이 누가 고쳤으면 아무것도 안 쓰고 false
  *  (다음에 목록을 열 때 새 글로 다시 채움). 전에는 번역 줄을 먼저 덮어 새 글의 영어 원문 기록이 옛 원문으로 돌아갔다 (PR #67 검토 ①) */
 export async function save_ko_texts(client: unknown, product: Pick<Product, 'id' | 'cooking_en' | 'caution_en'> & { ko_texts?: KoTexts | null }, names: string[] = [],
-  stored: KoTexts | null | undefined = product.ko_texts): Promise<boolean> {   // stored: 지금 DB의 번역 줄 (product.ko_texts와 다를 때만 넘김. 되돌리기)
+  stored: KoTexts | null | undefined = product.ko_texts,   // stored: 지금 DB의 번역 줄 (product.ko_texts와 다를 때만 넘김. 되돌리기)
+  read_at?: string | null): Promise<boolean> {   // read_at: 읽은 줄의 updated_at. 주면 그 뒤 어떤 저장이라도 있었을 때 쓰지 않는다 (글은 같고 영어 원문만 바뀐 저장도 덮지 않게)
   const next = await build_ko_texts(product, names);
   const swap: { cooking_en?: string; caution_en?: string } = {};
   for (const k of Object.keys(KO_TEXT_FIELDS) as KoKey[]) {
@@ -178,6 +184,7 @@ export async function save_ko_texts(client: unknown, product: Pick<Product, 'id'
       const was = product[col];
       q = was == null ? q.is(col, null) : q.eq(col, was);
     }
+    if (read_at) q = q.eq('updated_at', read_at);
     const { data, error } = await q.select('id');
     return !error && (data?.length ?? 0) > 0;
   } catch { return false; }

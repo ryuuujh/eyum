@@ -14,7 +14,7 @@ const KO_NAMES: Record<string, string> = {
   copper: '구리', manganese: '망간', chromium: '크롬', molybdenum: '몰리브덴',
   vitamina: '비타민 A', vitaminb1: '비타민 B1', vitaminb2: '비타민 B2', vitaminb6: '비타민 B6', vitaminb12: '비타민 B12', vitaminc: '비타민 C',
   vitamind: '비타민 D', vitamine: '비타민 E', vitamink: '비타민 K', thiamin: '비타민 B1', thiamine: '비타민 B1', riboflavin: '비타민 B2',
-  niacin: '나이아신', folate: '엽산', folicacid: '엽산', biotin: '비오틴', pantothenicacid: '판토텐산',
+  niacin: '나이아신', folate: '엽산', biotin: '비오틴', pantothenicacid: '판토텐산',
   addedsugars: '첨가당', addedsugar: '첨가당', sugaralcohols: '당알코올', sugaralcohol: '당알코올',
   unsaturatedfat: '불포화지방', monounsaturatedfat: '단일불포화지방', polyunsaturatedfat: '다가불포화지방', caffeine: '카페인',
 };

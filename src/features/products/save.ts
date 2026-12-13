@@ -402,6 +402,7 @@ export async function restore_product(code: string, token?: string): Promise<Sav
 }
 
 const RESTORE_KO_NOTICE = '되돌리기 완료. 조리방법 · 주의 문구 번역 기록은 다른 저장과 겹쳐 갱신 안 됨. 상세에서 두 칸 확인 필요';
+const RESTORE_KO_UNREAD = '되돌리기 완료. 조리방법 · 주의 문구 번역 기록은 DB 조회 실패로 갱신 안 됨. 상세에서 두 칸 확인 필요';
 
 /** 변경 기록 [이 때로 되돌리기]: 그때 저장본의 값 · 확인 상태를 그대로 다시 저장한다. 되돌리기 전 값도 기록에 남아 다시 되돌릴 수 있다.
  *  수출 체크 · 진행 상태는 지금 값 유지. HS 찾기로 확정한 코드는 DB가 덮지 않는다(save_product). 같이 쓰는 구성품은 그 제품에도 반영 */
@@ -450,18 +451,36 @@ export async function restore_version(code: string, history_id: string, base?: s
   // 쓰는 순간의 DB 값을 다시 읽어 맞춘다: 빠진 번역을 기다리는 사이 다른 창의 목록이 번역 줄을 먼저 채우면 우리 쓰기가 0줄이 되어
   // 그때 기록의 영어 원문이 한국어로 덮인 채 남는다 (PR #67 재검토 ①). 0줄이면 한 번 더 읽어 그때 기록의 쌍을 다시 쓴다
   const names = [rows.product.name_ko, rows.product.name_en, ...rows.components.map((c) => c.name)].filter((n): n is string => !!n);
-  const restore_ko = async () => {
+  // 되돌리기를 시작한 뒤 다른 사람이 저장한 영어 원문 · 한국어 쌍은 그때 기록보다 먼저 쓴다 (PR #67 3차 ①: 한국어가 같으면 그때 기록의 영어로 돌아갔다).
+  // 목록이 채운 한국어 단독 줄(ai 아님)은 여기에 들지 않아 그때 기록의 쌍으로 되살린다
+  const before_ko = now.product.ko_texts ?? {};
+  const saved_later = (cur: KoTexts | null): KoTexts => Object.fromEntries((['cooking', 'caution'] as const).flatMap((k) => {
+    const x = cur?.[k];
+    return x && x.ai && !/[가-힣]/.test(x.from) && JSON.stringify(x) !== JSON.stringify(before_ko[k] ?? null) ? [[k, x]] : [];
+  }));
+  // 'ok' 맞춤 · 'none' 번역 줄 칸이 없는 DB(마이그레이션 전)라 맞출 것 없음 · 'busy' 세 번 모두 다른 저장과 겹침 · 'unread' 다시 읽지 못함
+  const restore_ko = async (): Promise<'ok' | 'none' | 'busy' | 'unread'> => {
+    let last: 'busy' | 'unread' = 'busy';
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const { data, error } = await client!.from('products').select('id, cooking_en, caution_en, ko_texts').eq('id', now.product.id).maybeSingle();
-      if (error || !data) return true;   // 번역 줄 칸이 없는 DB(마이그레이션 전) 등: 맞출 것이 없음
-      const row = data as { id: string; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null };
-      if (await save_ko_texts(client, { ...row, ko_texts: ko_texts_matching(row, h.snapshot.product.ko_texts, row.ko_texts) }, names, row.ko_texts ?? null)) return true;
+      let got: { data: unknown; error: { code?: string } | null };
+      try { got = await client!.from('products').select('id, cooking_en, caution_en, ko_texts, updated_at').eq('id', now.product.id).maybeSingle(); }
+      catch { last = 'unread'; continue; }
+      if (got.error?.code === '42703' || got.error?.code === 'PGRST204') return 'none';
+      if (got.error || !got.data) { last = 'unread'; continue; }   // 잠깐 조회 실패: 다시 읽는다 (3차 ②: 전에는 성공으로 끝냈다)
+      const row = got.data as { id: string; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null; updated_at: string | null };
+      const pick = ko_texts_matching(row, saved_later(row.ko_texts), h.snapshot.product.ko_texts, row.ko_texts);
+      if (await save_ko_texts(client, { ...row, ko_texts: pick }, names, row.ko_texts ?? null, row.updated_at)) return 'ok';
+      last = 'busy';
     }
-    return false;   // 세 번 모두 다른 저장과 겹침
+    return last;
   };
   // 값은 되돌렸는데 번역 줄을 끝내 못 맞췄으면 성공으로만 끝내지 않고 알린다 (PR #67 재검토 ① 후속)
   let notice: string | undefined;
-  if (client) { if (!(await restore_ko().catch(() => true))) notice = RESTORE_KO_NOTICE; }
+  if (client) {
+    const done = await restore_ko().catch(() => 'unread' as const);
+    if (done === 'busy') notice = RESTORE_KO_NOTICE;
+    if (done === 'unread') notice = RESTORE_KO_UNREAD;
+  }
   else {
     const restored_text = { cooking_en: rows.product.cooking_en ?? null, caution_en: rows.product.caution_en ?? null };
     await save_ko_texts(client, { id: now.product.id, ...restored_text, ko_texts: ko_texts_matching(restored_text, h.snapshot.product.ko_texts, now.product.ko_texts) }, names, now.product.ko_texts ?? null).catch(() => false);

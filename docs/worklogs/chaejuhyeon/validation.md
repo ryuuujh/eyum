@@ -995,3 +995,10 @@
 - tests/products_ko_store_1213_test.mts 12건 통과(1건 추가), 제품 시험 532건 중 531(실패 1 = places_1211, 전부터), 라벨 시험 1,086건 통과, tsc 오류 0, eslint 오류 0(경고 2, 전부터), PRODUCT_SAMPLE_MODE=1 next build 통과.
 - 미검증: 실제 AI의 미완료 응답 · 긴 글 조각 번역, 팀 DB, 브라우저 화면 · 엑셀.
 - 복원 안내: PGlite에서 번역을 기다릴 때마다 주의 문구를 바꿔 3번 모두 겹치게 하면 restore_version이 ok + notice를 돌려주고, 겹치지 않은 복원은 notice 없음. 되돌리기 창에 안내가 뜨는 화면은 미검증(브라우저 확인 안 함).
+- PR #67 3차 검토 2건 (12/13 밤, 477dd36 위): 고치기 전 pg_saves67의 same(영어 원문이 예전 것으로)과 pg_select67의 once · 503 · throw(안내 없이 성공) 실패를 그대로 재현. 고친 뒤 pg_saves67 four 경우 모두 기대 결과(same은 나중에 저장한 영어 유지, three는 안내), pg_select67은 once가 다시 읽어 영어 원문 복구 · 503과 throw는 안내 반환, pg_overlap67 · pg67 결과는 전과 같음.
+- tests/products_ko_store_1213_test.mts 13건 통과(1건 추가), 제품 시험 533건 중 532(실패 1 = places_1211, 전부터), 라벨 시험 1,086건 통과, tsc 오류 0, eslint 오류 0(경고 2, 전부터), PRODUCT_SAMPLE_MODE=1 next build 통과. 미검증: 팀 DB(실제 Supabase에서 updated_at 조건), 실제 AI, 브라우저.
+- PR #67 머지 전 자체 검토 (12/13 밤): 원격 feature/products(477dd36)를 develop 48207aa · ui_overhaul · export_documents · certificates · home · regulations · labels · export_declaration과 가상 병합 → 충돌 0. 이 PR에 새 마이그레이션 없음.
+- 고치기 전 재현(가짜 AI): ① 긴 한 문장 2,400자, 전화 · 주소를 1,785 · 1,790자 자리에 두면 보낸 글에 '+65 6123' · '12 rue'가 그대로 있음 ② 영어를 그대로 돌려주면 ko_texts.text = 영어, needs_ko_fill = false ③ nutrient_name_key('Folate') = ('Folic acid'), set_extra_nutrient가 Folic acid 240 줄을 엽산 400으로 바꿈. 고친 뒤 같은 입력으로 ① 보낸 글 10가지 모두 가려짐 · 답에서 원래 값 복원 ② 번역 줄 비움 · 다시 번역 대상 ③ 두 줄 유지.
+- 새 입력으로 본 것(PGlite, 마이그레이션 72개, 가짜 AI): 영어를 폼으로 저장(본래 칸 한국어 · 통로 value 영어 · 확인 상태 유지), 다른 칸만 고쳐 저장(AI 호출 0), 영어일 때 연 옛 폼으로 번역 뒤 저장(한국어 유지), 한국어를 사람이 고침(그 글이 원문), 줄바꿈 CRLF + 끝 빈칸, 한 칸 한국어 + 한 칸 영어, 한 칸만 AI 실패 뒤 목록에서 다시 채움, 영어 칸 비움, 보관 제품(안 바뀜), 번역 줄 없는 옛 기록으로 되돌리기, 변경 없는 저장 → 모두 기대대로.
+- tests/products_ko_store_1213_test.mts 16건 통과(3건 추가), 제품 시험 536건 중 535(실패 1 = places_1211, 전부터), 규제 · CoA · HOME · 로그인 등 나머지 tests 863건 중 실패 0(건너뜀 68), 라벨 시험 1,086건 통과, tsc 오류 0, eslint 전체 오류 0(경고 2, 전부터), PRODUCT_SAMPLE_MODE=1 next build 통과.
+- 미검증: 브라우저 화면 전부(상세 · 수정 · 엑셀 내려받기 · 되돌리기 안내 창 · 라벨 · 규제 · 서류 화면), 실제 AI 호출, 팀 DB(updated_at 조건 포함), 다른 계정(보기 전용) 로그인 상태에서 목록 열기는 코드로만 확인.
