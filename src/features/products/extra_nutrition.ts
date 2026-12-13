@@ -8,12 +8,29 @@ export type ExtraNutrient = {
   source: string;
 };
 
-const aliases: Record<string, string> = { calcium: '칼슘', vitaminc: '비타민c', iron: '철', 철분: '철', potassium: '칼륨', magnesium: '마그네슘', zinc: '아연' };
+// 12/13 채채: 영어로 받은 성분명도 제품 관리 안에서는 한국어로. 아는 이름만 바꾸고 모르는 이름은 그대로 둔다 (AI 안 씀)
+const KO_NAMES: Record<string, string> = {
+  calcium: '칼슘', iron: '철', potassium: '칼륨', magnesium: '마그네슘', zinc: '아연', phosphorus: '인', iodine: '요오드', selenium: '셀레늄',
+  copper: '구리', manganese: '망간', chromium: '크롬', molybdenum: '몰리브덴',
+  vitamina: '비타민 A', vitaminb1: '비타민 B1', vitaminb2: '비타민 B2', vitaminb6: '비타민 B6', vitaminb12: '비타민 B12', vitaminc: '비타민 C',
+  vitamind: '비타민 D', vitamine: '비타민 E', vitamink: '비타민 K', thiamin: '비타민 B1', thiamine: '비타민 B1', riboflavin: '비타민 B2',
+  niacin: '나이아신', folate: '엽산', biotin: '비오틴', pantothenicacid: '판토텐산',
+  addedsugars: '첨가당', addedsugar: '첨가당', sugaralcohols: '당알코올', sugaralcohol: '당알코올',
+  unsaturatedfat: '불포화지방', monounsaturatedfat: '단일불포화지방', polyunsaturatedfat: '다가불포화지방', caffeine: '카페인',
+};
+const plain = (name: string) => name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const aliases: Record<string, string> = { ...Object.fromEntries(Object.entries(KO_NAMES).map(([en, ko]) => [en, plain(ko)])), 철분: '철' };
+
+/** 화면 · 저장에 쓸 성분명: 아는 영어 이름이면 한국어, 아니면 적힌 그대로 */
+export function nutrient_label(name: string) {
+  const key = plain(name);
+  return Object.hasOwn(KO_NAMES, key) ? KO_NAMES[key] : name;
+}
 const standard = /^(?:열량|칼로리|나트륨|탄수화물|당류|지방|포화지방|트랜스지방|콜레스테롤|단백질|식이섬유|energy|calories|sodium|carbohydrates?|sugars?|totalfat|fat|saturatedfat|transfat|cholesterol|protein|dietaryfiber|fiber)$/i;
 const scales = { g: 1, mg: 0.001, 'µg': 0.000001 };
 
 export function nutrient_name_key(name: string) {
-  const key = name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const key = plain(name);
   return Object.hasOwn(aliases, key) ? aliases[key] : key;
 }
 
@@ -47,7 +64,7 @@ export function extra_nutrition_totals(components: ProductComponent[], servings:
     }
     const held = total != null ? null
       : [no_value.length ? `${no_value.join(', ')} 값 없음` : '', no_weight.length ? `${no_weight.join(', ')} 중량 없음` : ''].filter(Boolean).join(', ');
-    return { name: row.name, unit: row.unit, total: total == null ? null : rounded(total), held,
+    return { name: nutrient_label(row.name), unit: row.unit, total: total == null ? null : rounded(total), held,
       per_serving: total != null && servings ? rounded(total / servings) : null,
       per_100g: total != null && weight ? rounded(total * 100 / weight) : null };
   });

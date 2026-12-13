@@ -3,7 +3,7 @@ import type { Change } from './change';
 import { change_component_unit, component_nutrient_amount, component_nutrient_block, empty_label_nut, new_comp, normalize_ingredients_text, storage_condition_of, nutrition_basis_units, nutrition_value_issues, parse_label_nutrition, start_new_nutrition, status_key, type CompForm, type ProductForm } from './form';
 import { COMPOSITE_FIELDS } from './fields';
 import { NUTRIENT_KEYS, type Nutrition } from './types';
-import { extra_nutrient_valid, set_extra_nutrient } from './extra_nutrition';
+import { extra_nutrient_valid, nutrient_label, set_extra_nutrient } from './extra_nutrition';
 import { COND_HOLD } from './holds';
 import { normalize_hs6 } from './hs_format';
 import { pallet_carton_count, weight_value } from './packaging_values';
@@ -161,7 +161,7 @@ export function apply_all(f: ProductForm, cs: Change[], note?: (c: Change) => st
       blocked.set(change, '추가 영양성분의 구성품, 수치, 단위, 기준 또는 출처를 확인 필요.');
       continue;
     }
-    matches[0].extra_nutrition = set_extra_nutrient(matches[0].extra_nutrition ?? [], row);
+    matches[0].extra_nutrition = set_extra_nutrient(matches[0].extra_nutrition ?? [], { ...row, name: nutrient_label(row.name) });   // 12/13: 아는 영어 성분명은 한국어로 저장
   }
   return blocked;
 }

@@ -4,8 +4,18 @@ import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue,
   type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
-import { extra_nutrient_valid, nutrient_name_key } from './extra_nutrition';
+import { extra_nutrient_valid, nutrient_label, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
+
+// 12/13 채채: 영어로 저장된 추가 성분명도 화면에서는 한국어로 (아는 이름만, 저장하면 한국어로 남음)
+// 영어 · 한국어 이름으로 같은 성분이 두 줄이고 수치 · 단위 · 기준 · 출처까지 같으면 한 줄로 보인다.
+// 하나라도 다르면 두 줄 다 둔다: 한 줄을 조용히 지우면 다른 칸만 고쳐 저장해도 그 수치와 출처가 사라진다 (PR #67 검토 ④).
+// 두 줄이 남으면 저장 전 검사가 '같은 성분은 한 번만'으로 멈추고, 담당자가 남길 줄을 고른다
+const same_extra = (a: ExtraNutrient, b: ExtraNutrient) =>
+  nutrient_name_key(a.name) === nutrient_name_key(b.name) && a.value === b.value && a.unit === b.unit && a.basis === b.basis && a.source.trim() === b.source.trim();
+const ko_extra = (rows: Component['extra_nutrition'] | null | undefined) => (rows ?? [])
+  .filter((row, i, all) => all.findIndex((x) => same_extra(x, row)) === i)
+  .map((row) => ({ ...row, name: nutrient_label(row.name) }));
 
 /** 묶은 칸(포장 크기 등)의 보여 줄 값: 하나라도 있으면 "150 × 90 × 60" (빈 칸은 ?) */
 export function composite_text(src: Record<string, unknown> | null | undefined, key: string): string {
@@ -627,7 +637,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
     comps: (d?.components ?? []).map((pc) => {
       const c = pc.component;
       return {
-        id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity), extra_nutrition: c.extra_nutrition ?? [],
+        id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity), extra_nutrition: ko_extra(c.extra_nutrition),
         manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
         report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
@@ -961,7 +971,7 @@ export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()
 export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses?: FieldStatus[] }): CompForm {
   const c = l.component;
   return {
-    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: c.extra_nutrition ?? [],
+    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: ko_extra(c.extra_nutrition),
     manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
     report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
