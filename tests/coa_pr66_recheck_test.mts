@@ -83,14 +83,16 @@ test("번호: 수치로 시작하는 줄(1.5 mg/kg)은 번호 줄이 아니다 �
   assert.deepEqual(with_list_numbers(rows, "1.5 mg/kg 이하"), rows);
 });
 
-// ---- 문서 화면의 Enter·Spacebar: 값은 나눌 수 없다 ----
+// ---- 문서 화면의 Enter·Spacebar ----
+// 2026-12-13 담당자 결정으로 기준이 바뀌었다: 문서 화면은 글자를 못 바꾸고 담당자가 의도해 위치를 잡는 곳이라 Enter(줄 나눔)는 값 가운데서도 받는다
+// (검사는 글자만 있는 글을 본다). 그래서 검토자가 보낸 05·06·대조 D는 '막는다'가 아니라 '받되 글자·검사 결과는 그대로'를 확인한다. 빈칸은 지금처럼 값 안에 넣지 못한다
 function typed(original: string, offset: number, key: "Enter" | " " = "Enter") {
   const blocks = with_ai_baseline([line("n", original, original)]);
   const pressed = key_edit(key, { text: original, start: offset, end: offset, lines: 0, next_lines: 0, in_cell: false, pad: null });
   // 줄 가운데 Spacebar는 브라우저가 넣는다(native) — 넣은 뒤의 글을 화면이 commit에 넘기는 것과 같게 만든다
   const edit = pressed.kind === "native" && key === " " ? { kind: "text" as const, text: `${original.slice(0, offset)} ${original.slice(offset)}`, caret: offset + 1 } : pressed;
   if (edit.kind !== "text" || !only_moved(original, edit.text)) return { blocked: true as const };
-  const next = apply_preview_edit(blocks, { id: "n", cell: null }, edit)?.blocks as Line[] | undefined;
+  const next = apply_preview_edit(blocks, { id: "n", cell: null }, edit, true)?.blocks as Line[] | undefined;
   if (!next || next[0].target === original) return { blocked: true as const };
   return { blocked: false as const, after: next[0].target, counts: check_against_source(original, next).count, problems: [...verify_blocks(next, "en").values()].flat().map((issue) => issue.kind) };
 }
@@ -99,13 +101,21 @@ for (const [label, before, offset] of [
   ["05. 온도 부호와 숫자 사이 Enter", "Store at -18°C", 10],
   ["06. 단위 mg/kg 안에서 Enter", "Limit 0.5 mg/kg", 11],
 ] as const) {
-  test(`${label}를 막는다`, () => {
-    assert.equal(typed(before, offset).blocked, true);
+  test(`${label}: 줄은 나뉘고 글자·검사 결과는 그대로 (담당자 결정으로 막지 않음)`, () => {
+    const out = typed(before, offset);
+    assert.ok(!out.blocked);
+    assert.equal(out.after.replace(/\n/g, ""), before);
+    assert.equal(out.counts, 0);
+    assert.deepEqual(out.problems, []);
   });
 }
 
-test("대조 D. 12의 두 숫자 사이 Enter는 막힌다", () => {
-  assert.equal(typed("Check 12 mg/kg", 7).blocked, true);
+test("대조 D. 12의 두 숫자 사이 Enter도 받는다 (담당자 결정), 빈칸은 막힌다", () => {
+  const out = typed("Check 12 mg/kg", 7);
+  assert.ok(!out.blocked);
+  assert.equal(out.after, "Check 1\n2 mg/kg");
+  assert.deepEqual([out.counts, out.problems], [0, []]);
+  assert.equal(typed("Check 12 mg/kg", 7, " ").blocked, true);
 });
 
 test("대조 E. 일반적인 단어 사이의 줄바꿈은 허용한다", () => {
@@ -115,21 +125,17 @@ test("대조 E. 일반적인 단어 사이의 줄바꿈은 허용한다", () => 
   assert.deepEqual(out.problems, []);
 });
 
-test("문서 화면: 값 토막 안과 값 짝 사이에서는 줄을 나눌 수 없다", () => {
+test("문서 화면: 값 토막 안과 값 짝 사이에서도 줄은 나눌 수 있다 (담당자 결정), 빈칸은 넣을 수 없다", () => {
   const at = (text: string, mark: string) => text.indexOf(mark) + mark.length;
   const blocked = (text: string, after: string, key: "Enter" | " " = "Enter") => typed(text, at(text, after), key).blocked;
-  assert.equal(blocked("Store at -18°C", "-18"), true, "숫자와 °C 사이");
-  assert.equal(blocked("Limit 0.5 mg/kg", "mg"), true, "mg와 /kg 사이");
-  assert.equal(blocked("Limit 0.5 mg/kg", "0.5 "), true, "숫자와 단위 사이 (0.5 ⏎ mg/kg)");
-  assert.equal(blocked("Limit ≤ 0.2 mg/kg", "≤ "), true, "비교 기호와 숫자 사이 (≤ ⏎ 0.2)");
-  assert.equal(blocked("Result 480 mg ± 24", "± "), true, "±와 숫자 사이");
-  assert.equal(blocked("Moisture 12 %", "12 "), true, "숫자와 % 사이");
-  assert.equal(blocked("Sodium 480 mg", "480 "), true, "숫자와 단위 낱말 사이");
-  assert.equal(blocked("Sodium 480 mg", "480 m"), true, "단위 낱말 안");
-  assert.equal(blocked("Lot 5JN09JSEZ01", "5JN"), true, "로트 번호 안");
-  assert.equal(blocked("Date [2025-06-09]", "2025-"), true, "날짜 안");
+  for (const [text, after] of [["Store at -18°C", "-18"], ["Limit 0.5 mg/kg", "mg"], ["Limit 0.5 mg/kg", "0.5 "], ["Limit ≤ 0.2 mg/kg", "≤ "], ["Result 480 mg ± 24", "± "], ["Moisture 12 %", "12 "], ["Sodium 480 mg", "480 "], ["Sodium 480 mg", "480 m"], ["Lot 5JN09JSEZ01", "5JN"], ["Date [2025-06-09]", "2025-"]] as const) {
+    const out = typed(text, at(text, after));
+    assert.ok(!out.blocked, `${text} / ${after} 뒤 Enter`);
+    assert.deepEqual([out.after.replace(/\n/g, ""), out.counts, out.problems], [text, 0, []], `${text} / ${after} 뒤 Enter`);
+  }
   assert.equal(blocked("Limit 0.5 mg/kg", "0.5 m", " "), true, "단위 안 빈칸");
   assert.equal(blocked("Store at -18°C", "-", " "), true, "부호 뒤 빈칸");
+  assert.equal(blocked("Lot 5JN09JSEZ01", "5JN", " "), true, "로트 번호 안 빈칸");
 });
 
 test("문서 화면: 값 사이·보통 글의 줄 나눔과 빈칸은 그대로 된다", () => {

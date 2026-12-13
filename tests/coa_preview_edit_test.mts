@@ -208,7 +208,9 @@ test("자리만 옮기기: 글자가 바뀌는 것, 숫자를 쪼개거나 붙�
   assert.equal(only_moved("0.05 %", "0.05 %x"), false, "글자 넣기");
   assert.equal(only_moved("0.05 %", "0.05 "), false, "글자 지우기");
   assert.equal(only_moved("12 mg", "1 2 mg"), false, "숫자 사이 빈칸 — 값이 달라진다");
-  assert.equal(only_moved("12 mg", "1\n2 mg"), false, "숫자 사이 줄 나눔");
+  assert.equal(only_moved("12 mg", "1\n2 mg"), true, "숫자 사이 줄 나눔은 받는다 (2026-12-13 담당자 결정 — 줄 나눔은 어디서든)");
+  assert.equal(only_moved("1\n2 mg", "12 mg"), true, "나눈 줄 다시 붙이기");
+  assert.equal(only_moved("12 mg", "1\n 2 mg"), false, "줄 나눔에 빈칸까지 넣은 것은 아니다");
   assert.equal(only_moved("1 000 mg", "1000 mg"), false, "숫자 붙이기");
   assert.equal(only_moved("0.05 %", "0. 05 %"), false);
   assert.equal(only_moved("abc", ""), false);
@@ -224,7 +226,7 @@ test("자리만 옮기기: 키 규칙이 내는 자리 바꿈(정렬 풀기·앞
   const tab = key_edit("Tab", state({ text: "abc", start: 1, end: 1 }));
   assert.ok(tab.kind === "text" && only_moved("abc", tab.text));
   const split_number = key_edit("Enter", state({ text: "12 mg", start: 1, end: 1 }));
-  assert.ok(split_number.kind === "text" && !only_moved("12 mg", split_number.text), "숫자 가운데 Enter는 받지 않는다");
+  assert.ok(split_number.kind === "text" && only_moved("12 mg", split_number.text), "숫자 가운데 Enter도 받는다 (2026-12-13 담당자 결정)");
   // 위아래 옮기기는 글이 아니라 칸 위 빈 줄이라 늘 된다
   assert.equal(key_edit("Enter", state({ text: "abc" })).kind, "space");
 });

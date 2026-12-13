@@ -233,7 +233,10 @@ export function apply_preview_edit(blocks: DocBlock[], place: EditPlace, edit: K
  * 숫자는 빈칸으로 쪼개거나 붙일 수 없다 ('12 mg' → '1 2 mg', '1 000' → '1000' — 값이 달라진다)
  */
 export function only_moved(before: string, after: string) {
-  return only_spacing_changed(before, after);
+  // 줄 나눔만 넣거나 뺀 것은 어디서든 받는다 (2026-12-13 담당자 결정 — "문서에서는 글을 수정 못 하고 이용자가 의도해 위치를 조정한 것":
+  // 숫자·단위·로트 번호 가운데도 Enter로 나눌 수 있다. 글자는 그대로이고 검사는 글자만 있는 글을 본다). 빈칸은 지금처럼 값 안에 넣지 못한다
+  const no_breaks = (text: string) => text.replace(/\n/g, "");
+  return no_breaks(before) === no_breaks(after) || only_spacing_changed(before, after);
 }
 
 /** 대조 결과 자리('칸 id' 또는 '표 id:행:열') → 미리보기에서 찾을 자리. 그 밖의 자리(쪽 표시 등)는 null */
