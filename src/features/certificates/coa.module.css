@@ -1392,30 +1392,6 @@
   translate: 0 -50%;
 }
 
-/* 번역본 PDF에서 쪽이 저절로 넘어가는 자리 (계산 — PDF 기준) */
-.pdf_page_line {
-  position: absolute;
-  right: .5rem;
-  left: .5rem;
-  z-index: 2;
-  height: 0;
-  border-top: 1px dashed #b4bfcc;
-  pointer-events: none;
-}
-
-.pdf_page_line > span {
-  position: absolute;
-  top: 0;
-  right: 0;
-  padding: 0 .375rem;
-  border-radius: .25rem;
-  background: #eef2f6;
-  color: #64748b;
-  font-size: .6875rem;
-  line-height: 1.4;
-  translate: 0 -50%;
-}
-
 .space_gap::after {
   content: "";
   position: absolute;
@@ -1965,6 +1941,16 @@
   color: #8a4b08;
   font-size: .75rem;
   white-space: nowrap;
+}
+
+/* 문서 미리보기의 안내: 대조 줄 아래에 칸 폭 한 줄(길면 줄바꿈). 머리줄 풍선(.tool_note)은 긴 글이 칸 밖으로 잘린다 */
+.preview_note {
+  padding: .3125rem .75rem;
+  border-bottom: 1px solid #f6d29a;
+  background: #fff8ec;
+  color: #8a4b08;
+  font-size: .75rem;
+  line-height: 1.5;
 }
 
 /* ---------------- 팝업 ---------------- */
@@ -3867,6 +3853,21 @@
   background: #f1f5f9;
 }
 
+/* [번역문 수정] 단추의 점 (2026-12-13): 고칠 곳이 있으면 빨강, 직접 확인뿐이면 주황 — 수정 화면의 칸 색과 같은 색 */
+.edit_alert {
+  display: inline-block;
+  width: .4375rem;
+  height: .4375rem;
+  margin-left: .375rem;
+  border-radius: 50%;
+  background: #d92d20;
+  vertical-align: .0625rem;
+}
+
+.edit_alert[data-tone="amber"] {
+  background: #f59e0b;
+}
+
 .preview_toggle[aria-pressed="true"] {
   border-color: var(--color_primary);
   background: var(--color_primary_tint);
@@ -3897,6 +3898,15 @@
   display: block;
   border: 0;
   transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* 미리보기에서 글·자리 고치기 (2026-12-13): 고칠 수 있을 때만 틀이 마우스를 받는다. 그림을 끄는 동안은 받지 않는다 (움직임을 바깥 창이 받게) */
+.print_sheet iframe[data-edit] {
+  pointer-events: auto;
+}
+
+.print_preview[data-dragging] iframe {
   pointer-events: none;
 }
 
@@ -5409,6 +5419,58 @@ html:has(.dialog[open]) {
   z-index: 6;
 }
 
+/* 미리보기의 대조 줄 (2026-12-13 담당자 화면 — 줄이 높이를 차지해 번역본 종이가 원문보다 아래에서 시작했음):
+   높이 0으로 두고 종이 위 회색 여백(12px)에 얹는다. 범위 안내뿐이면 바탕 없이 여백 안에 한 줄,
+   고칠 곳·직접 확인이 있으면 여백보다 커서 종이 위 모서리에 떠 있는 흰 칸으로 */
+.notice_float {
+  position: relative;
+  z-index: 6;
+  height: 0;
+}
+
+.notice_float > .notice_bar {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 .75rem;
+  border-radius: 0;
+  background: transparent;
+  line-height: 12px;
+}
+
+.notice_float > .notice_bar:has(.source_check) {
+  margin: 2px .5rem 0;
+  max-width: calc(100% - 1rem);
+  padding: .25rem .5rem;
+  border: 1px solid var(--color_border, #e5e7eb);
+  border-radius: .5rem;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 10%);
+  line-height: 1.4;
+}
+
+/* 번역문 수정 화면의 대조 줄도 문서 화면과 같은 높이로 (2026-12-13 담당자 요청 — 범위 안내 한 줄이 문서 화면보다 두꺼웠음):
+   범위 안내뿐이면 12px 한 줄. 고칠 곳·직접 확인·한국어 뜻 단추가 있으면 그 전 높이 그대로 */
+.notice_slim:not(:has(.source_check, .gloss_side)) {
+  padding: 0 .75rem;
+  background: var(--color_surface);
+  line-height: 12px;
+}
+
+.notice_float > .preview_note {
+  width: fit-content;
+  max-width: calc(100% - 1rem);
+  box-sizing: border-box;
+  margin: 4px .5rem 0;
+  border: 1px solid #f6d29a;
+  border-radius: .5rem;
+  box-shadow: 0 2px 8px rgb(15 23 42 / 10%);
+}
+
+.notice_float > .notice_bar:has(.source_check) + .preview_note {
+  margin-top: .25rem;
+}
+
 .notice_stack > .pen_bar {
   position: static;
   margin: .375rem .5rem .5rem;
@@ -5713,27 +5775,4 @@ html:has(.dialog[open]) {
 /* 편집 화면의 떠 있는 이미지는 보이기만 (옮기기는 문서 미리보기에서). 아래 글을 누를 수 있게 통과 */
 .free_layer[data-static] {
   pointer-events: none;
-}
-
-/* [문서 미리보기] 뒤에 붙는 글 (2026-12-11 담당자 요청): 없으면 회색 '· 서명·직인 넣기'(단추 이름의 일부처럼),
-   들어가 있으면 '모두 일치'와 같은 옅은 초록 이름표 '✓ 서명·직인 N' — 세로선으로 나누면 탭 두 개처럼 보여 상태 표시로 읽히지 않았음 */
-.preview_toggle_more {
-  margin-left: .3125rem;
-  color: var(--color_muted);
-  font-weight: 500;
-}
-
-.preview_toggle_more[data-has] {
-  margin-left: .4375rem;
-  padding: .0625rem .4375rem;
-  border-radius: 999px;
-  background: #e9f6ed;
-  color: #1e7a3c;
-  font-size: .75rem;
-  font-weight: 700;
-}
-
-/* 이름표가 단추 맨 앞에 올 때(2026-12-12 — '✓ 서명·직인 N · 문서 미리보기')는 왼쪽 틈 없이 */
-.preview_toggle_more[data-has]:first-child {
-  margin-left: 0;
 }

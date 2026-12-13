@@ -16,7 +16,7 @@ import { useExportName } from "./coa_export_dialog";
 import { ai_readable_mimes, docx_mime, original_accept, xlsx_mime } from "./coa_files";
 import { apply_docx_layout, read_docx_layout } from "./coa_docx_layout";
 import { apply_xlsx_layout, read_xlsx_layout } from "./coa_xlsx_layout";
-import { apply_pdf_table_align, read_pdf_segments } from "./coa_pdf_layout";
+import { apply_pdf_line_align, apply_pdf_table_align, read_pdf_layout } from "./coa_pdf_layout";
 import { detect_language, language_label, source_languages, suggested_country, target_languages, unjudged_languages } from "./coa_languages";
 import { NewCoaDialog } from "./coa_new_dialog";
 import { OriginalPane, TranslationPane } from "./coa_panes";
@@ -756,7 +756,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           // 글자가 없는 스캔 PDF나 못 읽은 파일은 AI가 알려 준 정렬 그대로
           if (job.original.mime === "application/pdf") {
             try {
-              marked = apply_pdf_table_align(marked, await read_pdf_segments(await original_file(job.original)));
+              // 한 줄짜리 칸(서명 줄 등)의 왼쪽·가운데·오른쪽도 글자 자리로 (2026-12-13 담당자 화면 — 오른쪽 끝 서명 줄을 AI가 가운데로 알려 줌)
+              const layout = await read_pdf_layout(await original_file(job.original));
+              marked = apply_pdf_line_align(apply_pdf_table_align(marked, layout.segments), layout.lines);
             } catch {
               // 모양 없이 그대로
             }

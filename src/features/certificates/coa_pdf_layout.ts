@@ -14,10 +14,19 @@ export type PdfSegment = { text: string; x0: number; x1: number };
 
 const key_of = (text: string) => text.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
 
+/** 한 줄 전체: 그 줄의 글을 모두 이은 것과 줄의 왼쪽·오른쪽 끝 (자리는 pt) */
+export type PdfLine = PdfSegment;
+
 /** PDF 글자 조각을 줄·토막으로 묶는다. 글자가 없는 PDF(스캔)는 빈 목록 */
 export async function read_pdf_segments(file: Blob): Promise<PdfSegment[]> {
+  return (await read_pdf_layout(file)).segments;
+}
+
+/** 토막(표 칸 정렬용)과 줄(줄 정렬용)을 한 번에 읽는다 */
+export async function read_pdf_layout(file: Blob): Promise<{ segments: PdfSegment[]; lines: PdfLine[] }> {
   const doc = await open_pdf(file);
   const segments: PdfSegment[] = [];
+  const lines: PdfLine[] = [];
   for (let number = 1; number <= doc.sizes.length; number++) {
     const page = await doc.proxy.getPage(number);
     const content = await page.getTextContent();
@@ -29,8 +38,24 @@ export async function read_pdf_segments(file: Blob): Promise<PdfSegment[]> {
       items.push({ str: item.str, x: item.transform[4], y: item.transform[5], w: item.width, h: item.height || Math.abs(item.transform[3]) || 10 });
     }
     segments.push(...segments_of(items));
+    lines.push(...lines_of(items));
   }
-  return segments;
+  return { segments, lines };
+}
+
+/** 같은 줄(글자 밑선 차이 2pt 이내)의 조각을 모두 이어 줄 하나로 (간격과 상관없이) */
+export function lines_of(items: { str: string; x: number; y: number; w: number; h: number }[]): PdfLine[] {
+  const sorted = [...items].sort((a, b) => b.y - a.y || a.x - b.x);
+  const rows: (typeof items)[] = [];
+  for (const item of sorted) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(row[0].y - item.y) <= 2) row.push(item);
+    else rows.push([item]);
+  }
+  return rows.map((row) => {
+    row.sort((a, b) => a.x - b.x);
+    return { text: row.map((item) => item.str).join(" "), x0: Math.min(...row.map((item) => item.x)), x1: Math.max(...row.map((item) => item.x + item.w)) };
+  });
 }
 
 /** 같은 줄(글자 밑선 차이 2pt 이내)에서 간격이 글자 높이보다 좁은 조각끼리 잇는다 */
@@ -125,6 +150,52 @@ export function apply_pdf_table_align(blocks: DocBlock[], segments: PdfSegment[]
         return !row.header && align !== main ? { ...plain, align } : plain;
       }),
     }));
+    return next;
+  });
+}
+
+/** 줄을 견주는 글: 빈칸·밑줄(서명 칸의 밑줄은 PDF에서 글자가 아니라 선일 수 있다)을 뺀다 */
+const line_key = (text: string) => key_of(text).replace(/_+/g, "");
+
+/**
+ * 표가 아닌 한 줄짜리 칸(문단·서명 칸·제목·소제목)의 정렬을 PDF 안 글자 자리로 정해 넣는다
+ * (2026-12-13 담당자 화면 — 원본에서 오른쪽 끝에 있는 서명 줄을 AI가 가운데로 알려 줘 번역본에서 가운데에 나왔음).
+ * - 쪽의 글 폭 = 모든 줄의 가장 왼쪽 끝 ~ 가장 오른쪽 끝. 칸 원문과 같은 줄을 찾아 그 줄이 어디에 붙어 있는지 본다:
+ *   왼쪽 끝에 붙음 = 왼쪽, 오른쪽 끝에 붙음 = 오른쪽, 양쪽 여백이 같음 = 가운데.
+ * - 정하지 못하는 줄은 AI가 알려 준 정렬 그대로: 같은 줄을 못 찾음(여러 줄 문단·스캔 PDF), 같은 글이 다른 자리에 여러 번, 글 폭을 거의 다 채운 줄,
+ *   어느 쪽에도 붙지 않은 줄(들여쓴 줄). 탭으로 양끝에 나눈 줄(tab_right)과 글머리표는 보지 않는다.
+ */
+export function apply_pdf_line_align(blocks: DocBlock[], lines: PdfLine[]): DocBlock[] {
+  if (lines.length < 2) return blocks;
+  const left = Math.min(...lines.map((line) => line.x0));
+  const right = Math.max(...lines.map((line) => line.x1));
+  const room = right - left;
+  if (!(room > 0)) return blocks;
+  const near = Math.max(4, room * 0.02);
+  const by_key = new Map<string, PdfLine[]>();
+  for (const line of lines) {
+    const key = line_key(line.text);
+    if (key) by_key.set(key, [...(by_key.get(key) ?? []), line]);
+  }
+  const align_of = (line: PdfLine): Align | null => {
+    if (line.x1 - line.x0 > room * 0.85) return null;
+    const gap_left = line.x0 - left;
+    const gap_right = right - line.x1;
+    if (gap_left <= near) return "left";
+    if (gap_right <= near) return "right";
+    return Math.abs(gap_left - gap_right) <= near * 2 ? "center" : null;
+  };
+  return blocks.map((block) => {
+    if (block.kind === "table" || block.kind === "bullet" || block.tab_right || block.source.includes("\n")) return block;
+    const found = by_key.get(line_key(block.source));
+    if (!found) return block;
+    const decided = [...new Set(found.map(align_of))];
+    const align = decided.length === 1 ? decided[0] : null;
+    if (!align) return block;
+    const next = { ...block };
+    // 그 줄 종류의 기본 정렬(제목 가운데, 나머지 왼쪽)이면 적어 두지 않는다
+    if (align === (block.kind === "title" ? "center" : "left")) delete next.align;
+    else next.align = align;
     return next;
   });
 }

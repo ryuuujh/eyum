@@ -2944,7 +2944,7 @@ function check_core(source_text: string | null, blocks: DocBlock[], partial = fa
  * 멀쩡한 칸이 빨갛게 되던 것을 없앤다 (2026-12-09 담당자 요청). 글만 있는 줄은 그대로 missing_lines(주황)
  */
 export function check_against_source(source_text: string | null, all_blocks: DocBlock[], partial = false, strict_columns = false): SourceCheck {
-  const blocks = without_added(all_blocks);
+  const blocks = without_spacing_edits(without_added(all_blocks));
   const base = check_core(source_text, blocks, partial, strict_columns);
   if (!source_text || !base.missing_lines.length) return base;
   const lost = base.missing_lines.filter((line) => base.missing.some((item) => item.line === line));
@@ -3147,6 +3147,39 @@ export function edited_fixes(ai_target: string, target: string) {
 }
 
 /**
+ * 글자는 그대로이고 빈칸·탭·줄 나눔만 달라졌는지 (문서 미리보기에서 받는 고침과 같은 것).
+ * 숫자를 쪼개거나 붙인 것('12 mg' → '1 2 mg', '1 000' → '1000')은 값이 달라져 보이므로 아니다
+ */
+export function only_spacing_changed(before: string, after: string) {
+  const bare = (text: string) => text.replace(/[ \t\u00a0\n]+/g, "");
+  const numbers = (text: string) => (text.match(/\d[\d.,]*/g) ?? []).join("|");
+  return bare(before) === bare(after) && numbers(before) === numbers(after);
+}
+
+/**
+ * 검사할 때 읽을 글: 기준 글(처음 번역, 없으면 열 때의 글)에서 띄어쓰기·줄 나눔만 바꾼 칸은 기준 글로 읽는다
+ * (2026-12-13 담당자 요청 — 문서 화면에서 한 자리 고침으로 표시가 새로 뜨지 않게: 'Lot 5JN09' → 'Lot 5 JN09'가 원문과 다른 값으로 잡힐 수 있었음).
+ * 검수 완료 때와 같은 글은 그대로 둔다 (그 글 전체가 확인된 것)
+ */
+const text_to_check = (item: { target: string; ai_target?: string; saved_target?: string; approved_target?: string }) => {
+  const base = item.ai_target ?? item.saved_target;
+  if (base === undefined || base === item.target || (item.approved_target !== undefined && item.approved_target === item.target)) return item.target;
+  return only_spacing_changed(base, item.target) ? base : item.target;
+};
+
+/** 띄어쓰기·줄 나눔만 바꾼 칸을 기준 글로 되돌린 문서 (검사용 — 화면·저장에는 쓰지 않는다) */
+function without_spacing_edits(blocks: DocBlock[]): DocBlock[] {
+  return blocks.map((block) => {
+    if (block.kind === "table") {
+      if (!block.rows.some((row) => row.cells.some((cell) => text_to_check(cell) !== cell.target))) return block;
+      return { ...block, rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => ({ ...cell, target: text_to_check(cell) })) })) };
+    }
+    const seen = text_to_check(block);
+    return seen === block.target ? block : { ...block, target: seen };
+  });
+}
+
+/**
  * 칸(문단)의 대조 경고 + 기준 글과 낱말이 달라졌으면 경고 (키에 지금 글을 넣어, 무시한 뒤 다시 고치면 다시 보인다).
  * 기준은 AI 처음 번역('처음 번역과 다름'), 없으면 예전 번역본을 열 때의 글('저장된 번역과 다름')
  */
@@ -3161,7 +3194,8 @@ function verify_unit(source: string, target: string, ignored: string[] | undefin
   // 표시는 한 덩어리(mark_unit)로 바꿔 비교한다: 낱말 '확인'·'필요'를 표시의 일부로 오해해 일반 문장의 '확인 → 취소'를 놓치지 않게 (PR #22 9차 리뷰)
   const marked = (text: string) => text.replaceAll(unclear_mark, ` ${mark_unit} `);
   // 표시를 채운 자리와 붙어 바뀐 다른 낱말은 표시만 빼고 남긴다 (예: 'Sodum 471mg → Sodium')
-  const fixes = edited_fixes(marked(base), marked(target)).flatMap((fix) => {
+  // 띄어쓰기·줄 나눔만 바꾼 것(문서 미리보기에서 하는 고침)은 '내가 고친 곳'으로 세지 않는다 (2026-12-13 담당자 요청 — 'Hyeyum, → Hyeyu m,'가 실수인지 확인으로 떴음)
+  const fixes = (only_spacing_changed(base, target) ? [] : edited_fixes(marked(base), marked(target))).flatMap((fix) => {
     const cut = fix.lastIndexOf(" → ");
     const was_units: string[] = fix.slice(cut + 3).match(edit_unit_re) ?? [];
     if (!was_units.includes(mark_unit)) return [fix.replaceAll(mark_unit, unclear_mark)];
@@ -3378,7 +3412,7 @@ function verify_script(source: string, target: string, lang: string | undefined,
 }
 
 export function verify_blocks(all_blocks: DocBlock[], lang?: string) {
-  const blocks = without_added(all_blocks);
+  const blocks = without_spacing_edits(without_added(all_blocks));
   const out = new Map<string, VerifyIssue[]>();
   // 칸 대조 + 번역 언어가 아닌 글자 (검수 완료 때와 같은 글이면 둘 다 숨김)
   const unit = (item: { source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string }) =>

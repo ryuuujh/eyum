@@ -875,7 +875,9 @@ th { background: #eef2f7; -webkit-print-color-adjust: exact; print-color-adjust:
 td.label { background: #eef2f7; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 h1 { text-align: center; font-size: calc(15pt * var(--s)); margin: calc(6pt * var(--s)) 0 calc(8pt * var(--s)); }
 h2 { font-size: calc(11.5pt * var(--s)); margin: calc(8pt * var(--s)) 0 calc(4pt * var(--s)); }
-p { margin: 0 0 calc(4pt * var(--s)); white-space: normal; }
+/* 편집 칸에서 앞에 넣은 빈칸(문장을 가운데·오른쪽으로 민 것)이 미리보기·PDF에서도 그대로 보이게 — 편집 칸(.doc_para)·Word와 같게 (2026-12-13 담당자 화면) */
+p { margin: 0 0 calc(4pt * var(--s)); white-space: pre-wrap; }
+h1, h2 { white-space: pre-wrap; }
 .bullet { padding-left: 10pt; }
 .signature { color: #53647a; white-space: pre-wrap; tab-size: 4; }
 .signature_image { display: block; margin: 2pt 0 10pt; page-break-inside: avoid; }
