@@ -1,0 +1,54 @@
+import { d_day_label, diff_days } from "./home_time";
+
+export type FoodFair = {
+  name: string;
+  code: string;
+  city: string;
+  start: string;
+  end: string;
+  source: "aT 참가계획" | "기업마당 행사정보" | "박람회 주최사";
+  url: string;
+  tentative?: boolean;
+};
+
+export type FairNotice = {
+  title: string;
+  category: "참가 모집" | "홍보 지원";
+  agency: string;
+  summary: string;
+  period: string;
+  deadline: string | null;
+  url: string;
+};
+
+export type FairFeed = {
+  fairs: FoodFair[];
+  notices: FairNotice[];
+  // 출처별 마지막 성공 시각. 장애 시 이전 조회 결과와 빈 결과를 구분한다.
+  schedule_status: string;
+  notice_status: string;
+  schedule_checked: string | null;
+  notice_checked: string | null;
+};
+
+export function fair_day(today: string, start: string) {
+  return start < today ? "진행 중" : d_day_label(diff_days(today, start));
+}
+
+export function fair_period(start: string, end: string, full = false) {
+  const first = full ? start.replaceAll("-", ".") : start.slice(5).replace("-", "/");
+  if (start === end) return first;
+  const last = full ? end.replaceAll("-", ".") : end.slice(5).replace("-", "/");
+  return first + " ~ " + last;
+}
+
+// 자정을 넘기거나 서버가 이전 결과를 반환해도 이미 끝난 행은 표시하지 않는다.
+export function active_fairs(fairs: FoodFair[], today: string) {
+  return fairs.filter((item) => item.end >= today)
+    .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, "ko"));
+}
+
+export function active_notices(notices: FairNotice[], today: string) {
+  return notices.filter((item) => !item.deadline || item.deadline >= today)
+    .sort((a, b) => (a.deadline ?? "상시").localeCompare(b.deadline ?? "상시", "ko"));
+}

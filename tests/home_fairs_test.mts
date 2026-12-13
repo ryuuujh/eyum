@@ -1,0 +1,136 @@
+// node --import ./tests/ts_resolve_hook.mjs --test tests/home_fairs_test.mts
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { active_fairs, active_notices, fair_day, fair_period } from "../src/features/home/food_fairs.ts";
+import { today_key } from "../src/features/home/home_time.ts";
+import { cached_source, merge_fairs } from "../src/features/home/food_fairs_server.ts";
+import { find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "../src/features/home/fair_sources.ts";
+import { GET } from "../src/app/api/home/fairs/route.ts";
+
+const plan_url = notice_url("PBLN_12345678");
+const plan = [
+  "국제식품박람회 참가 계획 개최기간",
+  "1 SAMPLE FOOD 유럽 프랑스 파리/ 2 8~10",
+  "2 GULF TEST 중동 두바이UAE/ 3 3~4",
+  "3 ASIA FAIR미정 아세안 필리핀 마닐라/ 7 29~8.1",
+  "4 NO DATE 아세안 태국 방콕/ 8 미정",
+  "5 INVALID 유럽 독일 쾰른/ 2 29~31",
+].join("\n");
+const notice = {
+  pblancId: "PBLN_000000000000001", pblancNm: "국제식품박람회 한국관 참가업체 모집",
+  bsnsSumryCn: "<p>국내 가공식품&nbsp;수출업체</p>", reqstBeginEndDe: "2026-12-01 ~ 2026-12-14",
+};
+const event = {
+  eventInfoId: "EVEN_000000000000001", eventInfoTyNm: "전시/박람회", areaNm: "해외",
+  nttNm: "일본 국제식품박람회", rceptPd: "20261001 ~ 20261101", eventBeginEndDe: "20270309 ~ 20270312",
+};
+
+test("한국 자정을 넘기면 D-day가 바뀌고 마지막 날을 지나면 사라진다", () => {
+  const start = "2027-02-08";
+  assert.equal(fair_day(today_key(new Date("2027-02-07T14:59:59Z")), start), "D-1");
+  assert.equal(fair_day(today_key(new Date("2027-02-07T15:00:00Z")), start), "D-Day");
+  assert.equal(fair_day("2027-02-09", start), "진행 중");
+  const list = parse_plan([plan], 2027, plan_url);
+  assert.equal(active_fairs([...list].reverse(), "2027-02-10")[0].name, "SAMPLE FOOD");
+  assert.equal(active_fairs(list, "2027-02-11")[0].code, "AE");
+  assert.equal(fair_period("2027-07-29", "2027-08-01"), "07/29 ~ 08/01");
+});
+
+test("연도별 농식품 종합 계획만 찾고 기업마당 본문 PDF 외부 주소는 거부", () => {
+  const html = ["2027년 상반기 국제식품박람회(종합) 수산식품 참가업체 모집", "2027년 상반기 국제식품박람회(종합) 참가업체 모집 공고", "2025년 국제식품박람회(종합) 참가업체 모집"]
+    .map((name, i) => '<a href="/?pblancId=PBLN_' + i + '">' + name + '</a>').join("");
+  assert.deepEqual([...find_plans(html, 2026)], [[2027, "PBLN_1"]]);
+  const link = 'href="/cmm/fms/fileDown.do?id=1&amp;fileSn=0" title="국제식품박람회 모집공고.pdf 다운로드"';
+  assert.equal(plan_download(link).href, "https://www.bizinfo.go.kr/cmm/fms/fileDown.do?id=1&fileSn=0");
+  assert.throws(() => plan_download(link.replace('href="/', 'href="https://example.com/')));
+});
+
+test("연간 표에서 미정 날짜와 잘못된 날짜를 제외하고 월 경계와 참가 미정을 구별한다", () => {
+  const rows = parse_plan([plan], 2027, plan_url);
+  assert.deepEqual(rows.map((item) => item.code), ["FR", "AE", "PH"]);
+  assert.equal(rows[1].city, "두바이");
+  assert.equal(rows[2].end, "2027-08-01");
+  assert.equal(rows[2].tentative, true);
+  assert.throws(() => parse_plan(["접수 기간 3 1~2"], 2027, plan_url));
+});
+
+test("행사 접수 기간 대신 행사 기간을 읽고 국내·설명회·잘못된 행사를 뺀다", () => {
+  const sample = parse_event(event)!;
+  assert.equal(sample.start, "2027-03-09");
+  assert.equal(sample.end, "2027-03-12");
+  for (const fields of [{ areaNm: "서울" }, { nttNm: "일본 국제식품박람회 설명회" }, { eventBeginEndDe: "20270301 ~ 20270201" }]) {
+    assert.equal(parse_event({ ...event, ...fields }), null);
+  }
+  assert.equal(merge_fairs([sample], [sample]).filter((item) => item.name === sample.name).length, 1);
+  assert.equal(parse_event({ ...event, areaNm: "인도네시아", nttNm: "국제식품박람회" })?.code, "ID");
+});
+
+test("주최사 현지 날짜를 읽고 잘못된 기간은 거절한다", () => {
+  assert.deepEqual(organizer_period("istanbul", "<b>15 - 18 December 2026 • IFM</b>"), { start: "2026-12-15", end: "2026-12-18" });
+  const show = '"showInfo":{"startDate":"2027-03-24T00:30:00+02:00","endDate":"2027-03-25T18:00:00+02:00"}';
+  assert.deepEqual(organizer_period("paris", show.replaceAll('"', "\\x22").replaceAll("-", "\\u002D")), { start: "2027-03-24", end: "2027-03-25" });
+  assert.throws(() => organizer_period("istanbul", "31 - 32 December 2026 • IFM"));
+  assert.throws(() => organizer_period("paris", "행사 준비 중"));
+});
+
+test("주최사와 연간계획에 중복된 행사는 한 번만, 다른 연도 행사는 각각 표시한다", () => {
+  const sample = parse_plan([plan], 2027, plan_url)[0];
+  const original = { ...sample, code: "TR", name: "WORLD FOOD ISTANBUL" };
+  const official = { ...original, name: "월드푸드 이스탄불", source: "박람회 주최사" as const };
+  const later = { ...official, start: "2028-02-09", end: "2028-02-12" };
+  assert.deepEqual(merge_fairs([original], [official, later]), [official, later]);
+});
+
+test("마감 당일에는 공고를 남기고 이후 상시 홍보 지원만 표시한다", () => {
+  const booth = parse_notice(notice)!;
+  const ad = parse_notice({ ...notice, pblancNm: "해외 K-푸드 전시ㆍ홍보 사업 모집", reqstBeginEndDe: "상시 접수" })!;
+  assert.equal(booth.category, "참가 모집");
+  assert.equal(booth.summary, "국내 가공식품 수출업체");
+  assert.equal(ad.category, "홍보 지원");
+  assert.deepEqual(active_notices([ad, booth], "2026-12-14"), [booth, ad]);
+  assert.deepEqual(active_notices([ad, booth], "2026-12-15"), [ad]);
+  for (const title of ["[부산] 국제식품박람회", "[경기] 성남시 국제식품박람회", "서울국제식품박람회", "국제 수산식품 박람회", "해외 건강기능식품 전시회", "농기계 국제박람회", "해외 식품박람회 운영기관 모집"]) {
+    assert.equal(parse_notice({ ...notice, pblancNm: title }), null, title);
+  }
+});
+
+test("동시 조회는 합치고 갱신 실패 시 한시적으로 마지막 결과를 표시한다", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  let calls = 0;
+  const read = cached_source(async () => {
+    if (++calls > 1) throw new Error();
+    return "ok";
+  }, 3_600_000);
+  const first = await Promise.all([read(), read()]);
+  assert.equal(calls, 1);
+  assert.equal(first[0].stale, false);
+  t.mock.timers.tick(3_600_001);
+  assert.deepEqual(await read(), { ...first[0], stale: true });
+  assert.equal((await read()).data, "ok");
+  assert.equal(calls, 2);
+  t.mock.timers.tick(12_000_000);
+  assert.equal((await read()).data, null);
+});
+
+test("출처 일부 실패와 정상 0건을 구별하고 공개 응답에 인증정보를 넣지 않는다", async (t) => {
+  const before = process.env.DATA_GO_KR_API_KEY;
+  const key = "sample-test-token";
+  process.env.DATA_GO_KR_API_KEY = key;
+  t.after(() => {
+    if (before === undefined) delete process.env.DATA_GO_KR_API_KEY;
+    else process.env.DATA_GO_KR_API_KEY = before;
+  });
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    if (url.pathname.endsWith("/pblancBsnsService")) {
+      return Response.json({ response: { header: { resultCode: "00" }, body: { totalCount: 0 } } });
+    }
+    throw new Error(key);
+  });
+  const res = await GET();
+  const raw = await res.text();
+  assert.ok(!raw.includes(key));
+  const data = JSON.parse(raw);
+  assert.equal(data.notices.length, 0);
+  assert.equal(data.notice_status, "");
+  assert.match(data.schedule_status, /조회 실패/);
+});
