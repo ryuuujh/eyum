@@ -1,6 +1,6 @@
 import type { LabelDraft } from './label_generator';
 import type { OutputModel } from './label_output';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { make_saved_draft, restore_draft, type AreaInput, type SavedDraft } from './draft_storage.ts';
 
 // 12/3 PM 결정(저장 위치 1번): 라벨 작업을 이 브라우저(localStorage)에 저장한다. CI/PL 탭과 같은 방식이다.

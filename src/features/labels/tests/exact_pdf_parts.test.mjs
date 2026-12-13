@@ -43,8 +43,8 @@ test('print_label_exact: 나눈 복사본(split_sheet_copy)을 측정·출력하
  assert.ok(code.includes('실규격 PDF 출력 차단 · ${split.reason}'));
  assert.ok(!/legal_approval\s*[:=]\s*true|print_ready\s*[:=]\s*true/.test(code));
  const imports=[...code.replace(/\/\/.*$/gm,'').matchAll(/from\s+'([^']+)'/g)].map(m=>m[1]);assert.deepEqual(imports.filter(i=>!i.startsWith('./')),[],'외부 라이브러리 추가 없음');
- // A4 방식과 같은 표식 함수를 공유
- assert.ok(src('services/label_export.ts').includes('export function mark_untranslated')&&src('services/label_export.ts').includes('mark_untranslated(copy);'));
+ // 표식 함수는 label_export.ts에 두고 실규격 PDF가 부른다(4단계: A4 print_label 삭제)
+ assert.ok(src('services/label_export.ts').includes('export function mark_untranslated')&&code.includes('mark_untranslated(copy);'));
 });
 test('미번역 표시 공통 함수: 표식이 붙은 요소 앞에 "[번역 필요 · 미번역 원문]"을 붙이고 표식 속성을 지운다(원문 유지)',()=>{
  const prepended=[],removed=[];const el={prepend:x=>prepended.push(x.textContent),removeAttribute:n=>removed.push(n)};
@@ -54,7 +54,7 @@ test('미번역 표시 공통 함수: 표식이 붙은 요소 앞에 "[번역 �
 });
 test('파일 이름·제목: A·B 접미사와 실규격 표시(A+B는 기존 이름)',()=>{
  const meta={product_name:'떡볶이',country:'fr',pack:'outer',area:null,now:new Date('2026-12-07T01:00:00')};
- for(const [part,suffix] of [['info','_A_제품정보'],['nutrition','_B_영양정보']])assert.ok(export_file_name({...meta,part},'pdf').includes(suffix));
+ for(const [part,suffix] of [['info','_제품정보'],['nutrition','_영양정보']])assert.ok(export_file_name({...meta,part},'pdf').includes(suffix));
  assert.ok(!export_file_name({...meta,part:'all'},'pdf').includes('_A_')&&!export_file_name({...meta,part:'all'},'pdf').includes('_B_'));
  assert.ok(!src('components/label_workspace.tsx').includes('_실규격'));   // 12/9 변경(박진혁): A4 검토용 PDF 3종을 메뉴에서 빼고, 남은 3종의 (실규격) 표시·파일명 접미사 _실규격·실규격 PDF 안내 문구를 뺐다. 출력 동작(실규격 면적 검사)은 그대로.
 });
@@ -66,14 +66,16 @@ test('A·B 분리 면적 저장·복원: 저장본에 부분 면적이 남고(�
  assert.equal(typeof make_saved_draft,'function');
  const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('set_areas(old=>({...old,[area_key_of(work.product_code,saved_draft.country,saved_draft.pack)]:restored_area(dim,work.saved.area_input)}))'),'불러오기가 부분 면적도 복원');
 });
-test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑셀 없음, 면적 입력은 접힌 "분리 출력 면적" 한 곳',()=>{
+test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑셀 없음, 면적 입력은 "분리 출력 면적" 한 곳(2026-12-11 접힘 없이 라벨 부착 면적 오른쪽)',()=>{
  const header=src('components/label_header.tsx');
- for(const label of ['>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: 검토용·실규격 표시 제거');
- for(const p of parts)assert.ok(!header.includes(`on_pdf('${p}')`)&&header.includes(`on_pdf_exact('${p}')`),p);   // 12/9: A4 검토용 메뉴 제거(on_pdf 연결 없음)
+ for(const label of ['>전체 내보내기<','>제품 정보만<','>영양 정보만<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: 검토용·실규격 표시 제거');
+ for(const p of parts)assert.ok(!header.includes(`on_pdf('${p}')`)&&!header.includes(`on_pdf_exact('${p}')`)&&header.includes(`on_pdf_actual('${p}')`),p);   // 12/9: A4 검토용 메뉴 제거 · 2026-12-11: 정보용(DRAFT) 메뉴도 제거, 실제 부착용만
  assert.ok(!/>\s*(엑셀|Excel)/.test(header));
  const ws=src('components/label_workspace.tsx');
  for(const l of ['A 부착 면적 가로 mm','A 부착 면적 세로 mm','B 부착 면적 가로 mm','B 부착 면적 세로 mm'].map(x=>x.replace(/^(\w) /,'${tag} ')))assert.ok(ws.includes('`${tag} 부착 면적'),l);
- assert.ok(ws.includes('분리 출력 면적 (A·B)')&&ws.includes('<details className={styles.area_parts}>'));
+ assert.ok(ws.includes('<span>분리 출력 면적 (mm)</span>')&&ws.indexOf('>라벨 부착 면적 (mm)</span>')<ws.indexOf('<span>분리 출력 면적 (mm)</span>'),'부착 면적 다음(오른쪽)');
+ // 2026-12-11(담당자 요청): 제목 옆 스위치로 켜고 끄며, 켜면 A·B 칸이 한 줄(area_parts, flex)에 나란히. 끄면 A·B 값을 지운다.
+ assert.ok(ws.includes('role="switch"')&&ws.includes('{on&&<div className={styles.area_parts}>')&&ws.includes('if(!next&&area_input.parts)'),'분리 출력 스위치');
  assert.ok(!ws.includes('print_label(source,{...meta,part})'),'12/9: A4 검토용 출력 제거');
 });
 for(const c of countries)for(const k of packs)test(`${c} ${k}: A·B 분리 규칙(영양정보 덩어리 기준)은 두 나라·두 포장에 같다 — 나누기는 문구를 바꾸지 않고, B에 영양정보가 없으면 거부`,()=>{
@@ -83,5 +85,5 @@ for(const c of countries)for(const k of packs)test(`${c} ${k}: A·B 분리 규�
  const a=make(true);assert.deepEqual(split_sheet_copy(a,'info'),{ok:true});assert.deepEqual(a.children.map(x=>x.name),rows);
  const b=make(true);assert.deepEqual(split_sheet_copy(b,'nutrition'),{ok:true});assert.deepEqual(b.children.map(x=>x.name),['영양']);
  const all=make(true);assert.deepEqual(split_sheet_copy(all,'all'),{ok:true});assert.equal(all.children.length,4);
- const none=make(false);const r=split_sheet_copy(none,'nutrition');assert.equal(r.ok,false);assert.match(r.reason,/영양정보 줄이 없어 B/);assert.equal(none.children.length,3,'실패해도 내용은 그대로');n++;void n;
+ const none=make(false);const r=split_sheet_copy(none,'nutrition');assert.equal(r.ok,false);assert.match(r.reason,/영양정보 줄이 없어 영양 정보 라벨/);assert.equal(none.children.length,3,'실패해도 내용은 그대로');n++;void n;
 });

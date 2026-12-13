@@ -11,7 +11,7 @@
 //   refresh는 DB 조회·로그인 확인에 실패하면 HomeWorkError를 던진다(HOME은 '라벨링 작업 조회 실패·다시 시도'를 보이면 된다). 비로그인은 오류가 아니라 빈 배열이다.
 //   같은 브라우저의 다른 창에서 저장한 DB 작업은 이 창의 메모리에 없으므로, 운영 모드에서는 HOME이 다른 창의 변경을 알았을 때 refresh를 다시 불러야 한다(list만으로는 갱신되지 않음). 모의 모드는 list만 다시 불러도 된다.
 import type { WorkItem } from "@/features/home/work_items_card";
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { create_work_store, works_key, type WorkState } from "./services/label_storage.ts";
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { summary_of, type WorkSummary } from "./services/work_repository.ts";

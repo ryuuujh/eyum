@@ -1,5 +1,5 @@
 // 12/8 박진혁(STEP 3): 라벨 작업(임시저장·최종 저장·이전 작업) 저장소 인터페이스.
-// 저장 단위: 라벨 작업 = 로그인 계정별(DB), 현지 사업자 재사용 목록 = 기업 공용(local_party_store.ts의 PartyRepository).
+// 저장 단위: 라벨 작업 = 로그인 계정별(DB). 현지 사업자 재사용 목록은 2026-12-10 담당자 결정으로 없앴다(라벨마다 직접 입력).
 // 두 가지 모드를 분명히 나눈다.
 //   - mock(모의): 계정 연결 설정이 없는 개발 환경. 기존 브라우저 localStorage 저장소(label_storage.ts)를 그대로 쓴다.
 //   - db(운영): 계정 연결이 되어 있고 로그인한 사용자. 그 계정의 DB(label_works)에만 저장한다. DB 저장 실패를 localStorage 저장 성공으로 대체하지 않는다.
@@ -8,7 +8,7 @@ import type { LabelDraft } from './label_generator';
 import type { OutputModel } from './label_output';
 import type { AreaInput } from './draft_storage';
 import type { StoreKind } from './store_readiness';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { create_work_store, type SavedWork, type WorkState } from './label_storage.ts';
 
 export type WorkMode = 'mock' | 'db';

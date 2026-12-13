@@ -1,7 +1,9 @@
 import type { map_product } from '../adapters/product_mapper';
 import type { Ingredient } from '../adapters/product_validator';
-// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (pdf_review_document.ts와 같은 방식)
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { allergen_term } from './allergen_terms.ts';
 
 // 기존 V3-F2 분류를 검토 후보로만 이식한다. 예외·농도·법적 적용은 별도 판정한다.
 const groups = [
@@ -15,13 +17,26 @@ const groups = [
   ['lupin','루핀','루핀콩'], ['mollusc','연체동물','연체류','molluscs','mollusks'],
 ];
 const aliases = new Map(groups.flatMap(([key,...names]) => [key,...names].map(name => [name.toLowerCase(),key] as const)));
-const fr_only = new Set(['celery','mustard','sesame','lupin','mollusc']);
+// 2026-12-13 원문 대조: 싱가포르 식품규정 5(4)(ea)(SSO 현행본 확인)가 라벨에 표시하도록 정한 과민반응 식품은 다음 8개 항목이다.
+//   (i) cereals containing gluten, i.e. wheat, rye, barley, oats, spelt or their hybridised strains and their products
+//   (ii) crustacea and crustacean products  (iii) eggs and egg products  (iv) fish and fish products
+//   (v) peanuts, soybeans and their products  (vi) milk and milk products (including lactose)  (vii) tree nuts and nut products
+//   (viii) sulphites in concentrations of 10 mg/kg or more
+// 코드는 (v)를 peanut·soy로 나눠 9개 그룹(gluten·crustacean·egg·fish·peanut·soy·milk·tree_nut·sulphite)으로 본다.
+// 연체동물: SFA "A Guide to Food Labelling and Advertisements"(2025-11 개정판) Table 2가 (iv) fish and fish products에 연체동물(굴·조개·가리비 등)을 포함한다.
+//   SG에서는 별도 분류를 두지 않고 원문 (iv)처럼 어류(fish)로 묶는다(country_group). 라벨 문구는 등록값의 구체 이름(squid·oyster 등)을 그대로 쓴다.
+// 셀러리·겨자·참깨·루핀 네 그룹은 SG 목록에 없다(EU 부속서 II에만 있음).
+// 미반영: (viii) 아황산류 10 mg/kg 기준은 제품 관리에 농도 정보가 없어 판정하지 않는다(처리 방식 보류).
+export const sg_hypersensitivity_groups = ['gluten','crustacean','egg','fish','peanut','soy','milk','tree_nut','sulphite'] as const;
+export function country_group(group: string, country: 'fr' | 'sg'): string { return country === 'sg' && group === 'mollusc' ? 'fish' : group; }
+const fr_only = new Set(['celery','mustard','sesame','lupin']);
 // 12/4: AI 알레르기 후보 재검토에 쓰는 분류 목록(기존 조사 자료 기준 잠정 분류, 최신성·법적 적용은 후속 법령 연동에서 검증).
 export const allergen_groups = groups.map(([key]) => key);
 // 12/4: 원문(교차접촉 등) 안에서 알레르기 이름을 찾을 때 쓰는 이름 목록(ai_checks.ts). 분류 기준은 위 목록 그대로.
 export const allergen_alias_list: [string, string][] = [...aliases.entries()];
-export function allergen_group_of(raw: string): string | null { return aliases.get(raw.trim().toLowerCase()) ?? null; }
-export function allergen_listed(group: string, country: 'fr' | 'sg'): boolean { return allergen_groups.includes(group) && !(country === 'sg' && fr_only.has(group)); }
+// 2026-12-10: 나라별 표시 이름 표(allergen_terms.ts)에 있는 이름(오징어·굴·고등어·아황산류 등)도 같은 분류로 본다.
+export function allergen_group_of(raw: string): string | null { return aliases.get(raw.trim().toLowerCase()) ?? allergen_term(raw)?.group ?? null; }
+export function allergen_listed(group: string, country: 'fr' | 'sg'): boolean { return country === 'sg' ? (sg_hypersensitivity_groups as readonly string[]).includes(country_group(group, country)) : allergen_groups.includes(group); }
 // 12/4 박진혁(PR #26 추가 확인): 교차접촉 원문이 정확히 "해당 없음"(·"없음"·"해당없음")일 때만 '해당 없음'으로 본다. 다른 부정·복합 문장은 그대로 미분류 후보.
 const none_text = /^(해당\s*없음|없음)[.。]?$/u;
 // 명시적 시설 문장만 나눈다: "같은 시설에서 ○○ 사용", "○○(을/를) 사용한/하는 시설에서 제조/생산".
@@ -32,7 +47,7 @@ const facility_patterns = [
 const facility_split = /[·ㆍ,、/]|\s+및\s+/u;
 export function review_allergens(product: ReturnType<typeof map_product>, country: 'fr' | 'sg') {
   const classify = (raw: string) => {
-    const group = aliases.get(raw.trim().toLowerCase()) ?? null;
+    const found = allergen_group_of(raw), group = found === null ? null : country_group(found, country);
     return { raw, group, category: group === null ? 'unknown' as const : country === 'sg' && fr_only.has(group) ? 'outside_list' as const : 'listed_candidate' as const };
   };
   // 12/4: 같은 이름 구성품은 "소스 (1)"처럼 구분(component_ref.ts). ref는 AI 결과 연결용.
@@ -76,12 +91,15 @@ type Suspect_term = { ko?: string[]; ko_exact?: string[]; en?: string[]; except?
 const suspect_terms: Record<string, Suspect_term> = {
   fish: { ko: ['어묵','맛살','멸치','명태','황태','북어','고등어','참치','연어','가쓰오','까나리','액젓','생선','어류','어분'], en: ['fish','fishcake','fish cake','anchovy','anchovies','tuna','salmon','mackerel','bonito','pollock','surimi','cod'] },
   crustacean: { ko: ['새우','꽃게','대게','크랩','크릴'], ko_exact: ['게'], en: ['shrimp','shrimps','prawn','prawns','crab','crabs','krill','lobster','crayfish'] },
-  egg: { ko: ['계란','달걀','난황','난백','전란'], en: ['egg','eggs','yolk','egg yolk','egg white'] },
-  milk: { ko: ['우유','분유','유청','치즈','카제인','연유','밀크'], en: ['milk','cheese','whey','casein','milk powder'], except: /(코코넛|아몬드|귀리|쌀|두|땅콩|coconut|almond|oat|rice|soy|peanut)\s*(우유|밀크|milk)/i },
+  // 2026-12-13: SFA 안내서 Table 2의 알류(오리·메추리 등 알 포함)·우유(소·물소·염소젖)·견과(브라질너트 포함) 설명에 맞춰 단서를 더한다.
+  egg: { ko: ['계란','달걀','난황','난백','전란','메추리알','오리알'], en: ['egg','eggs','yolk','egg yolk','egg white'] },
+  // 2026-12-13: 원문 (vi)에 유당이 명시돼 유당·버터·크림을 더한다. 식물성 크림·코코넛크림·땅콩버터·코코아버터·주석영(cream of tartar)은 우유가 아니라 예외로 뺀다.
+  milk: { ko: ['우유','분유','유청','치즈','카제인','연유','밀크','유당','버터','크림','산양유'], en: ['milk','cheese','whey','casein','milk powder','lactose','butter','cream'], except: /(코코넛|아몬드|귀리|쌀|두|땅콩|coconut|almond|oat|rice|soy|peanut)\s*(우유|밀크|milk|크림|cream)|(땅콩|코코아|카카오|시어|peanut|cocoa|cacao|shea)\s*(버터|butter)|식물성\s*크림|vegetable\s*cream|cream\s+of\s+tartar/i },
   soy: { ko: ['대두','두부','두유','간장','된장','청국장','콩단백'], en: ['soy','soya','soybean','soybeans','tofu','miso','edamame'] },
-  gluten: { ko: ['밀가루','소맥','밀단백','글루텐','보리','호밀'], en: ['wheat','barley','rye','gluten','semolina','spelt'], except: /메밀/ },   // 메밀(buckwheat)은 밀가루가 아니다
+  // 2026-12-13: 원문 (i)의 귀리(oats)·스펠트를 더하고, 이름이 정확히 "밀"인 원재료도 잡는다(한 글자라 정확히 같을 때만 · 밀봉·메밀 등 오탐 방지).
+  gluten: { ko: ['밀가루','소맥','밀단백','글루텐','보리','호밀','귀리','스펠트'], ko_exact: ['밀'], en: ['wheat','barley','rye','gluten','semolina','spelt','oat','oats','oatmeal'], except: /메밀/ },   // 메밀(buckwheat)은 밀가루가 아니다
   peanut: { ko: ['땅콩'], en: ['peanut','peanuts'] },
-  tree_nut: { ko: ['아몬드','호두','캐슈','피칸','헤이즐넛','피스타치오','마카다미아'], en: ['almond','almonds','walnut','walnuts','cashew','cashews','pecan','hazelnut','pistachio','macadamia'] },
+  tree_nut: { ko: ['아몬드','호두','캐슈','피칸','헤이즐넛','피스타치오','마카다미아','브라질너트'], en: ['almond','almonds','walnut','walnuts','cashew','cashews','pecan','hazelnut','pistachio','macadamia','brazil nut','brazil nuts'] },
   sesame: { ko: ['참깨','참기름'], en: ['sesame','tahini'] },
   celery: { ko: ['셀러리'], en: ['celery'] },
   mustard: { ko: ['겨자'], en: ['mustard'] },
@@ -100,10 +118,12 @@ export function suspect_groups_in(name: string, name_en: string | null | undefin
     const ex = t.except ? new RegExp(t.except.source, t.except.flags.includes('g') ? t.except.flags : `${t.except.flags}g`) : null;
     const stripped = ex ? ko.replace(ex, '') : ko;
     const ko_hit = (t.ko ?? []).find(w => stripped.includes(w)) ?? (t.ko_exact ?? []).find(w => ko === w);
-    if (ko_hit) { out.push({ group, term: ko_hit, in_field: 'name' }); continue; }
+    const key = country_group(group, country);
+    if (out.some(o => o.group === key)) continue;   // SG에서 연체동물은 어류로 묶이므로 같은 원재료에서 한 번만 낸다
+    if (ko_hit) { out.push({ group: key, term: ko_hit, in_field: 'name' }); continue; }
     const en_target = ex ? en.replace(ex, '') : en;
     const m = en_target ? en_re[group].exec(en_target) : null;
-    if (m) out.push({ group, term: m[0], in_field: 'name_en' });
+    if (m) out.push({ group: key, term: m[0], in_field: 'name_en' });
   }
   return out;
 }
