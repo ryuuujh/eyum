@@ -24,7 +24,7 @@ export type DocTextKind = "title" | "heading" | "paragraph" | "bullet" | "signat
 /** frame: 원본에서 테두리 상자로 둘러싸인 칸 묶음 번호 (이어진 칸이 같은 번호면 한 상자, 2026-12-11 담당자 요청). frame_fill: 그 상자 바탕이 회색 */
 export type DocBlock =
   | { id: string; kind: DocTextKind; source: string; target: string; ignored?: string[]; ai_target?: string; saved_target?: string; approved_target?: string; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; /** 담당자가 직접 넣은 줄: 원본과 비교하지 않는다 */ added?: boolean; /** 미리보기에서 그림을 다른 쪽으로 넘길 때 그 쪽에 붙일 칸이 없어 프로그램이 만든 빈 칸 (그림이 떠나면 같이 없앤다 — 담당자가 만든 빈 칸은 남긴다) */ image_holder?: boolean; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; /** 이 칸 위 가로 구분선 (원본에 있으면) */ rule_above?: boolean; /** 마지막 탭 뒤 글을 줄 오른쪽 끝에 (원본에서 한 줄 왼쪽·오른쪽 끝에 나뉘어 있는 글) */ tab_right?: boolean; /** 원본 글 굵기 (all 줄 전체, label 이름만). 화면·PDF·Word에는 쓰지 않는다 (shown_bold) */ bold?: "all" | "label"; /** 굵기를 원본 파일(Word·Excel)에서 그대로 읽었음. AI가 쪽 그림을 보고 판단한 굵기는 틀릴 때가 많아 쓰지 않는다 (2026-12-11 담당자 요청) */ bold_exact?: boolean; /** 원본 글 크기 (본문보다 작게·크게) */ size?: "small" | "large"; /** 원본 줄 정렬 (없으면 제목은 가운데, 다른 줄은 왼쪽) */ align?: "left" | "center" | "right"; /** 글자 크기(pt, 번역문 본문 9.5pt 기준으로 원본 본문과의 비율을 옮긴 값). 있으면 size보다 먼저 */ font_pt?: number }
-  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; rule_above?: boolean; /** 테두리·바탕 없는 표 (원본의 '이름 위·값 아래' 항목 칸처럼 선 없이 늘어놓은 것) */ plain?: boolean; /** 표 선 모양 (없으면 모든 칸 선): horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음 */ borders?: "horizontal" | "outer" | "none"; /** 열 넓이 비율(%, 열마다 하나, 합 100) */ col_widths?: number[]; /** 표 칸 글자 크기(pt, font_pt와 같은 기준) */ font_pt?: number };
+  | { id: string; kind: "table"; rows: { header: boolean; cells: DocCell[]; /** 담당자가 직접 넣은 행 */ added?: boolean }[]; page?: number; frame?: number; frame_fill?: boolean; image?: SignatureImage; ink?: InkStroke[]; align?: TableAlign; space_before?: number; page_break_before?: boolean; /** 담당자가 편집 화면에서 넣은 쪽 나누기 (열 때 빼지 않는다) */ break_by_hand?: boolean; /** 쪽 나누기 선 위에 남겨 둔 빈 줄 수 (편집 화면에만 — Enter로 띄운 빈 줄이 쪽 끝을 넘어 쪽 나누기로 바뀔 때의 '쪽 끝까지 빈 줄'. Backspace로 쪽 나누기를 빼면 이 줄 수로 돌아간다, 2026-12-12) */ space_above_break?: number; rule_above?: boolean; /** 테두리·바탕 없는 표 (원본의 '이름 위·값 아래' 항목 칸처럼 선 없이 늘어놓은 것) */ plain?: boolean; /** 표 선 모양 (없으면 모든 칸 선): horizontal 가로선만, outer 바깥 테두리만, none 선·머리 칸 바탕 없음 */ borders?: "horizontal" | "outer" | "none"; /** 열 넓이 비율(%, 열마다 하나, 합 100) */ col_widths?: number[]; /** 이름표 열 (열마다 하나, true = 그 열의 본문 칸이 이름표 — 원본에서 바탕색·굵기로 구분된 '성적서 번호 | 값 | 발행일 | 값' 꼴, 2026-12-13 담당자 요청) */ label_cols?: boolean[]; /** 표 칸 글자 크기(pt, font_pt와 같은 기준) */ font_pt?: number };
 
 /**
  * 원본 쪽에 맞춰 자동으로 넣었던 쪽 나누기를 뺀다 (2026-12-12 담당자 요청 — 번역문은 이어지게, 원본이 쪽을 바꾼 자리에서 번역문도 쪽을 바꿀 필요 없음.
@@ -463,12 +463,24 @@ export function col_widths_of(block: DocBlock): number[] | null {
 }
 
 /**
+ * 이름표 열 (열마다 true·false, 2026-12-13 담당자 요청 — 원본 시료 정보 표의 회색 이름표 칸이 번역문에서 흰색이었음).
+ * 열 수와 맞고, 선·바탕이 있는 표이고, 일부 열만 이름표일 때만. 머리 행이 아닌 칸에 머리 행과 같은 바탕·굵기로 쓴다
+ */
+export function label_cols_of(block: DocBlock): boolean[] | null {
+  if (block.kind !== "table" || block.plain || block.borders === "none" || !Array.isArray(block.label_cols)) return null;
+  const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
+  const cols = block.label_cols;
+  if (cols.length !== columns || !cols.some(Boolean) || cols.every(Boolean)) return null;
+  return cols.map(Boolean);
+}
+
+/**
  * 합친 칸 (2026-12-10 담당자 요청 — 원본처럼 두 칸에 걸친 머리줄 등). 칸마다 merge 표시(left·up)를 따라 맨 왼쪽 위 칸(origin)을 찾고,
  * 가려진 칸이 직사각형을 꽉 채울 때만 합친다 (어긋나면 합치지 않고 칸을 따로 보인다). 가려진 칸에 글이 있으면 합치지 않는다.
  * hidden: 그리지 않는 칸 'r:c', spans: 합친 칸 'r:c' → 열·행 수, origin: 가려진 칸 → 합친 칸 [r, c]
  */
 /** AI가 알려 준 표 모양 (열 수·행 수, 열 넓이%, 열마다 본문 칸 정렬, 칸마다 합침 표시) */
-export type TableLayout = { columns: number; row_count: number; widths: number[]; col_align: ("left" | "center" | "right")[]; merges: ("none" | "left" | "up")[][] };
+export type TableLayout = { columns: number; row_count: number; widths: number[]; col_align: ("left" | "center" | "right")[]; merges: ("none" | "left" | "up")[][]; /** 이름표 열 (열마다 하나) */ label_cols?: boolean[] };
 /**
  * 표에 열 넓이·열 정렬·합친 칸을 넣는다 (2026-12-10 담당자 요청). 칸 되돌리기(빈칸 다시 넣기 등)로 칸 수·행 수가 AI가 준 것과 달라진 표는 넣지 않는다.
  * 열 정렬은 머리 행이 아닌 칸에, 표 정렬과 다를 때만 칸 정렬(align)로 넣는다 (담당자가 칸 앞 여백을 Backspace로 지우는 기능과 같은 자리)
@@ -494,7 +506,10 @@ export function with_table_layout(blocks: DocBlock[], layouts: Map<string, Table
     }));
     const sum = layout.widths.reduce((total, value) => total + value, 0);
     const widths = layout.widths.length === layout.columns && sum > 0 ? layout.widths.map((value) => Math.round((value / sum) * 1000) / 10) : null;
-    return { ...block, rows, ...(widths ? { col_widths: widths } : {}) };
+    // 이름표 열: 열 수와 맞고, 마지막 열은 이름표가 아닐 때만 (이름표 뒤에는 값 칸이 있어야 한다)
+    const labels = layout.label_cols;
+    const label_cols = labels && labels.length === layout.columns && labels.some(Boolean) && !labels[layout.columns - 1] ? labels.map(Boolean) : null;
+    return { ...block, rows, ...(widths ? { col_widths: widths } : {}), ...(label_cols ? { label_cols } : {}) };
   });
 }
 
@@ -3453,6 +3468,44 @@ export function with_label_tabs(blocks: DocBlock[]): DocBlock[] {
     for (const key of ["ai_target", "saved_target", "approved_target"] as const) {
       const value = block[key];
       if (value !== undefined) next[key] = tidy_label_gap(value);
+    }
+    return next;
+  });
+}
+
+/** 줄 앞 번호 표시: '1.' '1)' '(1)' '①' (한두 자리) */
+const list_number_re = /^(\(\d{1,2}\)|\d{1,2}[.)]|[①-⑳])\s+(\S.*)$/u;
+
+/**
+ * 번호로 시작하는 원본 줄('1. …', '(2) …', '③ …')을 AI가 글머리표로 읽어 번호를 떼었으면 번호를 되돌린다
+ * (2026-12-13 담당자 지적 — 번호 붙은 비고 9줄이 '•' 목록이 되고, 원본에는 있는 번호가 번역문에 없어 줄마다 '불일치 1'이 떴음).
+ * 원본 글자에서 번호를 뗀 줄이 그 줄의 원문과 같거나(쪽 너비에서 줄이 바뀐 긴 줄은) 원문이 그 줄로 시작할 때만, 짝이 하나뿐일 때만 되돌린다.
+ * 되돌린 줄은 문단으로 바꾼다 (글머리표 줄은 화면·문서에서 앞에 '•'가 붙으므로). 원본 글자를 읽지 못한 원본(그림·스캔)은 그대로
+ */
+export function with_list_numbers(blocks: DocBlock[], source_text: string | null | undefined): DocBlock[] {
+  if (!source_text?.trim()) return blocks;
+  const flat = (text: string) => text.replace(/\s+/gu, " ").trim();
+  const numbered = source_text.split(/\r?\n/u).flatMap((line) => {
+    const found = list_number_re.exec(flat(line));
+    return found ? [{ mark: found[1], text: found[2] }] : [];
+  });
+  if (!numbered.length) return blocks;
+  const listed = (block: DocBlock): block is Extract<DocBlock, { kind: DocTextKind }> => block.kind === "bullet" || block.kind === "paragraph";
+  const fits = (source: string, text: string) => source === text || (text.length >= 12 && source.startsWith(text));
+  return blocks.map((block) => {
+    if (!listed(block)) return block;
+    const source = flat(block.source);
+    if (!source || list_number_re.test(source)) return block;
+    const lines = numbered.filter((item) => fits(source, item.text));
+    if (lines.length !== 1) return block;
+    // 같은 원본 줄이 다른 줄과도 맞으면 어느 쪽 번호인지 알 수 없다
+    if (blocks.filter((other) => listed(other) && fits(flat(other.source), lines[0].text)).length !== 1) return block;
+    const mark = lines[0].mark;
+    const add = (text: string) => (text.trim() && !text.trimStart().startsWith(mark) ? `${mark} ${text.trimStart()}` : text);
+    const next = { ...block, kind: "paragraph" as const, source: add(block.source), target: add(block.target) };
+    for (const key of ["ai_target", "saved_target", "approved_target"] as const) {
+      const value = block[key];
+      if (value !== undefined) next[key] = add(value);
     }
     return next;
   });

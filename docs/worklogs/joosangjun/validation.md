@@ -4588,3 +4588,41 @@
 ## 2026-12-13 / 보관함 '수정' 낱말 빼기
 - `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0, `tests/coa_*_test.mts` 239개 통과(쓰이지 않게 된 `coa_edit_mark` 테스트 6개 포함).
 - 미검증: 화면에서 실제 표시.
+
+## 2026-12-13 / 번호로 시작하는 줄의 번호 유지
+- `tests/coa_list_numbers_test.mts` 5개 통과: 글머리표로 온 번호 줄('1.' '(3)' '④' 포함)에 번호를 되돌리고 문단으로 / 되돌리기 전에는 원본 대조 경고가 있고(재현) 되돌린 뒤 0 / 이미 번호 있는 줄·번호 없는 원본 줄은 그대로 / 줄이 바뀐 긴 줄은 첫 줄로 맞춤 / 같은 글이 두 줄이거나 원본 글자가 없으면 그대로.
+- `node --import ./tests/ts_resolve_hook.mjs --test tests/coa_*_test.mts` 244개 통과(타입 표기만 고치기 전 실행, 그 뒤 새 테스트 5개만 다시 실행해 통과), `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0.
+- 미검증: 화면에서 가상 성적서를 다시 번역해 번호가 남고 '불일치'가 사라지는지(실제 AI 호출이 필요해 실행하지 않음), 지시문 변경이 다른 문서의 번역에 주는 영향, 그림·스캔 원본.
+
+## 2026-12-13 / 표의 이름표 열(머리 열) 표시
+- `tests/coa_label_cols_test.mts` 5개 통과: AI가 준 1·3번째 열이 표에 들어감 / 없음·열 수 다름·마지막 열 이름표·모든 열이면 넣지 않음 / 열 수가 바뀐 표·선 없는 표·테두리 없음 표는 쓰지 않음 / PDF용 HTML은 이름표 칸 4곳에만 `class="label"`, 머리 행은 th 그대로 / Word는 이름표 칸 4곳에만 바탕(EEF2F7), 표시 없는 표·테두리 없음 표는 0.
+- `node --import ./tests/ts_resolve_hook.mjs --test tests/coa_*_test.mts` 249개 통과, `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0.
+- 미검증: 실제 AI 번역에서 이름표 열이 맞게 오는지(실제 호출이 필요해 실행하지 않음), 편집 화면·미리보기·인쇄 창·Word에서의 실제 모양, 경고가 뜬 이름표 칸의 색(경고 색이 우선하도록 스타일 순서만 맞춤), 합친 칸이 있는 표.
+
+## 2026-12-13 / 서명란 앞 빈칸이 문서 미리보기에 안 보임
+- `npx eslint src/features/certificates` 경고 0 (스타일 한 줄만 바꿔 테스트·타입 검사는 다시 돌리지 않음).
+- 미검증: 화면에서 미리보기 서명란이 오른쪽으로 가는지, PDF·Word에서의 자리.
+
+## 2026-12-13 / 이름표 열이 안 칠해짐, 원본 오른쪽 서명 줄이 번역문에서 왼쪽
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0, `tests/coa_*_test.mts` 249개 통과.
+- 미검증: 실제 AI 번역에서 서명 줄이 오른쪽으로 오는지, 이름표 열이 칠해지는지(실제 호출이 필요해 실행하지 않음). 이름표 열이 안 칠해진 원인.
+
+## 2026-12-13 / 문서 미리보기 2쪽 맨 위에 1쪽 마지막 줄이 또 보임
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0.
+- 미검증: 화면에서 재현·해결 여부(원인은 코드로 추정한 것).
+
+## 2026-12-13 / Word·Excel 원본의 오른쪽 서명 줄이 번역문에서 왼쪽
+- `tests/coa_docx_layout_test.mts` 새 테스트 통과: 원본 서명 줄이 왼쪽이면 정렬 없음, 오른쪽이면 오른쪽.
+- `tests/coa_*_test.mts` 250개: 세 번 실행 중 두 번 250개 통과, 한 번은 '큰 표 대조가 빠르게 끝난다 (2,500행)'만 실패(시간 제한 테스트, 3.0초 — 타입 검사와 같이 돌 때. 이번 변경과 무관한 것으로 판단). `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0.
+- 임시 스크립트로 확인: 오른쪽 정렬 서명 줄이 화면 쪽 처리 단계(문단으로 바꾸기 포함)와 다시 열기를 거쳐도 정렬이 남음. 이름표 열이 든 표를 문서 처리 함수 전체에 넣어도 값이 사라지지 않음.
+- 미검증: 화면에서 Word 원본을 다시 번역해 서명 줄이 오른쪽으로 오는지. Excel 원본 서명 줄(테스트 없음).
+
+## 2026-12-13 / 문서 미리보기에서 서명 줄이 쪽 경계에 반 잘림
+- `tests/coa_page_cut_test.mts` 3개 통과: 쪽 끝에 걸친 한 줄짜리 글은 줄 앞에서 넘어감(전에는 줄 가운데) / 여러 줄 글은 줄 경계에서 / 다 들어가면 넘어가지 않음.
+- `npx tsc --noEmit -p .` 통과, `npx eslint src/features/certificates` 경고 0. 전체 테스트 결과는 답변에 적음.
+- 미검증: 화면에서 같은 문서의 미리보기·편집 화면 쪽 선·PDF 인쇄.
+
+## 2026-12-13 / PDF 인쇄 창에서 표 머리 행·이름표 칸 회색이 안 나옴
+- `npx eslint src/features/certificates` 결과와 `tests/coa_*_test.mts` 결과는 답변에 적음.
+- 담당자 캡처로 확인된 것: 문서 미리보기에 이름표 칸(1·3번째 열) 회색·굵게 표시됨.
+- 미검증: 인쇄 창·저장한 PDF에서 회색이 나오는지.

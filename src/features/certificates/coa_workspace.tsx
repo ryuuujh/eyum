@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_list_numbers, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
@@ -762,8 +762,9 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             }
           }
           // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
+          // 번호로 시작하는 줄('1. …')을 AI가 글머리표로 읽어 번호를 떼었으면 원문 줄을 보고 번호를 되돌린다 (with_list_numbers)
           // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
-          const body = { lang_note, blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(align_tables_to_source(marked, job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
+          const body = { lang_note, blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(with_list_numbers(align_tables_to_source(marked, job.original.source_text), job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
           return body;
         },
         on_screen: () => view_ref.current.id === job.original.id && view_ref.current.lang === job.lang,

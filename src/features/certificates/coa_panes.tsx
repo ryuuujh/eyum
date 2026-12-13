@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { is_image_holder, layout_key, type ImageFix, lines_above_break, image_lines_above, with_break_image_room, column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { is_image_holder, layout_key, type ImageFix, lines_above_break, image_lines_above, with_break_image_room, column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, label_cols_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
 import { BlockImageEditor, DocImage, SealDialog, SignatureLine, pdf_spot, remember_view_nudge, text_origin, view_only_plain, type ImageSize } from "./coa_seal_picker";
 import { fill_scale, page_cuts, preview_pages, type PageCut } from "./coa_page_lines";
 import { image_file_of, read_seal_image, SealError } from "./coa_seal";
@@ -216,6 +216,7 @@ export function DocView({ blocks, side }: { blocks: DocBlock[]; side: "source" |
     if (block.kind === "table") {
       const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
       const widths = col_widths_of(block);
+      const labels = label_cols_of(block);
       return (
         <table className={styles.doc_table} style={widths ? { tableLayout: "fixed" } : undefined}>
           {widths && (
@@ -233,7 +234,7 @@ export function DocView({ blocks, side }: { blocks: DocBlock[]; side: "source" |
                   const cell = row.cells[c];
                   // 원본 파일에서 읽은 칸 정렬 (Word·Excel 원본, 없으면 왼쪽)
                   const align = cell ? cell_align_of(block, cell) : null;
-                  return <Cell key={c} style={align ? { textAlign: align } : undefined}>{cell ? text(cell) : ""}</Cell>;
+                  return <Cell key={c} data-label={!row.header && labels?.[c] ? "" : undefined} style={align ? { textAlign: align } : undefined}>{cell ? text(cell) : ""}</Cell>;
                 })}
               </tr>
             ))}
@@ -568,6 +569,8 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     void preview_pages(doc).then((next) => {
       if (next && next.pages.length) set_paged(next);
       if (!doc.defaultView) return;
+      // 글꼴이 다 실린 뒤의 높이로 한 번 더 (글꼴이 실리기 전 높이가 조금 작으면 틀 안에 스크롤 막대가 생길 수 있다)
+      set_content_height(Math.max(a4_height_px, doc.documentElement.scrollHeight));
       // 칸 글이 시작하는 자리: 칸 위 빈 줄·쪽 나누기·가로선은 뺀다 (coa_page_lines save_geometry와 같은 기준)
       const hosts = Array.from(doc.querySelectorAll<HTMLElement>("[data-b]")).flatMap((wrap): PreviewHost[] => {
         const rects = Array.from(wrap.children)
@@ -935,7 +938,9 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
               <iframe
                 ref={index === 0 ? frame : undefined}
                 srcDoc={html}
-                onLoad={index === 0 ? measure : undefined}
+                // 둘째 쪽부터의 틀도 스크롤 막대가 생기지 않게 (2026-12-13 담당자 화면 — 2쪽 맨 위에 1쪽 마지막 줄이 잘린 채 또 보였음:
+                // 쪽 자리는 스크롤 막대 없는 첫 틀에서 재는데, 다른 틀에 막대가 생기면 글 폭이 줄어 긴 줄이 한 줄 더 넘어가고 그 아래가 한 줄씩 밀린다)
+                onLoad={index === 0 ? measure : (event) => event.currentTarget.contentDocument?.documentElement.style.setProperty("overflow", "hidden")}
                 title={`문서 미리보기 ${index + 1}쪽`}
                 tabIndex={-1}
                 style={{ width: `${a4_px}px`, height: `${content_height}px`, transform: `scale(${scale}) translateY(${-page.from}px)` }}
@@ -3028,6 +3033,8 @@ export function TranslationPane({
       const strokes = block_ink_of(block);
       // 원본 표 모양 (2026-12-10 담당자 요청): 선 모양·열 넓이·합친 칸·글자 크기
       const widths = col_widths_of(block);
+      // 이름표 열의 칸은 머리 행과 같은 바탕·굵기 (2026-12-13 담당자 요청)
+      const labels = label_cols_of(block);
       const spans = table_spans(block);
       const table_pt = font_pt_of(block);
       return (
@@ -3057,7 +3064,8 @@ export function TranslationPane({
                   // 합친 칸에 가려진 칸은 그리지 않는다
                   if (spans.hidden.has(`${r}:${c}`)) return null;
                   const span = spans.spans.get(`${r}:${c}`);
-                  if (!cell) return <Cell key={c} />;
+                  const label = !row.header && labels?.[c] ? "" : undefined;
+                  if (!cell) return <Cell key={c} data-label={label} />;
                   const issues = shown_issues(checks.get(cell_key(block.id, r, c)));
                   // 행의 마지막 칸에 [＋](아래에 행 추가), 번역이 모두 빈 행에는 [✕](행 지우기). 그 행의 칸을 눌렀을 때만 보인다
                   // (마지막 칸이 합친 칸에 가려졌으면 보이는 칸 중 마지막에)
@@ -3071,7 +3079,7 @@ export function TranslationPane({
                   // 원문 줄: 원본의 열 정렬(그 열 본문 칸이 모두 같은 정렬)이면 그 정렬 (2026-12-11 담당자 지적)
                   const column_align = column_source_align(block, r, c);
                   return (
-                    <Cell key={c} colSpan={span && span.cols > 1 ? span.cols : undefined} rowSpan={span && span.rows > 1 ? span.rows : undefined} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined} onMouseDown={focus_cell_text}>
+                    <Cell key={c} colSpan={span && span.cols > 1 ? span.cols : undefined} rowSpan={span && span.rows > 1 ? span.rows : undefined} data-label={label} data-loc={cell_key(block.id, r, c)} data-issue={issues.length ? issue_tone(issues) : undefined} onMouseDown={focus_cell_text}>
                       {last && !pen && (
                         <span className={styles.row_tools}>
                           {row_empty && (
