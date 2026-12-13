@@ -17,9 +17,7 @@ import {
   default_countries,
   default_currencies,
   default_timezones,
-  fixed_currencies,
   listed_currencies_default,
-  fixed_timezones,
   event_type_keys,
   custom_label_max,
   custom_type_max,
@@ -319,25 +317,26 @@ function parse_type_colors(raw: unknown): Record<string, TypeColor> {
   return found;
 }
 
-function parse_prefs(raw: unknown): HomePrefs {
+export function parse_prefs(raw: unknown): HomePrefs {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const zones = Array.isArray(row.timezones) ? [...new Set(row.timezones.filter((zone): zone is string => typeof zone === "string" && is_valid_time_zone(zone)))] : [];
   const codes_of = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((code): code is string => typeof code === "string" && currency_codes.includes(code)))] : []);
   const picked = codes_of(row.currencies);
-  // 고른 것 중 기본 항목은 정해진 순서로 맨 앞에, 그 뒤에 사용자가 추가한 항목. 처음(저장값 없음)에는 기본 항목 전부
+  // 기본 국가만: 고른 것 중 기본 항목은 정해진 순서로 맨 앞에, 그 뒤에 사용자가 추가한 항목
+  // (환율·현지 시각은 사용자가 정한 순서를 그대로 쓴다. 현지 시각은 서울만 맨 앞 고정 — PR #63 검토 1, 2026-12-13)
   const front_first = (picked_list: string[], fixed: string[]) => [
     ...fixed.filter((item) => picked_list.includes(item)),
     ...picked_list.filter((item) => !fixed.includes(item)),
   ];
   const removed_default_countries = Array.isArray(row.removed_default_countries) ? [...new Set(row.removed_default_countries.filter((code): code is string => typeof code === "string" && default_countries.includes(code)))] : [];
   const countries = Array.isArray(row.countries) ? [...new Set(row.countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [];
-  const timezones = zones.length ? front_first(zones.includes(hq_timezone) ? zones : [hq_timezone, ...zones], fixed_timezones) : default_timezones;
+  const timezones = zones.length ? [hq_timezone, ...zones.filter((zone) => zone !== hq_timezone)] : default_timezones;
   const event_list = parse_editable(row, { hidden: "hidden_event_types", deleted: "deleted_event_types", custom: "custom_event_types" }, event_type_keys);
   const note_list = parse_editable(row, { hidden: "hidden_note_categories", deleted: "deleted_note_categories", custom: "custom_note_categories" }, note_category_keys);
   return {
     // 현지 시각 개수 제한 없음 (2026-12-07 담당자 요청, 넘치는 곳은 [+N])
     timezones,
-    currencies: picked.length ? front_first(picked, fixed_currencies) : default_currencies,
+    currencies: picked.length ? picked : default_currencies,
     // 기본 국가(싱가포르·프랑스)는 뺀 것만 빼고 늘 맨 앞에
     countries: front_first([...new Set([...default_countries.filter((code) => !removed_default_countries.includes(code)), ...countries.filter((code) => !removed_default_countries.includes(code))])], default_countries),
     removed_default_countries,

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { all_event_type_keys, builtin_aliases, dedupe_type_colors, default_type_colors, event_type_color, free_type_color, event_type_keys, event_types, type_color_keys, type_color_vars, types_with_remaining_events } from "../src/features/home/home_constants.ts";
 
-const sql = readFileSync(new URL("../supabase/migrations/20261211000100_home_event_type_colors.sql", import.meta.url), "utf8");
+const sql = readFileSync(new URL("../supabase/migrations/20261211000700_home_event_type_colors.sql", import.meta.url), "utf8");
 const list_in = (pattern: RegExp) => [...(sql.match(pattern)?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
 
 test("색 이름·기본 유형이 마이그레이션 허용 값과 같다", () => {
