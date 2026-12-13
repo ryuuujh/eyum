@@ -1,4 +1,6 @@
 -- 라벨 법령 확인 기록(팀 공유) — 2026-12-10 최유진 작성 · 유정현 검토 후 적용.
+-- 2026-12-13(유정현 요청 ⑤): 적용 보류. 수동 법령 확인 기록 화면을 12/11에 껐기 때문에 팀 DB 자동 적용 대상(supabase/migrations/)에서
+--   이 폴더(src/features/labels/db_draft/)로 옮겼다. 다시 켜기로 하면 새 번호로 supabase/migrations/에 옮겨 검토를 다시 받는다.
 -- 이 파일은 작성만 했고 어떤 환경에도 적용하지 않았다(팀 개발 DB 포함). 적용 절차는 docs/db_rules.md를 따른다.
 -- 앱 코드: src/features/labels/services/supabase_law_confirm_repository.ts · 명세: src/features/labels/feature_spec.md §81
 --

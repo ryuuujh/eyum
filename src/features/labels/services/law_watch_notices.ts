@@ -1,6 +1,6 @@
 // 2026-12-12 최유진(담당자 요청: 월 1회 자동 확인 결과와 변경 알림을 팀 DB에 저장하고 HOME 알림에 연결 — "그래 그렇게 해"):
 // 자동 확인 결과(SG law_watch.ts · FR law_watch_fr.ts)를 DB 행으로 바꾸고, DB 알림을 HOME 알림 모양으로 바꾸는 순수 계산만 한다.
-// DB 읽기·쓰기는 server/law_watch_store.ts, 실행 순서는 server/law_watch_job.ts. 표 정의는 supabase/migrations/20261212000100_label_law_watch.sql.
+// DB 읽기·쓰기는 server/law_watch_store.ts, 실행 순서는 server/law_watch_job.ts. 표 정의는 supabase/migrations/20261213000300_label_law_watch.sql.
 import type { LawWatchChange, LawWatchSourceId } from './law_watch';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { law_watch_interval_days, law_watch_sources } from './law_watch.ts';
@@ -57,13 +57,15 @@ export function state_rows(country: WatchCountry, snapshots: Partial<Record<stri
 export type WatchNoticeRow = { country_code: WatchCountry; source_id: string; kind: string; change_key: string; title: string; message: string; url: string | null; review: LawNoticeReview | null };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-/** 바뀐 점 → 알림 행. 읽기 실패는 같은 달에 한 번만(매일 다시 시도해도 알림은 한 달에 한 번), 나머지는 내용 지문으로 같은 변경을 알아본다. */
+/** 바뀐 점 → 알림 행. 읽기 실패는 같은 달에 한 번만(매일 다시 시도해도 알림은 한 달에 한 번), 나머지는 내용 지문으로 같은 변경을 알아본다.
+ *  2026-12-13(유정현 검토 ③): 지문에 바뀐 뒤 내용(c.fingerprint — 바뀐 쪽·조항의 새 본문 지문 등)을 넣는다.
+ *  예전에는 종류·요약·바뀐 곳 이름만 넣어, 같은 문서의 같은 쪽이 연속으로 바뀌면 두 번째 변경이 같은 알림으로 보여 남지 않았다. */
 export function notice_rows(country: WatchCountry, changes: (LawWatchChange | FrWatchChange)[], now: Date, hash: (text: string) => string): WatchNoticeRow[] {
   return changes.map(c => ({
     country_code: country,
     source_id: c.source_id,
     kind: c.kind,
-    change_key: c.kind === 'unreadable' ? `unreadable:${now.toISOString().slice(0, 7)}` : hash(`${c.kind}|${c.summary}|${c.sections.join('|')}`),
+    change_key: c.kind === 'unreadable' ? `unreadable:${now.toISOString().slice(0, 7)}` : hash(`${c.kind}|${c.summary}|${c.sections.join('|')}|${c.fingerprint ?? ''}`),
     title: clip(`${country === 'SG' ? '싱가포르' : '프랑스'} · ${c.label}`, 200),
     // 요약에 이미 들어 있는 항목(예: 조항 번호)은 다시 붙이지 않는다
     message: clip([c.summary, ...c.sections.filter(x => !c.summary.includes(x)).slice(0, 8)].join(' · '), 4000),

@@ -172,8 +172,8 @@ const excerpt = { part: 'art_9', name: '제9조', before: 'a', after: 'b', cut_s
 function job_deps({ fr_changes = [], ask } = {}) {
   const log = { notices: [], asked: [] };
   return { log, deps: {
-    load_states: async () => [], save_states: async () => {},
-    insert_notices: async rows => { log.notices.push(...rows); return rows.length; },
+    load_states: async () => [],
+    save_run: async (states, rows) => { log.notices.push(...rows); return rows.length; },   // 2026-12-13: 비교 기준·알림 한 번에 저장
     check_sg: async () => ({ snapshots: {}, changes: [] }),
     check_fr: async () => ({ snapshots: {}, changes: fr_changes }),
     hash: t => `h${t.length}`,
@@ -226,6 +226,6 @@ test('서버·주소·화면: AI는 서버에서 store:false · 제품 자료 �
   assert.match(panel, /라벨 규칙은 자동으로 바뀌지 않음/);
   assert.match(panel, /확인 완료/);
   assert.match(read('src/features/labels/components/label_workspace.tsx'), /<LawNoticePanel country=\{country_code\}\/>/);
-  const sql = read('supabase/migrations/20261212000100_label_law_watch.sql');
+  const sql = read('supabase/migrations/20261213000300_label_law_watch.sql');
   assert.match(sql, /review\s+jsonb null/);
 });

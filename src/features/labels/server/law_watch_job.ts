@@ -12,9 +12,9 @@ import type { LawReviewInput } from '../services/law_change_review';
 type Run<S, C> = { snapshots: Partial<Record<string, S>>; changes: C[] };
 export type LawWatchJobDeps = {
   load_states: () => Promise<WatchStateRow[]>;
-  save_states: (rows: WatchStateRow[]) => Promise<void>;
-  /** 같은 (출처, 종류, change_key)는 무시하고 새로 남긴 알림 수를 돌려준다 */
-  insert_notices: (rows: WatchNoticeRow[]) => Promise<number>;
+  /** 2026-12-13(유정현 검토 ②): 비교 기준(states)과 알림(notices)을 한 번에(한 트랜잭션) 저장하고 새로 남긴 알림 수를 돌려준다.
+   *  같은 (출처, 종류, change_key) 알림은 건너뛴다. 실패하면 둘 다 저장되지 않아 다음 실행이 같은 변경을 다시 찾는다. */
+  save_run: (states: WatchStateRow[], notices: WatchNoticeRow[]) => Promise<number>;
   check_sg: (prev: Partial<Record<string, LawWatchSnapshot>>) => Promise<Run<LawWatchSnapshot, LawWatchChange>>;
   check_fr: (prev: Partial<Record<string, FrWatchSnapshot>>) => Promise<Run<FrWatchSnapshot, FrWatchChange>>;
   hash: (text: string) => string;
@@ -45,7 +45,8 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
   const sg_run = sg.status === 'fulfilled' ? sg.value : failed_all('SG', sg.reason);
   const fr_run = fr.status === 'fulfilled' ? fr.value : failed_all('FR', fr.reason);
   const rows = [...state_rows('SG', sg_run.snapshots, now), ...state_rows('FR', fr_run.snapshots, now)];
-  await deps.save_states(rows);
+  // 2026-12-13(유정현 검토 ②): 예전에는 비교 기준을 먼저 저장하고 알림을 나중에 저장해, 알림 저장이 실패하면 다음 실행에서 그 변경을 다시 찾지 못했다.
+  //  이제 AI 정리까지 마친 뒤 비교 기준과 알림을 save_run 한 번으로 함께 저장한다.
   const notices: WatchNoticeRow[] = [...notice_rows('SG', sg_run.changes, now, deps.hash), ...notice_rows('FR', fr_run.changes, now, deps.hash)];
   // 발췌가 있는 알림만 AI 정리를 받는다. AI가 실패해도 알림·발췌는 그대로 남긴다(AI 답은 검증 후에만 붙인다).
   let calls = 0;
@@ -63,7 +64,7 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
       row.review = { ...row.review, ai_error: `AI 정리 실패(${e instanceof Error ? e.message.slice(0, 120) : '알 수 없는 오류'}) · 발췌로 직접 확인` };
     }
   }
-  const new_notices = notices.length ? await deps.insert_notices(notices) : 0;
+  const new_notices = await deps.save_run(rows, notices);
   const failed = [...sg_run.changes, ...fr_run.changes].filter(c => c.kind === 'unreadable').length;
   // 이번에 읽기에 성공한 출처 = 마지막 성공 시각이 바뀐 출처(실패한 출처는 지난 시각 그대로)
   const before = new Map(states.map(s => [s.source_id, s.checked_at]));

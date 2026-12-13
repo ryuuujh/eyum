@@ -42,7 +42,9 @@ export type LawWatchSnapshot = {
 };
 export type LawWatchChangeKind = 'amendment' | 'pdf_changed' | 'pdf_moved' | 'page_updated' | 'new_items' | 'unreadable';
 // excerpts = 바뀐 쪽의 이전·이후 본문 발췌(2026-12-13, law_change_review.ts). 이전 본문이 기록에 없으면 없다.
-export type LawWatchChange = { source_id: LawWatchSourceId; label: string; kind: LawWatchChangeKind; summary: string; sections: string[]; url: string; excerpts?: ChangeExcerpt[] };
+// fingerprint = 바뀐 뒤 내용을 가리키는 값(바뀐 쪽 번호와 새 쪽 지문 등, 2026-12-13 유정현 검토 ③). 알림 중복 판정(change_key)에 넣어
+//  같은 쪽이 연속으로 바뀌어도 내용이 다르면 각각 알림이 남는다.
+export type LawWatchChange = { source_id: LawWatchSourceId; label: string; kind: LawWatchChangeKind; summary: string; sections: string[]; url: string; excerpts?: ChangeExcerpt[]; fingerprint?: string };
 
 const months: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const month_re = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{4})\b/gi;
@@ -135,13 +137,14 @@ export function compare_snapshot(source: LawWatchSource, prev: LawWatchSnapshot 
       return e ? [e] : [];
     }).slice(0, excerpt_max_parts) : [];
     const ex = excerpts.length ? { excerpts } : {};
-    if (next.amendment && next.amendment !== prev.amendment) out.push({ ...base, kind: 'amendment', sections, summary: `개정 이력 새 항목 ${next.amendment}(이전 ${prev.amendment ?? '없음'})${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인`, ...ex });
-    else if (pages.length) out.push({ ...base, kind: 'pdf_changed', sections, summary: `본문 변경(개정 이력 그대로)${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인`, ...ex });
-    else if (prev.pdf_url && next.pdf_url && prev.pdf_url !== next.pdf_url) out.push({ ...base, kind: 'pdf_moved', sections: [], summary: `PDF 주소만 바뀜(내용 같음) · 라벨 탭 출처 링크(basis_links.ts·law_confirm.ts) 갱신 필요` });
+    const page_fp = pages.map(p => `${p}:${next.page_hashes[p - 1] ?? '-'}`).join(',');
+    if (next.amendment && next.amendment !== prev.amendment) out.push({ ...base, kind: 'amendment', sections, summary: `개정 이력 새 항목 ${next.amendment}(이전 ${prev.amendment ?? '없음'})${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인`, ...ex, fingerprint: `${next.amendment}|${page_fp}` });
+    else if (pages.length) out.push({ ...base, kind: 'pdf_changed', sections, summary: `본문 변경(개정 이력 그대로)${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인`, ...ex, fingerprint: page_fp });
+    else if (prev.pdf_url && next.pdf_url && prev.pdf_url !== next.pdf_url) out.push({ ...base, kind: 'pdf_moved', sections: [], summary: `PDF 주소만 바뀜(내용 같음) · 라벨 탭 출처 링크(basis_links.ts·law_confirm.ts) 갱신 필요`, fingerprint: next.pdf_url });
   } else {
     const added = next.items.filter(i => !prev.items.includes(i));
-    if (added.length) out.push({ ...base, kind: 'new_items', sections: added, summary: `새 식품규정 개정안 ${added.length}건 · 표시 관련이면 내용과 시행 예정일 확인` });
-    else if (next.page_updated && next.page_updated !== prev.page_updated) out.push({ ...base, kind: 'page_updated', sections: [], summary: `페이지 갱신 ${next.page_updated}(이전 ${prev.page_updated ?? '없음'}) · 개정안 목록은 그대로 — 표시 관련 변경인지 확인` });
+    if (added.length) out.push({ ...base, kind: 'new_items', sections: added, summary: `새 식품규정 개정안 ${added.length}건 · 표시 관련이면 내용과 시행 예정일 확인`, fingerprint: added.join('|') });
+    else if (next.page_updated && next.page_updated !== prev.page_updated) out.push({ ...base, kind: 'page_updated', sections: [], summary: `페이지 갱신 ${next.page_updated}(이전 ${prev.page_updated ?? '없음'}) · 개정안 목록은 그대로 — 표시 관련 변경인지 확인`, fingerprint: next.page_updated });
   }
   return out;
 }

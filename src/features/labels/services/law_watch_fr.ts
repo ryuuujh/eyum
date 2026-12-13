@@ -52,7 +52,8 @@ export const fr_watch_sources: FrWatchSource[] = [
 export type FrWatchSnapshot = { source_id: FrWatchSourceId; checked_at: string; version: string | null; parts: Record<string, string>; items: string[]; texts?: Record<string, string> };
 export type FrWatchChangeKind = 'new_version' | 'baseline_mismatch' | 'new_items' | 'article_changed' | 'unreadable';
 // excerpts = 바뀐 곳의 이전·이후 본문 발췌(2026-12-13, law_change_review.ts). 이전 본문을 구할 수 없으면 없다.
-export type FrWatchChange = { source_id: FrWatchSourceId; label: string; kind: FrWatchChangeKind; summary: string; sections: string[]; url: string; excerpts?: ChangeExcerpt[] };
+// fingerprint = 바뀐 뒤 내용을 가리키는 값(새 통합본·조항의 새 판 id·시행일·본문 지문 등, 2026-12-13 유정현 검토 ③) — 알림 중복 판정(change_key)에 넣는다.
+export type FrWatchChange = { source_id: FrWatchSourceId; label: string; kind: FrWatchChangeKind; summary: string; sections: string[]; url: string; excerpts?: ChangeExcerpt[]; fingerprint?: string };
 
 // ───── ① EU 법령: SPARQL·Cellar ─────
 // 기본 CELEX(3yyyyXnnnn)의 통합본은 0yyyyXnnnn-YYYYMMDD. 날짜가 뒤에 붙어 문자열 최댓값이 최신이다.
@@ -163,17 +164,18 @@ export function compare_fr_snapshot(source: FrWatchSource, prev: FrWatchSnapshot
   if (source.kind === 'eu_act') {
     // 첫 실행이어도 라벨 규칙이 대조한 판(baseline)과 최신 통합본이 다르면 알린다(규칙이 이미 뒤처진 상태).
     if (!prev) return next.version !== source.baseline
-      ? [{ ...base, kind: 'baseline_mismatch', sections: [], summary: `최신 통합본 ${version_date(next.version)}(${next.version ?? source.celex}) · 라벨 규칙 대조 판 ${version_date(source.baseline)} · 바뀐 조항을 읽고 규칙·기준 판본(law_confirm.ts) 갱신` }]
+      ? [{ ...base, kind: 'baseline_mismatch', sections: [], summary: `최신 통합본 ${version_date(next.version)}(${next.version ?? source.celex}) · 라벨 규칙 대조 판 ${version_date(source.baseline)} · 바뀐 조항을 읽고 규칙·기준 판본(law_confirm.ts) 갱신`, fingerprint: next.version ?? '' }]
       : [];
     if (next.version === prev.version) return [];
     const keys = [...new Set([...Object.keys(prev.parts), ...Object.keys(next.parts)])];
-    const changed = keys.filter(k => prev.parts[k] !== next.parts[k]).sort(part_order).map(part_name);
-    return [{ ...base, kind: 'new_version', sections: changed, summary: `새 통합본 ${version_date(next.version)}(이전 ${version_date(prev.version)})${changed.length ? ` · 바뀐 곳: ${list(changed)}` : ' · 조항 본문은 그대로(서식·주석만)'} · 라벨 규칙 반영 여부 확인` }];
+    const changed_keys = keys.filter(k => prev.parts[k] !== next.parts[k]).sort(part_order);
+    const changed = changed_keys.map(part_name);
+    return [{ ...base, kind: 'new_version', sections: changed, summary: `새 통합본 ${version_date(next.version)}(이전 ${version_date(prev.version)})${changed.length ? ` · 바뀐 곳: ${list(changed)}` : ' · 조항 본문은 그대로(서식·주석만)'} · 라벨 규칙 반영 여부 확인`, fingerprint: [next.version ?? '', ...changed_keys.map(k => `${k}:${next.parts[k] ?? '-'}`)].join('|') }];
   }
   if (!prev) return [];
   if (source.kind === 'ec_guidance') {
     const added = next.items.filter(i => !prev.items.includes(i));
-    return added.length ? [{ ...base, kind: 'new_items', sections: added.map(i => i.split(' | ')[0]), summary: `새 안내 문서 ${added.length}건 · 기존 해설 고시를 대체하는지 확인` }] : [];
+    return added.length ? [{ ...base, kind: 'new_items', sections: added.map(i => i.split(' | ')[0]), summary: `새 안내 문서 ${added.length}건 · 기존 해설 고시를 대체하는지 확인`, fingerprint: added.join('|') }] : [];
   }
   const nums = [...new Set([...Object.keys(prev.parts), ...Object.keys(next.parts)])].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
   const changed_nums = nums.filter(n => prev.parts[n] !== next.parts[n]);
@@ -185,5 +187,6 @@ export function compare_fr_snapshot(source: FrWatchSource, prev: FrWatchSnapshot
     const e = excerpt_pair(before, after, n, `소비법 ${n}`);
     return e ? [e] : [];
   }).slice(0, excerpt_max_parts);
-  return changed.length ? [{ ...base, kind: 'article_changed', sections: changed, summary: `조항 변경 ${changed.length}건: ${list(changed)} · 원문을 읽고 라벨 규칙 반영 여부 확인`, ...(excerpts.length ? { excerpts } : {}) }] : [];
+  // 2026-12-13(유정현 검토 ③): 같은 조항이 같은 시행일로 다시 바뀌어도 새 판 값(판 id·시행일·상태·본문 지문)이 달라 새 알림이 된다.
+  return changed.length ? [{ ...base, kind: 'article_changed', sections: changed, summary: `조항 변경 ${changed.length}건: ${list(changed)} · 원문을 읽고 라벨 규칙 반영 여부 확인`, ...(excerpts.length ? { excerpts } : {}), fingerprint: changed_nums.map(n => `${n}:${next.parts[n] ?? '-'}`).join('|') }] : [];
 }
