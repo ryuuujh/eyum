@@ -31,3 +31,13 @@ test('개당 순중량: DB 함수가 화면과 같은 규칙으로 거른다', (
   for (const v of [...PASS, ...HOLD.filter((x) => x.trim() !== '')]) assert.equal(db.test(v), UNIT_WEIGHT_PATTERN.test(v), v);
   assert.match(sql, /unit_g <= 0/);
 });
+
+test('부속물품 저장: 값이 바뀐 칸만 상태 · 메모를 고친다 (정현님 재검토)', () => {
+  const sql = fs.readFileSync(new URL('../supabase/migrations/20261213000300_accessory_unit_net_weight.sql', import.meta.url), 'utf8');
+  const body = sql.slice(sql.indexOf('function public.accessory_weights'), sql.indexOf('function public.accessory_save_info'));
+  // 고치기 전 줄을 잠그고 읽은 뒤, 같은 값이면 상태 줄을 건드리지 않는다
+  assert.match(body, /select \* into old_row from public\.accessory_options[^;]+for update;/);
+  assert.match(body, /if v is not distinct from was then continue; end if;/);
+  assert.match(body, /p \? 'unitWeightG' and unit_g is distinct from old_row\.unit_weight_g/);
+  assert.ok(body.indexOf('into old_row') < body.indexOf('update public.accessory_options set'), '읽기가 고치기보다 먼저');
+});

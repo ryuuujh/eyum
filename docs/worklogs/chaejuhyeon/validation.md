@@ -917,3 +917,9 @@
 ## 2026-12-13 PR #65 검토 반영 (정현님)
 - 수정 전 확인: a6074b1의 read_flow · batch_flow에 picked를 한 번에 바꾸는 [주의 줄 N개도 선택] 단추가 있음. purge_trashed는 DB 함수가 없으면 조회 뒤 delete_product를 부름(코드).
 - 수정 후: tests/products_ux_1212_test.mts 5건(주의 항목만 보기는 줄만 거르고 bulk_caution 없음, DB 함수 없는 DB에서 영구 삭제는 purge_trashed_product 한 번만 부르고 PurgeNotReady) · tests/accessory_unit_weight_1213_test.mts 3건 통과.
+
+## 2026-12-13 PR #65 재검토 반영 (정현님)
+- 수정 전 재현(PGlite, 마이그레이션 63개, 가상 물품): 입수 · CTN 순중량 · CTN 총중량을 확인 필요 + 메모로 둔 뒤 원산지만 저장 → 세 칸 모두 확인됨, 메모 없음. 개당 순중량만 저장해도 같음.
+- 수정 후(같은 순서): 원산지만 저장 · 개당 순중량만 저장 모두 세 칸의 확인 필요 · 메모 유지. CTN 총중량만 바꾸면 그 칸만 확인됨, 나머지 칸과 개당 순중량의 확인 필요 · 메모 유지. 비운 칸은 상태 줄 삭제. 기존 동작(저장 · 옛 기준 거절 · 0 거절 · 지우기 · 다시 적용) 그대로.
+- tests/accessory_unit_weight_1213_test.mts 4건 통과.
+- 미검증: 부속물품 화면 브라우저, 팀 DB.
