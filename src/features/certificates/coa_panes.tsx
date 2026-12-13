@@ -3,7 +3,7 @@
 // 원본·번역본 비교 칸. 왼쪽: 원본 미리보기(PDF·이미지는 파일 그대로, 문서 파일은 읽어 낸 글자). 오른쪽: 번역본 편집.
 // 원본·번역본은 같은 높이의 칸 안에서 각각 스크롤한다. 확대·축소(PDF 포함)와 크게 보기를 지원하며 원본은 수정하지 않는다.
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { is_image_holder, layout_key, type ImageFix, lines_above_break, image_lines_above, with_break_image_room, column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, label_cols_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
+import { plain_view, with_layout, is_image_holder, layout_key, type ImageFix, lines_above_break, image_lines_above, with_break_image_room, column_source_align, shown_bold, only_missing_fixes, first_version, block_text_at, mark_my_edits, my_edit_places, frame_runs, without_frame, absent_pages, block_ink_of, body_pt, text_scale_of, cell_align_of, col_widths_of, label_cols_of, font_pt_of, ink_at, table_align_of, table_spans, text_align_of, blocks_from_text, cell_key, check_against_source, file_column_key, file_fix_key, insert_lost_line, insert_row, new_block_id, remove_row, join_adjacent_fixes, without_judgement_words, word_checks_enabled, locate, block_image_of, image_offset, image_offset_limit_mm, image_place, signature_height_range, signature_image_mm, signature_width_range, signature_note, signature_text, space_lines, space_lines_max, breaks_before, tidy_label_gap, text_size_scale, bold_label_split, split_unread, split_fixes, unclear_mark, verify_blocks, type DocBlock, type InkStroke, type PairIssue, type SignatureImage, type SourceItem, type VerifyIssue } from "./coa_document";
 import { BlockImageEditor, DocImage, SealDialog, SignatureLine, pdf_spot, remember_view_nudge, text_origin, view_only_plain, type ImageSize } from "./coa_seal_picker";
 import { fill_scale, page_cuts, preview_pages } from "./coa_page_lines";
 import { image_file_of, read_seal_image, SealError } from "./coa_seal";
@@ -1112,7 +1112,7 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       if (before === null || !only_moved(before, edit.text)) return refuse();
     }
     now.caret = edit.kind === "text" ? edit.caret : caret;
-    const out = apply_preview_edit(blocks_live.current, now.place, edit);
+    const out = apply_preview_edit(blocks_live.current, now.place, edit, move_only);
     if (!out) return;
     blocks_live.current = out.blocks;
     on_change?.(out.blocks, out.merge);
@@ -2880,14 +2880,14 @@ function SourceCheckLine({
 }
 
 export function TranslationPane({
-  blocks,
+  blocks: stored_blocks,
   source_text,
   missing_pages,
   unconfirmed_pages,
   strict_columns,
   unjudged_langs,
   on_output_fix,
-  on_change,
+  on_change: on_stored_change,
   header,
   bar,
   empty,
@@ -2925,6 +2925,15 @@ export function TranslationPane({
   /** 번역 언어 (서명 칸 글을 그 언어로) */
   target_lang: string;
 }) {
+  // 2026-12-13 담당자 결정: 문서 화면의 위치 조정(띄어쓰기·줄 나눔)은 번역문 검수 화면에 보이지 않는다.
+  // 이 칸의 검수 화면·검사·단추의 점은 모두 '글자만 있는 글'(plain_view)을 보고, 문서 화면(PrintPreview)만 저장된 글(위치를 입힌 글)을 본다.
+  // 검수 화면에서 고친 것은 with_layout이 저장할 문서로 되돌린다 (손대지 않은 칸의 위치 조정은 그대로, 글자를 고친 칸은 다시 입힘)
+  const blocks = useMemo(() => plain_view(stored_blocks), [stored_blocks]);
+  const stored_now = useRef(stored_blocks);
+  useEffect(() => {
+    stored_now.current = stored_blocks;
+  }, [stored_blocks]);
+  const on_change = useCallback((next: DocBlock[], merge?: string) => on_stored_change(with_layout(stored_now.current, next), merge), [on_stored_change]);
   const zoom = useZoom();
   // 칸 폭에 맞춘 배율 (2026-12-10 담당자: 사이드바를 접으면 원본은 칸 폭만큼 커지는데 번역본 글자는 그대로였음).
   // 원본(칸 폭에 맞춰 그림)처럼 번역본도 칸 폭에 비례해 커지고 작아진다. 기준 폭 596px = 100%. 크게 보기에서는 쓰지 않는다
@@ -3253,6 +3262,7 @@ export function TranslationPane({
   // 맨 위 [굵게] 단추는 2026-12-11 담당자 요청으로 뺌 (같은 날 넣었던 것). AI가 정한 줄 굵기 표시·Word·PDF 출력은 그대로
   // 맨 위 [+ 이미지] (2026-12-10 담당자 요청 — 칸을 고르지 않고): 번역본 화면 가운데에 떠 있는 이미지로 넣고, 끌어서 아무 데나 옮긴다
   const gap_in_preview_note = "빈 줄·쪽 나누기는 [문서로 돌아가기]를 눌러 문서 화면에서 넣습니다";
+  const enter_in_preview_note = "글자 수정 전용 · 위치 조정은 [문서로 돌아가기]";
   const image_in_preview_note = "서명·직인은 [문서로 돌아가기]를 눌러 문서 화면에서 넣을 수 있습니다";
   const top_image = () => {
     set_tool_note("");
@@ -3851,12 +3861,14 @@ export function TranslationPane({
           }}
         >
           <PrintPreview
-            blocks={blocks}
+            blocks={stored_blocks}
             lang={target_lang}
             zoom={zoom.zoom}
             on_change={(next, merge) => {
-              latest_blocks.current = next;
-              on_change(next, merge);
+              // 문서 화면이 낸 문서는 저장된 글 그대로다 (위치 조정은 apply_preview_edit가 따로 적는다) — with_layout을 거치지 않는다
+              stored_now.current = next;
+              latest_blocks.current = plain_view(next);
+              on_stored_change(next, merge);
             }}
             on_drop_data={(data) => {
               if (!image_dialog) drop_file(data);
@@ -3910,6 +3922,13 @@ export function TranslationPane({
             data-undo-doc=""
             ref={doc_ref}
             style={{ ["--zoom" as string]: doc_zoom }}
+            // 번역문 검수 화면의 글 칸에서는 Enter로 줄을 나누지 않는다 (2026-12-13 담당자 요청 — 여기서 나눈 줄이 문서 화면에 그대로 나갔음.
+            // 줄 나눔·빈 줄 같은 위치 조정은 문서 화면에서만). 한글 조합 중 Enter는 조합 끝내기라 그대로 둔다
+            onKeyDownCapture={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLTextAreaElement)) return;
+              event.preventDefault();
+              set_tool_note(enter_in_preview_note);
+            }}
             // Ctrl+Enter 쪽 나누기는 2026-12-11 담당자 요청으로 뺐다 (내용이 넘치면 PDF·Word가 저절로 다음 쪽, 원본 쪽이 바뀌는 곳은 자동 쪽 나누기)
             // 이미지 바로 넣기 (2026-12-11 담당자 요청 — 메일·카톡으로 받은 서명 이미지를 파일로 저장하지 않고):
             // 줄을 누른 채 Ctrl+V → 이미지만 복사돼 있으면 그 줄 왼쪽 위에, 파일을 끌어 놓으면 놓은 자리에 떠 있는 이미지로.

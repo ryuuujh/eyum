@@ -3,7 +3,7 @@
 // 이 파일은 화면(틀 안 문서)과 떨어진 규칙만 둔다: 틀 안 글 읽기·커서 자리 세기, 키 하나가 문서를 어떻게 바꾸는지, 바꾼 문서 만들기.
 // 정렬 단추는 두지 않는다 (담당자 결정: "그냥 정렬 말고 키보드로 직접 옮기는 거")
 
-import { only_spacing_changed, space_lines, space_lines_max, table_spans, text_align_of, type DocBlock } from "./coa_document";
+import { only_spacing_changed, with_position, space_lines, space_lines_max, table_spans, text_align_of, type DocBlock } from "./coa_document";
 
 /** 틀 안 문서의 노드 가운데 여기서 쓰는 부분 (DOM Node가 그대로 맞는다) */
 export type EditNode = { nodeType: number; nodeName: string; nodeValue: string | null; childNodes: ArrayLike<EditNode> };
@@ -194,7 +194,8 @@ export function place_lines(blocks: DocBlock[], id: string): { lines: number; ne
  * 고친 내용을 문서에 넣는다 (편집 화면의 set_text·unalign_text·set_cell·빈 줄 바꾸기와 같은 규칙). 바뀐 것이 없거나 자리가 없으면 null.
  * 되돌리기 묶음 이름(merge)도 편집 화면과 같게: 같은 칸 글을 이어 치면 한 단계
  */
-export function apply_preview_edit(blocks: DocBlock[], place: EditPlace, edit: KeyEdit): { blocks: DocBlock[]; merge?: string } | null {
+/** keep_plain: 위치만 바꾸는 화면(문서 화면)에서 — 글자만 있는 글(plain_target)을 따로 남겨 번역문 검수 화면에는 위치 조정이 보이지 않게 한다 */
+export function apply_preview_edit(blocks: DocBlock[], place: EditPlace, edit: KeyEdit, keep_plain = false): { blocks: DocBlock[]; merge?: string } | null {
   const index = blocks.findIndex((block) => block.id === place.id);
   if (index < 0 || edit.kind === "native" || edit.kind === "stop") return null;
   if (edit.kind === "space" || edit.kind === "next_space") {
@@ -208,11 +209,11 @@ export function apply_preview_edit(blocks: DocBlock[], place: EditPlace, edit: K
     const spot = place.cell;
     const cell = spot ? block.rows[spot.r]?.cells[spot.c] : undefined;
     if (!spot || !cell || (cell.target === edit.text && !edit.unalign)) return null;
-    const rows = block.rows.map((row, r) => (r === spot.r ? { ...row, cells: row.cells.map((item, c) => (c === spot.c ? { ...item, target: edit.text, ...(edit.unalign ? { align: "left" as const } : {}) } : item)) } : row));
+    const rows = block.rows.map((row, r) => (r === spot.r ? { ...row, cells: row.cells.map((item, c) => (c === spot.c ? { ...(keep_plain ? with_position(item, edit.text) : { ...item, target: edit.text }), ...(edit.unalign ? { align: "left" as const } : {}) } : item)) } : row));
     return { blocks: blocks.map((item, i) => (i === index ? { ...block, rows } : item)), merge: `cell:${block.id}:${spot.r}:${spot.c}` };
   }
   if (place.cell || (block.target === edit.text && !edit.unalign)) return null;
-  const next = { ...block, target: edit.text };
+  const next = keep_plain ? with_position(block, edit.text) : { ...block, target: edit.text };
   if (edit.unalign) {
     // 제목은 기본이 가운데라 왼쪽으로 적어 둔다
     if (block.kind === "title") next.align = "left";

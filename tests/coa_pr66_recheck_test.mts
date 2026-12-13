@@ -155,3 +155,27 @@ test("번역문 수정 화면에서 값을 나눈 것은 띄어쓰기 고침으�
   assert.equal(edited("Limit ≤ 0.2 mg/kg", "Limit ≤\n0.2 mg/kg"), 1);
   assert.equal(edited("Store at -18°C", "Store\nat -18°C"), 0, "보통 줄 나눔");
 });
+
+// ---- 두 번째 재검토 ②: 소제목과 본문이 같은 문구로 시작하면 소제목 번호가 본문에도 붙음 ----
+test("소제목과 같은 문구로 시작하는 본문에는 소제목 번호를 붙이지 않는다 (소제목에 번호가 있을 때)", () => {
+  const rows = [line("h1", "1. Storage conditions", "1. 보관 조건", "heading"), line("b1", "Storage conditions must be kept below -18°C at all times.", "보관 조건은 항상 -18°C 이하로 유지해야 합니다.")];
+  const result = prepare("1. Storage conditions\nStorage conditions must be kept below -18°C at all times.", rows, "ko");
+  assert.deepEqual(pairs(result), pairs(rows));
+  assert.equal((blocks_html(result, "ko").match(/1\. /g) ?? []).length, 1);
+});
+
+test("소제목 칸에 번호가 빠져 있어도 본문에 그 번호를 붙이지 않는다", () => {
+  const rows = [line("h1", "Storage conditions", "보관 조건", "heading"), line("b1", "Storage conditions must be kept below -18°C at all times.", "보관 조건은 항상 -18°C 이하로 유지해야 합니다.")];
+  const result = prepare("1. Storage conditions\nStorage conditions must be kept below -18°C at all times.", rows, "ko");
+  assert.deepEqual(pairs(result).slice(1), pairs(rows).slice(1));
+});
+
+test("소제목 칸이 없어도(표 칸·빠진 줄) 원본에 본문 줄이 따로 있으면 번호를 붙이지 않는다 (쪽 너비에서 바뀐 본문 줄 포함)", () => {
+  const rows = [line("b1", "Storage conditions must be kept below -18°C at all times.", "보관 조건은 항상 -18°C 이하로 유지해야 합니다.")];
+  for (const original of ["1. Storage conditions\nStorage conditions must be kept below -18°C at all times.", "1. Storage conditions\nStorage conditions must be kept\nbelow -18°C at all times."]) assert.deepEqual(pairs(prepare(original, rows, "ko")), pairs(rows));
+});
+
+test("번호 줄이 쪽 너비에서 바뀐 항목은 지금처럼 번호를 되돌린다 (본문 줄이 따로 없을 때)", () => {
+  const [result] = prepare("2. Keep the product frozen and\ndo not refreeze after thawing.", [line("b1", "Keep the product frozen and do not refreeze after thawing.", "제품을 냉동 보관하고 해동 후 다시 얼리지 마십시오.", "bullet")], "ko");
+  assert.deepEqual([result.source, result.target], ["2. Keep the product frozen and do not refreeze after thawing.", "2. 제품을 냉동 보관하고 해동 후 다시 얼리지 마십시오."]);
+});

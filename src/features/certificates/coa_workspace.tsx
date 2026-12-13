@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_list_numbers, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, plain_view, align_tables_to_source, with_label_tabs, with_list_numbers, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
@@ -947,11 +947,13 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const checks = without_judgement_words(no_judge, () => verify_blocks(work.blocks, target_lang));
     const source = original ? without_judgement_words(no_judge, () => check_against_source(original.source_text, work.blocks, partial, strict)) : null;
     const first_source = original && source?.available ? without_judgement_words(no_judge, () => check_against_source(original.source_text, first_blocks, partial, strict)) : null;
-    const marked = mark_my_edits(checks, work.blocks, first_blocks, first_checks, first_source);
+    // '내가 고친 곳'은 글자만 있는 글로 가른다 (문서 화면의 위치 조정은 고친 것으로 세지 않는다)
+    const plain_blocks = plain_view(work.blocks);
+    const marked = mark_my_edits(checks, plain_blocks, first_blocks, first_checks, first_source);
     const summary = summarize_checks(marked);
     // AI가 못 읽은 칸의 빠진 값은 아래 '원문 확인 필요'로 세므로 '업로드한 원문과 다른 곳'에서는 뺀다. 내가 고친 칸의 고칠 곳도 뺀다
-    const mine_at = source ? my_edit_places(source, first_source, work.blocks, first_blocks, marked) : new Set<string>();
-    const split = source ? split_unread(source, work.blocks) : null;
+    const mine_at = source ? my_edit_places(source, first_source, plain_blocks, first_blocks, marked) : new Set<string>();
+    const split = source ? split_unread(source, plain_blocks) : null;
     const source_left = split ? split.count - split.fixes.filter((fix) => fix.at !== null && mine_at.has(fix.at)).length : 0;
     // 빨강(고칠 곳): 원본 파일과 다른 값(값이 있는 줄이 통째로 빠진 것 포함), 번역본에 빠진 줄, 저장한 뒤 바뀐 숫자. 주황(직접 확인): 짝 확인·빈 칸·AI가 못 읽은 칸
     const to_fix = source_left > 0 || summary.mismatch > 0 || Boolean(source?.missing_lines.length) || absent_pages(work.blocks, original?.pages).length > 0;
