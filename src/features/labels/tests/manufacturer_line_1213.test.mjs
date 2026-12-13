@@ -37,5 +37,13 @@ test('연결: 서버 환경변수에서 읽어 넘김 · 주소를 코드에 두
   assert.match(page, /manufacturer=\{process\.env\.LABEL_MANUFACTURER\}/);
   const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
   assert.equal((ws.match(/with_manufacturer\(apply_production\(/g) ?? []).length, 3, '미리보기·저장 비교·저장');
-  for (const f of ['../components/label_workspace.tsx', '../services/label_output.ts', '../../../app/labels/page.tsx']) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), /Samsung-ro|Suwon/i, `${f}에 실제 주소 없음`);
+  // 실제 값은 로컬 .env(Git 제외) 또는 환경변수에서만 읽어, 그 주소 조각이 코드에 없는지 본다(값이 없는 환경에서는 건너뜀).
+  let real;
+  try { real = readFileSync(new URL('../../../../.env', import.meta.url), 'utf8').match(/^LABEL_MANUFACTURER=(.+)$/m)?.[1]; } catch { real = undefined; }
+  real = (real ?? process.env.LABEL_MANUFACTURER ?? '').trim();
+  const pieces = real.split(/[/,]/).map(x => x.trim()).filter(x => x.length >= 6 && !/^(Republic of Korea|HYEYUM)$/i.test(x));   // 국가명·회사명은 공개 낱말이라 제외
+  for (const f of ['../components/label_workspace.tsx', '../services/label_output.ts', '../../../app/labels/page.tsx', './manufacturer_line_1213.test.mjs']) {
+    const code = readFileSync(new URL(f, import.meta.url), 'utf8');
+    for (const x of pieces) assert.ok(!code.includes(x), `${f}에 실제 주소 조각 없음`);
+  }
 });
