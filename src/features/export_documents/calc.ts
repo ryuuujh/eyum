@@ -461,6 +461,16 @@ export function acc_box_problems(accessories: SourceAccessory[], doc: CiplDoc): 
     if (r.nos == null) out.push(`${n}: Case No. "${r.ctn}" 형식 오류 (예: 13, 1-12, 1, 3 · 번호는 1~${CTN_NO_MAX}, 앞 번호 ≤ 뒤 번호)`);
     else if (!r.nos.length) out.push(`${n}: Case No. 미입력 (${r.qty}개를 담은 박스 번호를 넣어야 PL 박스 수·빈 박스 무게가 계산됨${legacy > 0 ? `. 예전 저장본 박스 수 ${legacy}개: 박스마다 번호를 다시 배정` : ""})`);
   }
+  // 박스 묶음(같은 Case No.)의 물품 수량 합이 박스 수보다 적으면 빈 박스가 생긴다 → 박스 수·빈 박스 무게·부피가 실제보다 큼 (PR #64 4차 ④: 1-3번에 3개 → 1개로 줄였을 때)
+  const per = new Map<string, { n: number; q: number }>();
+  for (const r of rows) {
+    if (!(r.qty > 0) || !r.nos?.length) continue;
+    const k = ctn_no_text(r.nos);
+    const g = per.get(k) ?? { n: r.nos.length, q: 0 };
+    g.q += r.qty;
+    per.set(k, g);
+  }
+  for (const [k, g] of per) if (g.q < g.n) out.push(`부속물품 Case No. ${k}: ${g.n}박스인데 든 물품이 모두 ${g.q}개 (빈 박스가 생김) — 박스 번호나 수량 확인`);
   const ov = acc_ctn_overlaps(rows);
   if (ov.length) out.push(`부속물품 Case No. ${ctn_no_text(ov)}이(가) 서로 다른 박스 묶음에 겹침 (박스마다 다른 번호로, 예: "1-2"와 "2-3" → "1-2"와 "3")`);
   return out;
@@ -491,6 +501,19 @@ export function acc_ctn_overlaps(rows: AccCartonRow[]): number[] {
  */
 export function split_kg(total: number, qtys: number[]): number[] {
   return split_round(total, qtys, 2);
+}
+/**
+ * 실제 값(0.01kg 단위 실수, 예: 4g → 0.4)들을 0.01kg 단위 정수로 나눈다: 합계 = 실제 합의 반올림, 각 값은 내림 + 나머지가 큰 순서로 1씩 (최대 나머지 방식).
+ * 나머지가 같으면 ids 순(사전순)이라 목록 순서와 관계없이 같은 결과 (PR #64 4차 ③). 결과는 kg
+ */
+export function alloc_cents(exact: number[], ids: string[]): number[] {
+  const clean = exact.map((v) => Number(num(v).toPrecision(12)));
+  const total = Math.round(clean.reduce((a, v) => a + v, 0));
+  const base = clean.map((v) => Math.floor(v + 1e-9));
+  let left = total - base.reduce((a, v) => a + v, 0);
+  const order = clean.map((v, i) => i).sort((x, y) => (clean[y] - base[y]) - (clean[x] - base[x]) || (ids[x] < ids[y] ? -1 : ids[x] > ids[y] ? 1 : 0));
+  for (const i of order) { if (left <= 0) break; if (clean[i] > 0) { base[i]++; left--; } }
+  return base.map((c) => c / 100);
 }
 /** split_kg와 같은 방식으로 소수 dp 자리까지 나눈다 (부피는 셋째 자리, PR #64 재재검토 ②) */
 export function split_round(total: number, weights: number[], dp: number): number[] {
@@ -565,18 +588,15 @@ export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): A
   const owners = acc_box_owner_counts(accessories, rows);
   const own = accessories.map((a) => owners.get(a.option_id) ?? 0);
   const cbm = split_round(acc_box_cbm(boxes), own, 3);
-  // N.W는 부속물품 전체 실제 무게(g 합)를 먼저 정하고 물품 순서대로 누적값을 반올림해 나눈다 (PR #64 3차 ⑧: 4g 물품 10종이 0.00 × 10 = 0kg으로 나가던 것 → 합 0.04kg).
-  // 물품 값의 합 = 전체 무게, 각 물품은 실제 값과 0.01kg 안
-  let cum_g = 0, prev = 0;
+  // N.W는 부속물품 전체 실제 무게(g 합)를 먼저 정하고 물품에 나눈다 (PR #64 3차 ⑧: 4g 물품 10종이 0.00 × 10 = 0kg으로 나가던 것 → 합 0.04kg).
+  // 나누는 방식은 목록 순서와 무관한 최대 나머지 방식 (PR #64 4차 ③: 누적 반올림은 4g·12g 순서에 따라 0·0.02 / 0.01·0.01로 달라짐)
+  const qtys = accessories.map((a) => rows.filter((r) => r.id === a.option_id).reduce((x, r) => x + r.qty, 0));
+  const nws = alloc_cents(accessories.map((a, i) => (num(a.unit_net_g) > 0 && qtys[i] > 0 ? num(a.unit_net_g) * qtys[i] / 10 : 0)), accessories.map((a) => a.option_id));
   return accessories.map((a, i) => {
     const entry = accessory_entry(doc, a);
-    const qty = rows.filter((r) => r.id === a.option_id).reduce((x, r) => x + r.qty, 0);
+    const qty = qtys[i];
     const price = num(entry.price ?? 0);
-    const unit_g = num(a.unit_net_g);
-    cum_g += unit_g > 0 && qty > 0 ? unit_g * qty : 0;
-    const now = Math.round(Number((cum_g / 10).toPrecision(12)));
-    const nw = (now - prev) / 100;
-    prev = now;
+    const nw = nws[i];
     return {
       a, entry, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: line_amount(qty, price, cur),
       nw, gw: nw, ctn: own[i], cbm: cbm[i],
@@ -976,6 +996,25 @@ export type DocData = {
  * 팔레트별 PL 줄 (12/11 요청): 팔레트(같은 구성 묶음 #1–#4) 순서대로, 그 팔레트에 든 제품마다 한 줄(덜 찬 박스가 있으면 두 줄).
  * 수량 · 박스 · 중량 · CBM은 그 묶음 전체(팔레트 수 × 팔레트당). 팔레트에 안 든 제품(적재 미등록 · 수량 0)은 뒤에 Pallet No. "-"
  */
+/**
+ * 제품별 줄(업로드 양식)의 CBM을 팔레트 부피로 (PR #64 4차 ①). 팔레트 묶음마다 PL과 같은 부피(round(팔레트 1개 부피 × 팔레트 수, 셋째 자리))를
+ * 그 묶음 제품의 박스 수 비율로 나눠 더하고, 팔레트에 안 든 제품은 박스 부피 그대로. 합 = 팔레트별 PL TOTAL CBM
+ */
+function with_pallet_cbm(rows: DocData["pl"], lines: ProductLine[], plan: PalletPlan, geo: PalletGeo): DocData["pl"] {
+  const add = new Map<string, number>();
+  plan.groups.forEach((g, gi) => {
+    const gg = geo.groups[gi];
+    if (!gg) return;
+    const share = split_round(round_to(gg.cbm_each * g.count, 3), g.items.map((it) => it.ctn_each * g.count), 3);
+    g.items.forEach((it, i) => add.set(it.code, round_to((add.get(it.code) ?? 0) + share[i], 3)));
+  });
+  return rows.map((x, i) => {
+    const code = lines[i]?.p.code;
+    if (!code || !add.has(code)) return x;
+    const cbm = add.get(code)!;
+    return { ...x, cbm, dim: "", how: { ...x.how, dim: undefined, cbm: `팔레트 부피를 그 팔레트 묶음 제품의 박스 수 비율로 나눈 값 ${cbm.toFixed(3)} CBM (팔레트별 PL과 합계가 같음)` } };
+  });
+}
 function pl_pallet_rows(lines: ProductLine[], plan: PalletPlan, geo: PalletGeo | null = null): DocData["pl"] {
   const by = new Map(lines.map((l) => [l.p.code, l]));
   const no_of = new Map(lines.map((l, i) => [l.p.code, i + 1]));
@@ -1240,14 +1279,15 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     });
   };
   // 업로드 양식 채우기용 물품별 부속물품 줄 (CI 줄과 같은 순서): 박스 수·부피는 첫 줄에 모아 적고 아래 줄과 병합 (12/08 형식)
-  const acc_item_rows: DocData["pl"] = acc.map((l, i) => {
-    const boxes = acc.reduce((a, x) => a + x.ctn, 0), head = i === 0;
+  // PR #64 4차 추가 확인: 박스 수·빈 박스 무게·CBM은 그 물품이 맡은 박스(acc_box_owner_counts, 신고서 란과 같은 기준)만큼 그 물품 줄에 적는다.
+  // 예전에는 부속물품 전체를 첫 물품 줄에 모아 Case No.별 표시(다른 물품의 박스 번호)와 맞지 않았음. 합계는 같다
+  const acc_item_rows: DocData["pl"] = acc.map((l) => {
+    const boxes = l.ctn;
     return {
-      acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "", box: head ? boxes : "", pack: l.qty, unit: "EA", nw: l.nw,
+      acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "", box: boxes || "", pack: l.qty, unit: "EA", nw: l.nw,
       case_no: ctn_no_text([...new Set(carton.filter((r) => r.id === l.a.option_id && r.qty > 0).flatMap((r) => r.nos ?? []))].sort((x, y) => x - y)),
-      gw: head && boxes ? kg2(l.gw + acc_box_tare(boxes)) : l.gw,   // 빈 박스 무게는 박스 칸이 있는 첫 줄에 (12/13)
-      dim: head && boxes ? ACC_BOX_DIM : "", cbm: head ? acc_box_cbm(boxes) : 0, how: acc_how(l, head ? boxes : 0),
-      ...(head ? { box_span: acc.length } : { box_merged: true }),
+      gw: boxes ? kg2(l.gw + acc_box_tare(boxes)) : l.gw,
+      dim: boxes ? ACC_BOX_DIM : "", cbm: l.cbm, how: acc_how(l, boxes, l.qty, l, { shown: l.cbm, total: acc_box_cbm(acc.reduce((a, x) => a + x.ctn, 0)) }),
     };
   });
   const product_plain = lines.map((l) => pl_line(false, l.desc, l.hs, "", l.p, l, l.qty));
@@ -1256,7 +1296,9 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
   const by_pallet = plan.total ? pl_pallet_rows(lines, plan, geo) : null;
   const pl_rows = by_pallet ? [...by_pallet, ...acc_rows(true)] : plain;
   // 업로드 양식은 CI 줄과 같은 순서(제품 · 물품별 부속물품)로 채운다. 부속물품이 있으면 PL 줄(박스 번호별)과 달라 따로 둔다
-  const pl_plain = by_pallet || acc.length ? [...product_plain, ...acc_item_rows] : null;
+  // 팔레트로 선적하면 업로드 양식의 제품 줄 CBM도 팔레트 부피 (PR #64 4차 ①: 기본 PL 1.140 CBM인데 양식은 박스 부피 0.960). 팔레트 묶음 부피를 그 묶음 제품의 박스 수 비율로 나눈다
+  const plain_products = by_pallet && geo ? with_pallet_cbm(product_plain, lines, plan, geo) : product_plain;
+  const pl_plain = by_pallet || acc.length ? [...plain_products, ...acc_item_rows] : null;
   // 빈 팔레트 무게 (12/11 요청): PL에 팔레트 줄을 적지 않고 품목 G.W도 그대로, TOTAL G.W(와 수출신고서 총중량·업로드 양식 합계)에만 더한다
   const pallet_kg = geo && geo.kg > 0 ? kg2(geo.kg * plan.total) : 0;
   return {

@@ -50,7 +50,7 @@ const FIELDS: { key: FieldKey; name: string; re: RegExp }[] = [
 
 /** 박스 수를 넣을 수 있는 PL 줄: 제품, 12/07부터의 부속물품(입수 칸이 숫자). 예전 저장본의 부속물품 줄(박스 번호 배정, 입수 "")은 아님 */
 // 부속물품 혼합 박스(12/08)는 첫 부속물품 줄(box_span)에만 박스 수가 있다
-const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number" || !!pl.box_span);
+const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number" || !!pl.box_span || Number(pl.box) > 0);
 const pairs_value = (pairs: [string, string][], label: string) => pairs.find(([l]) => l.toLowerCase().startsWith(label.toLowerCase()))?.[1] ?? "";
 const kg = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KG`;
 const money_text = (n: number, cur: string) => {
@@ -468,20 +468,39 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
     // 첫 부속물품 줄에 혼합 박스 수(단위 CTN), 나머지 부속물품 줄은 비우고, 개 수는 품명 뒤 "(100 EA, mixed carton)", 단가는 비우고 금액만
     // (#39 4차 리뷰: 같은 칸에 박스 수와 개 수(PCS)가 섞이고 칸 합계가 총 박스 수와 안 맞음. 12/08 담당자 선택)
     const loose = (pl: DocData["pl"][number] | undefined) => !!pl && pl.acc && typeof pl.pks !== "number";
-    const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc && x.box_span ? Number(x.box) || 0 : 0), 0);
+    const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc ? Number(x.box) || 0 : 0), 0);
     const mixed = table.box_qty && kind !== "PL";
-    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 첫 부속물품 줄에 혼합 박스 수만 넣고, 개 수는 품명 뒤 "(N EA, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
+    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 부속물품마다 그 물품이 맡은 박스 수(섞어 담은 박스는 그 박스에서 순중량이 큰 물품)만 넣고, 개 수는 품명 뒤 "(N EA, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
     tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
     // 양식 수식 칸은 값을 넣지 않고, 아래에서 그 수식이 낼 값이 CI 값과 같은지 확인한다
     const expects: { addr: string; k: ColKey; want: string | number; name: string }[] = [];
+    // 병합 칸(여러 줄에 걸친 Case No.·CBM 등)은 맨 위 칸 하나에 값이 들어간다. 한 칸에는 한 번만 넣고, 아래 줄이 앞 줄 값을 덮거나 지우지 않게 한다.
+    // 두 품목의 서로 다른 값이 같은 병합 칸에 들어가야 하면 한 값만 맞게 나가므로 내려받기를 막는다 (PR #64 4차 ②)
+    // 숫자 칸(수량·중량·CBM·금액 등)은 다른 줄의 값이 한 병합 칸에 들어가면 값이 같아도 한 줄 값만 보여 합계가 틀려진다.
+    // 글자 칸(Case No.·단위 등)은 같은 값이면 병합해도 맞다(같은 박스에 섞어 담은 물품의 Case No.)
+    const TEXT_KEYS: ColKey[] = ["case_no", "unit", "hs"];
+    const taken = new Map<string, { pm: Placement; r: number }>();
+    const place = (r: number, k: ColKey, target: Cell, val: string | number, name: string): void => {
+      const prev = taken.get(target.address);
+      if (prev) {
+        if (prev.pm.value === "" && val !== "") { prev.pm.value = val; prev.pm.name = name; prev.r = r; return; }
+        if (val === "" || prev.r === r) return;
+        if (TEXT_KEYS.includes(k) && String(prev.pm.value) === String(val)) return;
+        formula_issues.push(`${ws.name}!${target.address} 병합 칸: ${prev.pm.name} "${prev.pm.value}"와 ${name} "${val}"가 한 칸에 들어가야 함 — 양식에서 이 칸의 병합을 풀고 다시 올리기`);
+        return;
+      }
+      const pm: Placement = { id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true };
+      taken.set(target.address, { pm, r });
+      placements.push(pm);
+    };
     const put = (r: number, k: ColKey, val: string | number, name: string) => {
       const cc = cols[k];
       if (!cc || val === "" || val == null) return;
       const cell = ws.getCell(r, cc);
       const target = cell.master ?? cell;
       if (is_formula(target)) { if (k !== "no") expects.push({ addr: target.address, k, want: val, name }); return; }
-      if (!empty(target)) return;
-      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
+      if (!empty(target) && !taken.has(target.address)) return;
+      place(r, k, target, val, name);
     };
     // 부피·Case No. 칸은 예전 값이 있어도 새 값으로 바꾸고, 넣을 값이 없으면 예전 값을 지운다 (PR #64 3차 ⑤)
     const put_over = (r: number, k: ColKey, val: string | number, name: string) => {
@@ -490,9 +509,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       const cell = ws.getCell(r, cc);
       const target = cell.master ?? cell;
       if (is_formula(target)) { if (val !== "") expects.push({ addr: target.address, k, want: val, name }); return; }
-      if (val === "" && empty(target)) return;
-      if (val !== "" && !empty(target) && text_of(target).trim() === String(val)) return;
-      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name: val === "" ? `${name} (예전 값 "${text_of(target).trim()}" 지움)` : name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
+      if (val === "" && empty(target) && !taken.has(target.address)) return;
+      place(r, k, target, val, val === "" ? `${name} (예전 값 "${text_of(target).trim()}" 지움)` : name);
     };
     for (let i = 0; i < (kind === "CI" ? 0 : capacity); i++) {   // 부피·박스 번호는 PL 정보
       const r = table.row + 1 + i, pl = d.pl[i];
@@ -524,7 +542,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       put(r, "hs", pl?.hs ?? "", `품목 ${i + 1} HS`);
       put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
       // 박스 단위 표의 부속물품: 혼합 박스 수가 있는 첫 줄만 CTN, 나머지는 수량이 비어 단위도 비운다
-      if (mixed && loose(pl)) { if (pl!.box_span) put(r, "unit", "CTN", `품목 ${i + 1} 단위`); }
+      if (mixed && loose(pl)) { if (Number(pl!.box) > 0) put(r, "unit", "CTN", `품목 ${i + 1} 단위`); }
       else put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
       if (kind !== "PL" && money_ok) {
         // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 입수가 없는 줄(12/07 전 저장한 부속물품, 12/08부터 혼합 박스에 담는 부속물품)은 단가를 비운다
@@ -534,7 +552,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       }
       // "Quantity (CTN)"처럼 박스 수가 수량인 표는 CI 양식에서도 박스 수를 넣는다 (#20 리뷰: 수량이 비고 단가·금액만 들어감)
       // 부속물품은 12/08부터 혼합 박스 수를 첫 부속물품 줄에만 넣는다 (12/07 저장본은 품목별 박스 수). 예전 저장본의 부속물품 줄(박스 번호 배정)은 넣지 않는다
-      if (mixed && loose(pl)) { if (pl!.box_span) put(r, "ctn", pl!.box, `품목 ${i + 1} 혼합 박스 수`); }
+      if (mixed && loose(pl)) { if (Number(pl!.box) > 0) put(r, "ctn", pl!.box, `품목 ${i + 1} 부속물품 박스 수`); }
       else if (kind !== "CI" || table.box_qty) { if (boxed(pl)) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
       if (kind !== "CI") {
         put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);

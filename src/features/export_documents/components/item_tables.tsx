@@ -298,10 +298,13 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
             </tr></thead>
             <tbody>
               {groups.map((g, gi) => {
-                const ctn_bad = g.nos == null || (mark && !g.nos.length) || (g.nos ?? []).some((n) => overlaps.includes(n));
+                const n_box = g.nos?.length ?? 0;
+                // 박스 묶음의 물품 수량 합 < 박스 수면 빈 박스가 생김 (PR #64 4차 ④, 저장 막힘과 같은 기준)
+                const g_qty = g.items.reduce((a, { r }) => a + (r.qty > 0 ? r.qty : 0), 0);
+                const too_few = g_qty > 0 && g_qty < n_box;
+                const ctn_bad = g.nos == null || (mark && !g.nos.length) || (g.nos ?? []).some((n) => overlaps.includes(n)) || too_few;
                 const choices = lines.filter((l) => !g.items.some((x) => x.r.id === l.a.option_id));
                 const show_add = choices.length > 0 && !!g.ctn.trim();
-                const n_box = g.nos?.length ?? 0;
                 // 박스 G.W. = 물품 G.W. 합 + 빈 박스 무게 × 박스 수 (12/13, PL과 같은 값)
                 const box_gw = g.items.reduce((a, { r }) => a + row_kg(r, "gw"), 0) + acc_box_tare(g.items.some((x) => x.r.qty > 0) ? n_box : 0);   // 수량 0만 든 박스는 박스 수(TOTAL CTN)에 안 들어가므로 빈 박스 무게도 빼고
                 const label = g.ctn || `${gi + 1}번째 박스`;
@@ -313,7 +316,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                 const box_cell = (
                   <td rowSpan={span} className={s.acc_ctn_cell} title={box_info.join(" · ") || undefined}>
                     <div className={s.acc_ctn_line}>
-                      <CtnNoInput value={g.ctn} bad={ctn_bad} error={g.nos == null ? "형식 확인 (예: 13, 1-12, 1, 3)" : !g.nos.length ? "박스 번호 입력" : undefined} label={`박스 ${label} Case No.`} onCommit={(v) => set_box_ctn(g, v)} />
+                      <CtnNoInput value={g.ctn} bad={ctn_bad} error={g.nos == null ? "형식 확인 (예: 13, 1-12, 1, 3)" : !g.nos.length ? "박스 번호 입력" : too_few ? `${n_box}박스인데 물품이 모두 ${g_qty}개 — 박스 번호나 수량 확인` : undefined} label={`박스 ${label} Case No.`} onCommit={(v) => set_box_ctn(g, v)} />
                       {show_add && (
                         <select className={s.acc_add_select} value="" aria-label={`박스 ${label}에 물품 추가`} title="이 박스(CTN)에 물품 추가" onChange={(e) => add_item(g, e.target.value)}>
                           <option value="">+</option>

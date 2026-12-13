@@ -103,6 +103,7 @@ export type Lane = {
   food: boolean;
   rows: LaneRow[];
   nw: number;
+  nw_exact: number;        // 란 품목의 원래 순중량 합(kg, 반올림 전). nw = 이 값의 반올림 (PR #64 4차 ③)
   boxes: number;
   amt: number;
   // 송장(수량 있는 품목 전체)에 한국 외 원산지가 있음 → 원산지를 모르는 란을 KR(고정값)로 채우지 않는다 (#39 5029ef8 후속 ②)
@@ -115,11 +116,14 @@ export type Lane = {
  */
 export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] {
   const lanes: Lane[] = [];
+  // 란 순중량은 원래 중량(부속물품은 개당 순중량 g × 수량)을 란별로 더한 뒤 한 번 반올림한다 (PR #64 4차 ③: 물품마다 나눠 반올림한 값을 더하면
+  // 4g·12g 물품의 란 순중량이 목록 순서에 따라 0·0.02 / 0.01·0.01로 달라지고 정상 물품 란이 0이 됨)
   const add = (key: string, hs: string, hs_note: string, food: boolean, row: LaneRow, nw: number, boxes: number) => {
     let lane = key.length === 10 ? lanes.find((l) => l.food === food && l.hs === key) : undefined;
-    if (!lane) { lane = { hs, hs_note, food, rows: [], nw: 0, boxes: 0, amt: 0 }; lanes.push(lane); }
+    if (!lane) { lane = { hs, hs_note, food, rows: [], nw: 0, nw_exact: 0, boxes: 0, amt: 0 }; lanes.push(lane); }
     lane.rows.push(row);
-    lane.nw = Math.round((lane.nw + nw) * 100) / 100;
+    lane.nw_exact = Number((lane.nw_exact + nw).toPrecision(12));
+    lane.nw = Math.round(Number((lane.nw_exact * 100).toPrecision(12))) / 100;
     lane.boxes += boxes;
     lane.amt = Math.round((lane.amt + row.amt) * 100) / 100;
   };
@@ -128,7 +132,8 @@ export function build_lanes(lines: ProductLine[], acc: AccessoryLine[]): Lane[] 
       origin: String(l.p.origin_country ?? "").trim() || null, origin_pending: l.p.origin_pending ?? null }, l.nw, l.ctn));
   acc.forEach((l) => add(l.hs, l.hs, l.a.hs_pending ?? "", false,
     { desc: (l.en || l.a.name_ko).toUpperCase(), en: !!l.en, qty: l.qty, unit: "PC", price: l.price, amt: l.amt,
-      origin: String(l.a.origin_country ?? "").trim() || null, origin_pending: l.a.origin_pending ?? null }, l.nw, l.ctn));
+      origin: String(l.a.origin_country ?? "").trim() || null, origin_pending: l.a.origin_pending ?? null },
+    Number(l.a.unit_net_g) > 0 && l.qty > 0 ? (Number(l.a.unit_net_g) * l.qty) / 1000 : 0, l.ctn));
   // CI/PL Country of Origin(doc_origin)과 같은 기준: 수량 있는 품목에 한국 외 원산지 값이 하나라도 있으면 KOREA 고정값을 쓰지 않는다
   const foreign = [...lines.filter((l) => l.qty || l.ctn).map((l) => l.p.origin_country), ...acc.filter((l) => l.qty).map((l) => l.a.origin_country)]
     .some((o) => String(o ?? "").trim() && !is_korea_origin(o));
@@ -335,7 +340,9 @@ export function lane_fields(lane: Lane, no: number, count: number, doc: CiplDoc,
       { label: "거래품명", req: true, full: true, cell: single ? (single.en ? copy(single.desc, "단일 품목 란 → CI 품명") : fix("영문 품명 필요 (제품 관리)"))
         : lane.food ? copy("FOOD", "여러 품목 란 · 이전 혜윰 필증 기준") : !all_en ? fix("영문 품명 필요 (제품 관리)") : unipass("대표 품명 영문 입력"), help: "CI 등 무역서류 품명 (영문)" },
       { label: "상표명", full: true, cell: copy("NO", "이전 혜윰 필증 기준") },
-      { label: "순중량/단위", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : lane.nw ? copy(n2(lane.nw), "란 품목 PL N.W 합 · 단위 KG", "KG") : fix("CI/PL에 순중량 입력 필요"), help: "포장용기 제외 중량" },
+      { label: "순중량/단위", req: true, cell: cipl_blocked ? fix(AFTER_CIPL) : lane.nw ? copy(n2(lane.nw), "란 품목 원래 순중량 합을 반올림 · 단위 KG", "KG")
+        // 0.01kg 미만(예: 4g 물품 하나)은 0으로 적지 않고 실제 값을 보여 확인하게 한다 (유니패스에 넣을 자릿수는 확인 전)
+        : lane.nw_exact > 0 ? fix(`실제 ${Number(lane.nw_exact.toFixed(4))}kg (0.01kg 미만) — 유니패스에 넣을 값 확인`) : fix("CI/PL에 순중량 입력 필요"), help: "포장용기 제외 중량" },
       { label: "신고가격", req: true, cell: unipass("자동 입력", cipl_blocked ? undefined : `CI ${cur_amt(lane.amt, doc.currency)}`) },
       { label: "포장개수", cell: cipl_blocked ? fix(AFTER_CIPL) : lane.boxes ? copy(String(lane.boxes), "란 품목 PL 박스 수 합 · 단위 [CT]") : blank("포장개수 0") },
       { label: "신고수량", cell: check("HS별 수량단위 확인 · 지정 시 해당 단위로 입력") },
