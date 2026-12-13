@@ -40,20 +40,30 @@ export function normalize_doc(raw: Partial<CiplDoc> | null | undefined): CiplDoc
   doc.review_on = raw?.review_on === true;   // 예전 저장값은 표시 끔 (PI 반영·[누락 확인] 후 켜짐)
   doc.restore_missing = Array.isArray(raw?.restore_missing) && raw.restore_missing.length ? raw.restore_missing : null;
   doc.currency = typeof raw?.currency === "string" && raw.currency ? raw.currency : base.currency;   // 예전 저장값은 USD
-  doc.items = { ...(raw?.items ?? {}) };
+  // 단가: 빈 문자열·숫자가 아닌 값은 미입력(null). 예전에는 Number("") = 0이라 무상(F.O.C)으로 바뀌었다 (PR #64 3차 ⑥). 음수는 그대로 두고 저장 막힘으로 알린다
+  const price_of = (v: unknown) => (v == null || (typeof v === "string" && !v.trim()) || !Number.isFinite(Number(v)) ? null : Number(v));
+  doc.items = Object.fromEntries(Object.entries(raw?.items && typeof raw.items === "object" ? raw.items : {}).map(([code, e]) => {
+    const x = (e ?? {}) as Record<string, unknown>;
+    return [code, { ...x, ...("price" in x ? { price: price_of(x.price) } : {}) }];
+  })) as CiplDoc["items"];
   // 부속물품은 수량·단가만 남긴다. 예전 저장값의 박스 번호·직접 넣은 N.W·G.W와 박스(Case) 목록은 버리고 CTN 값으로 다시 계산한다 (12/07)
   const acc_raw = raw?.accessories && typeof raw.accessories === "object" ? raw.accessories : {};
   doc.accessories = Object.fromEntries(Object.entries(acc_raw).map(([id, e]) => {
     const x = (e ?? {}) as Partial<AccessoryEntry>;
-    return [id, { qty: Number(x.qty) || 0, price: x.price == null || !Number.isFinite(Number(x.price)) ? null : Number(x.price) }];
+    return [id, { qty: Number(x.qty) || 0, price: price_of(x.price) }];
   }));
   delete (doc as Partial<Record<string, unknown>>).cases;
   // 부속물품 박스 번호별 줄 (12/12). 예전 저장값(acc_boxes 혼합 박스 수)에는 없음 → 빈 목록 (물품마다 CTN No. 빈 줄로 보임)
+  // 수량은 반올림하지 않는다(소수·음수는 저장 막힘으로 알림, PR #64 3차 ⑥)
   const ac: unknown[] = Array.isArray(raw?.acc_cartons) ? raw.acc_cartons : [];
   doc.acc_cartons = ac.flatMap((r) => {
     const x = (r ?? {}) as Partial<Record<string, unknown>>;
-    return typeof x.id === "string" && x.id ? [{ id: x.id, ctn: typeof x.ctn === "string" ? x.ctn : "", qty: Math.max(0, Math.round(Number(x.qty) || 0)) }] : [];
+    const q = Number(x.qty);
+    return typeof x.id === "string" && x.id ? [{ id: x.id, ctn: typeof x.ctn === "string" ? x.ctn : "", qty: Number.isFinite(q) ? q : 0 }] : [];
   });
+  // 예전 혼합 박스 수는 박스 번호 줄이 아직 없을 때만 남긴다 (번호를 다시 배정하라는 저장 막힘 안내에 씀, PR #64 3차 ⑥)
+  const old_boxes = Number((raw as { acc_boxes?: unknown; acc_boxes_legacy?: unknown } | null | undefined)?.acc_boxes ?? (raw as { acc_boxes_legacy?: unknown } | null | undefined)?.acc_boxes_legacy);
+  doc.acc_boxes_legacy = !doc.acc_cartons.length && Number.isFinite(old_boxes) && old_boxes > 0 ? old_boxes : null;
   delete (doc as Partial<Record<string, unknown>>).acc_boxes;
   // 팔레트 선적 (12/11): 예전 저장값에는 없음 → 끔. 숫자는 0보다 큰 값만
   const pr = (raw?.pallet ?? {}) as Partial<Record<string, unknown>>;
@@ -80,15 +90,26 @@ function with_default_bank(doc: CiplDoc): CiplDoc {
 // 브라우저 탭을 새로 열 때 한 번 비운다. 같은 탭 안의 새로고침·탭 이동(CI/PL ↔ 수출신고서)에서는 작업 중인 값을 유지한다.
 const SESSION_KEY = "eyum_export_documents_session_v1";
 
-/** 이 브라우저 탭에서 CI/PL 저장값을 처음 읽는가. 처음이면 표시를 남긴다. sessionStorage를 못 쓰면 비우지 않는다 */
-function first_open_in_tab(): boolean {
+/**
+ * 이 브라우저 탭의 작업 상태 (PR #64 3차 ⑦). "new": 처음 열림 → 빈 송장으로 시작, "blank": 빈 송장으로 시작했고 아직 아무것도 고치지 않음,
+ * "working": 이 탭에서 고쳐 자동 저장함(또는 최신 내용을 불러옴). sessionStorage를 못 쓰면 "working"(비우지 않음).
+ * 예전에는 새 탭이 비운 값을 바로 자동 저장해, 다른 창의 작업 중 값이 지워지고 그 창을 새로고침하면 작업이 사라졌다.
+ * 이제 새 탭은 고치기 전까지 저장하지 않는다(같은 탭에서 수출신고서로 가도 "blank"라 빈 송장으로 본다)
+ */
+function tab_state(): "new" | "blank" | "working" {
   try {
-    if (window.sessionStorage.getItem(SESSION_KEY)) return false;
-    window.sessionStorage.setItem(SESSION_KEY, "1");
-    return true;
+    const v = window.sessionStorage.getItem(SESSION_KEY);
+    if (v === "blank") return "blank";
+    if (v) return "working";
+    window.sessionStorage.setItem(SESSION_KEY, "blank");
+    return "new";
   } catch {
-    return false;
+    return "working";
   }
+}
+/** 이 탭이 고친 값을 저장했거나 최신 내용을 불러옴 → 이후에는 저장값을 그대로 읽는다 */
+function mark_tab_working() {
+  try { window.sessionStorage.setItem(SESSION_KEY, "1"); } catch { /* sessionStorage를 못 쓰면 원래 비우지 않음 */ }
 }
 
 /** 새 서류: 수출자 정보와 은행 정보(선택한 등록 계좌)만 남기고 나머지는 기본값 */
@@ -118,11 +139,13 @@ export const owner_store_key = (owner: string) => `${STORE_KEY}:${owner}`;
 
 type SavedStore = Partial<CiplStore> & { drafts?: Draft[]; owner?: string; saved_ms?: number };
 
-export function load_store(owner = "local"): CiplStore {
+/** latest: 다른 창이 바꾼 최신 내용을 이 탭에 불러온다([최신 내용 불러오기]) → 빈 송장으로 시작한 탭도 저장값을 읽는다 */
+export function load_store(owner = "local", opts: { latest?: boolean } = {}): CiplStore {
   const base = fresh_store();
   if (typeof window === "undefined") return base;
   const latest = read_json<SavedStore>(STORE_KEY);
-  const first = first_open_in_tab();
+  if (opts.latest) mark_tab_working();
+  const first = tab_state() !== "working";
   let saved = latest;
   // 다른 계정이 마지막으로 작업했으면 이 계정 자리의 값을 이어 쓰고, 수출자·은행 정보만 마지막 작업 값(공통)으로 맞춘다
   if (latest && owner_of_saved(latest) !== owner) {
@@ -147,10 +170,8 @@ export function load_store(owner = "local"): CiplStore {
     log: Array.isArray(saved.log) ? saved.log.slice(0, LOG_LIMIT) : [],
   };
   if (!first) return store;
-  // 비운 값을 바로 저장해 둔다. 같은 탭에서 수출신고서 탭으로 가도 예전 바이어·품목이 다시 보이지 않게
-  const cleared = { ...store, doc: with_default_bank(keep_company_only(store.doc)) };
-  save_store(cleared, owner);
-  return cleared;
+  // 비운 값은 저장하지 않는다 (다른 창의 작업 중 값을 덮지 않게). 이 탭에서 처음 고칠 때 저장된다(save_store)
+  return { ...store, doc: with_default_bank(keep_company_only(store.doc)) };
 }
 
 /** 저장 실패(용량·사생활 보호 모드)는 화면 입력을 지키려고 조용히 넘긴다. 결과는 true/false로 알림. owner = store_owner_of(…) */
@@ -181,6 +202,7 @@ export function save_store(store: CiplStore, owner = "local"): boolean {
   } catch { ok = false; moved = false; }
   // 다른 계정 값을 옮기지 못했으면(저장 공간 부족 등) 공통 자리를 덮지 않는다. 덮으면 그 계정 값이 사라진다 (#48 11ad282 재확인 2)
   if (!moved) return false;
+  if (ok) mark_tab_working();
   try {
     // 3) 공통 자리(마지막 작업 값). 예전 형식 초안을 아직 초안 저장소로 옮기지 못했으면 지우지 않고 같이 다시 적는다
     const legacy = read_json<Draft[]>(DRAFTS_KEY) == null ? read_json<{ drafts?: Draft[] }>(STORE_KEY)?.drafts : undefined;

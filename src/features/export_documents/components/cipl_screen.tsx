@@ -658,7 +658,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           <b>다른 탭에서 이 CI/PL이 수정되었습니다.</b>
           <div className={s.row} style={{ marginTop: 6 }}>
             <span>현재 탭의 내용이 최신이 아니어서 자동 저장과 엑셀·PDF 저장이 중지되었습니다. 적용할 내용을 선택하세요.</span>
-            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store(store_for ?? "local")); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
+            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store(store_for ?? "local", { latest: true })); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={async () => {
               if (!(await dialog({ title: "현재 탭 내용으로 저장하시겠습니까?", text: "다른 탭에서 수정한 내용은 현재 탭 내용으로 대체됩니다.", ok: "현재 탭 내용으로 저장", cancel: true }))) return;
               save_store(store, store_for ?? "local"); set_stale(false);

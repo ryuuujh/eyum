@@ -272,7 +272,7 @@ export type ItemTable = { sheet: string; header_row: number; columns: string[]; 
  */
 export type Scan = { placements: Placement[]; tables: ItemTable[]; missing: string[]; empty_values: string[]; sheets: string[]; formula_issues: string[]; formula_kept: string[] };
 
-type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw";
+type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw" | "cbm" | "case_no";
 const COLS: [ColKey, RegExp][] = [
   ["no", /^(no|item no|s\/n|seq)$/],
   ["desc", /^(description( of goods)?|goods description|commodity|item|items|product|product name|description of goods\s*\/\s*hs code)$/],
@@ -285,7 +285,12 @@ const COLS: [ColKey, RegExp][] = [
   ["ctn", /^(ctns?|cartons?|packages?|no\.? of (ctns|cartons|packages)|box(es)?|pkgs?)$/],
   ["nw", /^(n\.?\s*w\.?|net weight|net wt|n\.?w\.?\s*\(kg\))$/],
   ["gw", /^(g\.?\s*w\.?|gross weight|gross wt|g\.?w\.?\s*\(kg\))$/],
+  // PR #64 3차 ⑤: 부피·박스 번호 칸도 찾아 새 값으로 채운다 (예전에는 찾지 않아 양식에 있던 CBM 15·Case No. 88이 그대로 남음)
+  ["cbm", /^(cbm|m3|m³|measurement|meas|volume|cbm\s*\(.*\)|measurement\s*\(.*\)|volume\s*\(.*\))$/],
+  ["case_no", /^(case\s*(no|number|#)|c\s*\/\s*no|ctn\s*(no|number|#)|carton\s*(no|number|#)|package\s*(no|number))$/],
 ];
+/** 품목 줄에 예전 값이 있어도 새 값으로 바꾸는 칸 (빈 줄 세기에서 빼고, 남는 줄의 예전 값은 지움) */
+const OVERWRITE: ColKey[] = ["cbm", "case_no"];
 
 const BOX_HEAD = /\b(ctns?|cartons?|box(es)?|cases?|pkgs?|packages?)\b|박스|상자|카톤/;
 
@@ -380,7 +385,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       const numbered = (r: number, cc: number) => cc === table.cols.no && /^\d{1,3}$/.test(norm(text_of(ws.getCell(r, cc))));
       for (let r = table.row + 1; r <= ws.rowCount; r++) {
         // 금액 칸의 =C10*D10 같은 수식도 빈 줄로 센다 (값이 아니라 양식에 미리 넣은 계산식)
-        const row_text = col_list.filter((cc) => !numbered(r, cc) && !is_formula(ws.getCell(r, cc))).map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
+        const over = OVERWRITE.map((k) => table.cols[k]).filter((x): x is number => !!x);
+        const row_text = col_list.filter((cc) => !numbered(r, cc) && !over.includes(cc) && !is_formula(ws.getCell(r, cc))).map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
         const any_total = (() => { let tt = false; ws.getRow(r).eachCell((c) => { if (/^(sub\s*)?total|합계/.test(norm(text_of(c)))) tt = true; }); return tt; })();
         if (any_total) { total_row = r; break; }
         if (row_text.trim()) break;
@@ -477,6 +483,39 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       if (!empty(target)) return;
       placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
     };
+    // 부피·Case No. 칸은 예전 값이 있어도 새 값으로 바꾸고, 넣을 값이 없으면 예전 값을 지운다 (PR #64 3차 ⑤)
+    const put_over = (r: number, k: ColKey, val: string | number, name: string) => {
+      const cc = cols[k];
+      if (!cc) return;
+      const cell = ws.getCell(r, cc);
+      const target = cell.master ?? cell;
+      if (is_formula(target)) { if (val !== "") expects.push({ addr: target.address, k, want: val, name }); return; }
+      if (val === "" && empty(target)) return;
+      if (val !== "" && !empty(target) && text_of(target).trim() === String(val)) return;
+      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name: val === "" ? `${name} (예전 값 "${text_of(target).trim()}" 지움)` : name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
+    };
+    for (let i = 0; i < (kind === "CI" ? 0 : capacity); i++) {   // 부피·박스 번호는 PL 정보
+      const r = table.row + 1 + i, pl = d.pl[i];
+      if (i < n) {
+        put_over(r, "cbm", pl?.cbm ? Number(pl.cbm.toFixed(3)) : "", `품목 ${i + 1} CBM`);
+        put_over(r, "case_no", pl?.case_no ?? "", `품목 ${i + 1} Case No.`);
+      } else {
+        put_over(r, "cbm", "", `${r}행 CBM`);
+        put_over(r, "case_no", "", `${r}행 Case No.`);
+      }
+    }
+    // 자동으로 채우지 않는 칸(Remark 등)에 예전 값이 남아 있으면 알린다 (새 송장에 예전 값이 섞여 나가지 않게, PR #64 3차 ⑤)
+    const known = new Set(Object.values(cols) as number[]);
+    const left: string[] = [];
+    for (let i = 0; i < capacity; i++) {
+      const r = table.row + 1 + i;
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c, col) => {
+        if (known.has(col) || (c.master && c.master.address !== c.address) || is_formula(c)) return;
+        const t = text_of(c).trim();
+        if (t) left.push(`${c.address} "${t.length > 20 ? `${t.slice(0, 20)}…` : t}"`);
+      });
+    }
+    if (left.length) notes.push(`품목 표에서 자동으로 채우지 않는 칸에 예전 값이 남아 있습니다: ${left.slice(0, 8).join(", ")}${left.length > 8 ? ` 외 ${left.length - 8}칸` : ""}. 이번 송장과 맞는지 확인하고, 아니면 양식에서 지운 뒤 다시 올리세요.`);
     for (let i = 0; i < Math.min(n, capacity); i++) {
       const r = table.row + 1 + i, ci = d.ci[i], pl = d.pl[i];
       put(r, "no", i + 1, `품목 ${i + 1} No.`);
@@ -520,6 +559,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       put(total_row, "qty", tot((i) => d.ci[i]?.qty ?? d.pl[i]?.pack ?? 0), "합계 수량");
       if (kind !== "CI" || table.box_qty) put(total_row, "ctn", tot((i) => (boxed(d.pl[i]) ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
       if (kind !== "CI") {
+        put_over(total_row, "cbm", Number(d.pl.reduce((a, x) => a + (x.cbm ?? 0), 0).toFixed(3)), "합계 CBM");
         put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");
         put(total_row, "gw", Math.round((tot((i) => d.pl[i]?.gw ?? 0) + (d.pallet_kg ?? 0)) * 100) / 100, "합계 G.W");   // 빈 팔레트 무게는 합계에만 (12/11)
       }
@@ -537,7 +577,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
   });
   const ctx: Ctx = { wb, planned };
   const dp = currency_info(ci_cur).dp;
-  const tol = (k: ColKey) => (k === "amount" ? 0.5 / 10 ** dp : k === "price" ? 0.00005 : k === "nw" || k === "gw" ? 0.005 : 1e-9);
+  const tol = (k: ColKey) => (k === "amount" ? 0.5 / 10 ** dp : k === "price" ? 0.00005 : k === "nw" || k === "gw" ? 0.005 : k === "cbm" ? 0.0005 : 1e-9);
   for (const e of deferred) {
     const ws = wb.getWorksheet(e.sheet)!;
     const f = formula_of(ws.getCell(e.addr)) ?? "?";

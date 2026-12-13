@@ -214,6 +214,28 @@ export function pallet_size_of(_doc: CiplDoc, lines: ProductLine[]): Record<Pall
   }
   return out;
 }
+/**
+ * 팔레트에 싣는 제품(수량 있음·팔레트 적재 등록)의 제품 관리 팔레트 값 비교 (PR #64 3차 ④).
+ * differ: 같은 항목이 제품마다 다름 → 어떤 값을 쓰느냐(제품 순서)에 따라 총중량·CBM이 달라지므로 저장을 막는다 (예: X 20kg · Y 30kg → 326.40kg / 346.40kg).
+ * missing: 일부 제품만 등록 → 등록된 값(하나뿐이라 순서와 무관)을 쓰고 알린다
+ */
+export function pallet_value_gaps(lines: ProductLine[]): { differ: string[]; missing: string[] } {
+  const ps = lines.filter((l) => (l.qty > 0 || l.ctn > 0) && l.p.pallet_ctn).map((l) => l.p);
+  const of: Record<PalletKey, (p: SourceProduct) => number | null | undefined> = {
+    l: (p) => p.pallet_size_cm?.l, w: (p) => p.pallet_size_cm?.w, h: (p) => p.pallet_h_cm, kg: (p) => p.pallet_kg };
+  const unit: Record<PalletKey, string> = { l: "cm", w: "cm", h: "cm", kg: "kg" };
+  const differ: string[] = [], missing: string[] = [];
+  const label = (k: PalletKey) => (k === "l" || k === "w" ? `팔레트 ${PALLET_KEY_NAME[k]}` : PALLET_KEY_NAME[k]);
+  for (const k of ["l", "w", "h", "kg"] as const) {
+    const have = ps.filter((p) => num(of[k](p)) > 0);
+    if (!have.length) continue;
+    const vals = [...new Set(have.map((p) => num(of[k](p))))];
+    if (vals.length > 1) differ.push(`${label(k)}가 제품마다 다름 (${have.map((p) => `${p.name_ko} ${num(of[k](p))}${unit[k]}`).join(", ")}) — 제품 관리에서 실제 쓰는 팔레트 값으로 맞추기`);
+    const none = ps.filter((p) => !(num(of[k](p)) > 0));
+    if (none.length) missing.push(`${label(k)}: ${none.map((p) => p.name_ko).join(", ")}에 제품 관리 값이 없어 ${have[0].name_ko} 값 ${vals[0]}${unit[k]}을(를) 씀`);
+  }
+  return { differ, missing };
+}
 export function pallet_geometry(doc: CiplDoc, lines: ProductLine[], plan: PalletPlan): { geo: PalletGeo | null; missing: string[] } {
   const pal = doc.pallet, missing: string[] = [];
   if (!pal?.on || !plan.total) return { geo: null, missing };
@@ -344,9 +366,10 @@ export type AccCartonRow = { key: string; id: string; ctn: string; nos: number[]
 export function acc_carton_rows(accessories: SourceAccessory[], doc: CiplDoc): AccCartonRow[] {
   const ids = new Set(accessories.map((a) => a.option_id));
   const saved = ((doc.acc_cartons ?? []) as AccCarton[]).filter((r) => ids.has(r.id));
-  const rows: AccCartonRow[] = saved.map((r, i) => ({ key: `r${i}`, id: r.id, ctn: r.ctn, nos: parse_ctn_no(r.ctn), qty: Math.max(0, Math.round(num(r.qty))), virtual: false }));
+  // 수량은 저장값 그대로 (PR #64 3차 ⑥: 소수·음수를 말없이 반올림하지 않고 저장 막힘으로 알린다)
+  const rows: AccCartonRow[] = saved.map((r, i) => ({ key: `r${i}`, id: r.id, ctn: r.ctn, nos: parse_ctn_no(r.ctn), qty: num(r.qty), virtual: false }));
   for (const a of accessories) {
-    if (!saved.some((r) => r.id === a.option_id)) rows.push({ key: `v_${a.option_id}`, id: a.option_id, ctn: "", nos: [], qty: Math.max(0, Math.round(num(accessory_entry(doc, a).qty))), virtual: true });
+    if (!saved.some((r) => r.id === a.option_id)) rows.push({ key: `v_${a.option_id}`, id: a.option_id, ctn: "", nos: [], qty: num(accessory_entry(doc, a).qty), virtual: true });
   }
   return rows;
 }
@@ -357,7 +380,7 @@ export function acc_carton_rows(accessories: SourceAccessory[], doc: CiplDoc): A
  * 박스가 하나도 없으면 1번 박스 하나를 기본으로 둔다
  */
 export type AccBoxGroup = { key: string; ctn: string; nos: number[] | null; items: { r: AccCartonRow; i: number }[] };
-export function acc_box_groups(rows: AccCartonRow[], empty: string[] = []): AccBoxGroup[] {
+export function acc_box_groups(rows: AccCartonRow[], empty: string[] = [], first_no = 1): AccBoxGroup[] {
   const map = new Map<string, AccBoxGroup>();
   rows.forEach((r, i) => {
     if (!r.qty && r.nos != null && !r.nos.length) return;
@@ -374,8 +397,75 @@ export function acc_box_groups(rows: AccCartonRow[], empty: string[] = []): AccB
   }
   const first = (g: AccBoxGroup) => (g.nos?.length ? g.nos[0] : Infinity);
   const out = [...map.values()].sort((a, b) => first(a) - first(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  return out.length ? out : [{ key: "1", ctn: "1", nos: [1], items: [] }];
+  // 기본 박스 번호도 새 박스와 같은 규칙 (PR #64 3차 ②: 해제한 물품이 1번을 쓰면 2번부터, first_no = acc_next_case_no([], 해제한 물품 번호))
+  const k = String(first_no);
+  return out.length ? out : [{ key: k, ctn: k, nos: [first_no], items: [] }];
 }
+/**
+ * 같은 물품이 같은 박스 번호로 두 줄 이상이면 한 줄로 합친다 (수량 합, 처음 줄 자리). PR #64 3차 후속: 박스 번호를 같게 바꾸면 중복 줄이 남던 것.
+ * 번호 형식이 맞으면 "1-2"와 "1, 2"처럼 같은 박스 목록도 같은 번호로 본다
+ */
+export function acc_merge_same_box(list: AccCarton[]): AccCarton[] {
+  const out: AccCarton[] = [];
+  const at = new Map<string, number>();
+  for (const r of list) {
+    const nos = parse_ctn_no(r.ctn);
+    const k = `${r.id}\u0000${nos?.length ? ctn_no_text(nos) : r.ctn.trim()}`;
+    const i = at.get(k);
+    if (i == null || !r.ctn.trim()) { at.set(k, out.length); out.push({ ...r }); continue; }
+    out[i] = { ...out[i], qty: num(out[i].qty) + num(r.qty) };
+  }
+  return out;
+}
+/** Case No. 최댓값 (이보다 큰 새 박스는 만들 수 없음) */
+export const CASE_NO_MAX = CTN_NO_MAX;
+/**
+ * 수출신고서 란별 포장개수에 쓸 부속물품별 박스 수 (PR #64 3차 ③). 박스(같은 Case No. 묶음, 수량 있는 줄만)마다 한 물품에 그 박스 수를 매긴다.
+ * 한 물품만 든 박스는 그 물품. 섞어 담은 박스는 그 박스 안 순중량(개당 순중량 × 개 수)이 가장 큰 물품, 같으면 HS Code, 옵션 ID 순.
+ * 목록 순서와 관계없이 같은 결과이고, 합은 전체 박스 수(acc_box_total)와 같다
+ */
+export function acc_box_owner_counts(accessories: SourceAccessory[], rows: AccCartonRow[]): Map<string, number> {
+  const by_id = new Map(accessories.map((a) => [a.option_id, a]));
+  const groups = new Map<string, { n: number; grams: Map<string, number> }>();
+  for (const r of rows) {
+    if (!(r.qty > 0) || !r.nos?.length) continue;
+    const key = ctn_no_text(r.nos);
+    const g = groups.get(key) ?? { n: r.nos.length, grams: new Map<string, number>() };
+    g.grams.set(r.id, (g.grams.get(r.id) ?? 0) + num(by_id.get(r.id)?.unit_net_g) * r.qty);
+    groups.set(key, g);
+  }
+  const out = new Map<string, number>();
+  for (const g of groups.values()) {
+    const owner = [...g.grams.entries()].sort(([ia, ga], [ib, gb]) => gb - ga
+      || hs_of_id(by_id.get(ia)).localeCompare(hs_of_id(by_id.get(ib))) || (ia < ib ? -1 : ia > ib ? 1 : 0))[0][0];
+    out.set(owner, (out.get(owner) ?? 0) + g.n);
+  }
+  return out;
+}
+const hs_of_id = (a: SourceAccessory | undefined) => (a ? hs_of(a) : "");
+
+/**
+ * 부속물품 박스 번호 검사 (PR #64 3차 ①): 수량 있는 줄의 Case No.가 비었거나 형식이 틀리면(문자·역순·0·9999 초과),
+ * 서로 다른 번호 묶음에 같은 번호가 겹치면(A "1-2" · B "2-3": 실제 3박스인데 PL은 4박스, 업로드 양식은 3박스),
+ * 수량이 0 이상 정수가 아니면 출력을 막는다. legacy: 예전 저장본의 혼합 박스 수 (박스 번호 없이 저장된 송장)
+ */
+export function acc_box_problems(accessories: SourceAccessory[], doc: CiplDoc): string[] {
+  const rows = acc_carton_rows(accessories, doc);
+  const name = (id: string) => { const a = accessories.find((x) => x.option_id === id); return a ? accessory_label(a) : id; };
+  const out: string[] = [];
+  const legacy = num(doc.acc_boxes_legacy);
+  for (const r of rows) {
+    const n = `부속물품 "${name(r.id)}"`;
+    if (!Number.isFinite(r.qty) || r.qty < 0 || !Number.isInteger(r.qty)) { out.push(`${n}: 수량 ${r.qty}은(는) 0 이상 정수만 (Case No. ${r.ctn || "빈칸"})`); continue; }
+    if (!(r.qty > 0)) continue;
+    if (r.nos == null) out.push(`${n}: Case No. "${r.ctn}" 형식 오류 (예: 13, 1-12, 1, 3 · 번호는 1~${CTN_NO_MAX}, 앞 번호 ≤ 뒤 번호)`);
+    else if (!r.nos.length) out.push(`${n}: Case No. 미입력 (${r.qty}개를 담은 박스 번호를 넣어야 PL 박스 수·빈 박스 무게가 계산됨${legacy > 0 ? `. 예전 저장본 박스 수 ${legacy}개: 박스마다 번호를 다시 배정` : ""})`);
+  }
+  const ov = acc_ctn_overlaps(rows);
+  if (ov.length) out.push(`부속물품 Case No. ${ctn_no_text(ov)}이(가) 서로 다른 박스 묶음에 겹침 (박스마다 다른 번호로, 예: "1-2"와 "2-3" → "1-2"와 "3")`);
+  return out;
+}
+
 /** 새 박스 번호: 화면의 박스(빈 박스 포함)와 지금 목록에 없는 물품(hidden, acc_hidden_case_nos)이 쓰는 번호 중 가장 큰 것 다음 (PR #64 재재검토 ①) */
 export function acc_next_case_no(groups: AccBoxGroup[], hidden: number[]): number {
   const all = [...groups.flatMap((g) => g.nos ?? []), ...hidden];
@@ -420,13 +510,15 @@ export function split_round(total: number, weights: number[], dp: number): numbe
  * 부속물품 표 줄(CTN No.별)의 N.W·G.W (kg). 물품마다 그 물품 줄들에 split_kg로 나눈다.
  * 줄 순서는 저장 순서(acc_carton_rows)라 PL·부속물품 표가 같은 값을 쓴다. 키는 AccCartonRow.key
  */
-export function acc_row_kg(acc: AccessoryLine[], rows: AccCartonRow[]): Map<string, { nw: number; gw: number }> {
-  const out = new Map<string, { nw: number; gw: number }>();
+export function acc_row_kg(acc: AccessoryLine[], rows: AccCartonRow[], cur: string = DEFAULT_CURRENCY): Map<string, { nw: number; gw: number; amt: number }> {
+  const out = new Map<string, { nw: number; gw: number; amt: number }>();
+  const dp = currency_info(cur).dp;
   for (const l of acc) {
     const mine = rows.filter((r) => r.id === l.a.option_id);
     const q = mine.map((r) => r.qty);
-    const nw = split_kg(l.nw, q), gw = split_kg(l.gw, q);
-    mine.forEach((r, i) => out.set(r.key, { nw: nw[i], gw: gw[i] }));
+    // 금액도 물품 금액(CI 한 줄)을 박스 줄에 나눈다 (PR #64 3차 ⑧: $0.005 × 1개씩 3박스가 줄마다 $0.01인데 TOTAL $0.02)
+    const nw = split_kg(l.nw, q), gw = split_kg(l.gw, q), amt = split_round(l.amt, q, dp);
+    mine.forEach((r, i) => out.set(r.key, { nw: nw[i], gw: gw[i], amt: amt[i] }));
   }
   return out;
 }
@@ -469,23 +561,28 @@ export function accessory_lines(accessories: SourceAccessory[], doc: CiplDoc): A
   const cur = doc_currency(doc);
   const rows = acc_carton_rows(accessories, doc);
   const boxes = acc_box_total(rows);
-  let box_line = -1;
-  const out = accessories.map((a, i) => {
+  // 박스 수·부피는 박스마다 한 물품에 매긴다 (신고서 란별 포장개수, PR #64 3차 ③). 부피는 전체를 먼저 정하고 박스 수 비율로 나눔
+  const owners = acc_box_owner_counts(accessories, rows);
+  const own = accessories.map((a) => owners.get(a.option_id) ?? 0);
+  const cbm = split_round(acc_box_cbm(boxes), own, 3);
+  // N.W는 부속물품 전체 실제 무게(g 합)를 먼저 정하고 물품 순서대로 누적값을 반올림해 나눈다 (PR #64 3차 ⑧: 4g 물품 10종이 0.00 × 10 = 0kg으로 나가던 것 → 합 0.04kg).
+  // 물품 값의 합 = 전체 무게, 각 물품은 실제 값과 0.01kg 안
+  let cum_g = 0, prev = 0;
+  return accessories.map((a, i) => {
     const entry = accessory_entry(doc, a);
     const qty = rows.filter((r) => r.id === a.option_id).reduce((x, r) => x + r.qty, 0);
     const price = num(entry.price ?? 0);
     const unit_g = num(a.unit_net_g);
-    const nw = unit_g > 0 ? kg2(unit_g * qty / 1000) : 0;
-    const gw = nw;
-    if (box_line < 0 && qty > 0) box_line = i;
+    cum_g += unit_g > 0 && qty > 0 ? unit_g * qty : 0;
+    const now = Math.round(Number((cum_g / 10).toPrecision(12)));
+    const nw = (now - prev) / 100;
+    prev = now;
     return {
       a, entry, en: a.name_en?.trim() ?? "", hs: hs_of(a), qty, price, amt: line_amount(qty, price, cur),
-      nw, gw, ctn: 0, cbm: 0,
+      nw, gw: nw, ctn: own[i], cbm: cbm[i],
       price_pending: entry.price == null,
     };
   });
-  if (box_line >= 0 && boxes) out[box_line] = { ...out[box_line], ctn: boxes, cbm: acc_box_cbm(boxes) };
-  return out;
 }
 
 // ---------- 바이어 검사 ----------
@@ -624,9 +721,8 @@ export function cipl_issues(doc: CiplDoc, country: CountryCode, lines: ProductLi
     if (!plan.total) out.push("팔레트 적재: 팔레트 적재가 등록된 제품이 없어 팔레트 CBM·무게를 넣지 못함 (제품 관리 › 팔레트 적재)");
     else {
       out.push(...pallet_geometry(doc, lines, plan).missing);
-      // 제품 관리 팔레트 값이 제품마다 다르면 첫 제품 값을 썼다고 알림 (저장은 막지 않음)
-      const z = pallet_size_of(doc, lines);
-      if (z.differ.length) out.push(`팔레트 정보: 제품 관리 ${z.differ.map((k) => PALLET_KEY_NAME[k]).join(", ")}이(가) 제품마다 달라 첫 제품 값을 씀 — 실제 쓰는 팔레트 값으로 제품 관리 값을 맞춰 주세요`);
+      // 팔레트 값이 제품마다 다르면 저장을 막는다 (output_blockers, PR #64 3차 ④). 일부 제품만 등록했으면 등록된 값을 쓰고 알린다
+      for (const m of pallet_value_gaps(lines).missing) out.push(m);
     }
   }
   lines.forEach((l) => {
@@ -684,7 +780,7 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
   if (undecided.length) out.push(`Country of Origin 결정 불가: 한국 외 원산지 품목과 원산지 확인 전 품목(${undecided.join(", ")})이 함께 있음 (제품 관리에서 원산지 확인)`);
   // 어느 나라인지 정할 수 없는 원산지 값("/"·"Vietnam (KR)" 등)은 Country of Origin에 그대로 찍히지 않게 막는다 (#48 415ee43 검토 ②)
   // 팔레트로 선적을 켰는데 팔레트 정보가 없으면 팔레트 무게가 빠진 G.W · 박스 CBM이 나가므로 저장을 막는다 (12/11)
-  if (doc.pallet?.on) { const plan = pallet_plan(lines); if (plan.total) out.push(...pallet_geometry(doc, lines, plan).missing); }
+  if (doc.pallet?.on) { const plan = pallet_plan(lines); if (plan.total) out.push(...pallet_geometry(doc, lines, plan).missing, ...pallet_value_gaps(lines).differ); }
   const unclear = origin_unclear(lines, acc);
   if (unclear.length) out.push(`원산지 국가 확인 필요: ${unclear.join(", ")} (제품 관리에서 국가명으로 입력)`);
   lines.forEach((l) => {
@@ -693,6 +789,8 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     if ((l.qty || l.ctn) && !l.p.units_per_ctn) out.push(`${n}: 박스당 입수 미등록, 박스 수 계산 불가 (제품 관리)`);
     if ((l.qty || l.ctn) && (l.p.ctn_net_kg == null || l.p.ctn_gross_kg == null)) out.push(`${n}: 박스 중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
+    if (!l.price_pending && !(l.price >= 0)) out.push(`${n}: 단가 ${l.price}은(는) 음수 (0 이상, 무상은 0)`);
+    if (!Number.isInteger(l.qty) || l.qty < 0) out.push(`${n}: 수량 ${l.qty}은(는) 0 이상 정수만`);
     if (l.pi_price_check) out.push(`${n}: PI 단가 미반영 (단가 확인 후 입력)`);
     if ((l.qty || l.ctn) && product_gross_known(l) && weight_mismatch(l)) out.push(`${n}: 총중량 < 순중량 (불일치, 제품 관리에서 박스·개당 중량 확인)`);
     const wc = (l.qty || l.ctn) ? weight_conflict_msg(n, l.p, true) : null;
@@ -704,7 +802,10 @@ export function output_blockers(doc: CiplDoc, lines: ProductLine[], acc: Accesso
     // 2026-12-13: 품목 중량 = 개당 순중량 × 수량이라 개당 순중량이 없으면 PL 중량을 계산할 수 없다(G.W = N.W라 총중량 < 순중량 불일치는 생기지 않음)
     if (l.qty && !l.a.unit_net_g) out.push(`${n}: 개당 순중량 미등록, PL 중량 계산 불가 (제품 관리)`);
     if (l.price_pending) out.push(`${n}: 단가 미입력 (무상은 0 입력)`);
+    if (!l.price_pending && !(l.price >= 0)) out.push(`${n}: 단가 ${l.price}은(는) 음수 (0 이상, 무상은 0)`);
   });
+  // 박스 번호(Case No.) 빈칸·형식 오류·겹침, 소수·음수 수량 (PR #64 3차 ①⑥)
+  out.push(...acc_box_problems(acc.map((l) => l.a), doc));
   return out;
 }
 
@@ -851,6 +952,7 @@ export type DocData = {
     parts?: PlPart[];   // 덜 찬 박스가 있으면 PL에 나눠 적을 줄 (가득 찬 박스 줄 + 덜 찬 박스 줄). 위 값은 그 합계
     // 부속물품 혼합 박스 (12/08): 첫 부속물품 줄에 box_span(병합할 줄 수)과 박스 수·크기·부피, 나머지 부속물품 줄은 box_merged (Box·Dimension·CBM 칸을 세로로 병합)
     box_span?: number; box_merged?: boolean;
+    case_no?: string;   // 부속물품 박스 번호 (Case No.). 외부 양식의 Case No. 칸에 넣는다 (PR #64 3차 ⑤). 제품 줄은 없음
     // 팔레트별 PL (12/11 요청): 맨 왼쪽 Pallet No. 칸. 그 팔레트의 첫 줄에 pallet_no와 pallet_rows(세로로 합칠 줄 수), 나머지 줄은 pallet_merged
     pallet_no?: string; pallet_rows?: number; pallet_merged?: boolean;
     // 팔레트로 선적 (12/11): 그 팔레트 묶음 첫 줄에 dim_span(Dimension·CBM을 세로로 합칠 줄 수)과 팔레트 크기·부피, 나머지 줄은 dim_merged.
@@ -1127,7 +1229,7 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
       const { head, span, boxes } = heads[i];
       const { nw, gw } = row_kg.get(r.key) ?? { nw: 0, gw: 0 };
       return {
-        acc: true, hs: hs_display(l.hs), desc: key ? `${acc_desc(l)} (Case No. ${key})` : acc_desc(l), pks: "", box: boxes || "", pack: r.qty, unit: "EA", nw,
+        acc: true, hs: hs_display(l.hs), desc: key ? `${acc_desc(l)} (Case No. ${key})` : acc_desc(l), pks: "", box: boxes || "", pack: r.qty, unit: "EA", nw, ...(key ? { case_no: key } : {}),
         gw: boxes ? kg2(gw + acc_box_tare(boxes)) : gw,   // 빈 박스 무게는 그 박스 묶음의 첫 줄에 (12/13)
         dim: boxes ? ACC_BOX_DIM : "", cbm: boxes ? cbm_of[i] : 0,
         how: acc_how(l, boxes, r.qty, { nw, gw }, { shown: cbm_of[i], total: cbm_total }),
@@ -1142,6 +1244,7 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
     const boxes = acc.reduce((a, x) => a + x.ctn, 0), head = i === 0;
     return {
       acc: true, hs: hs_display(l.hs), desc: acc_desc(l), pks: "", box: head ? boxes : "", pack: l.qty, unit: "EA", nw: l.nw,
+      case_no: ctn_no_text([...new Set(carton.filter((r) => r.id === l.a.option_id && r.qty > 0).flatMap((r) => r.nos ?? []))].sort((x, y) => x - y)),
       gw: head && boxes ? kg2(l.gw + acc_box_tare(boxes)) : l.gw,   // 빈 박스 무게는 박스 칸이 있는 첫 줄에 (12/13)
       dim: head && boxes ? ACC_BOX_DIM : "", cbm: head ? acc_box_cbm(boxes) : 0, how: acc_how(l, head ? boxes : 0),
       ...(head ? { box_span: acc.length } : { box_merged: true }),

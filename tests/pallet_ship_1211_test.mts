@@ -81,7 +81,7 @@ test('켜면 PL Dimension·CBM이 팔레트 기준, 빈 팔레트 무게는 줄�
   assert.equal(ws.getCell('E28').value, null);
 });
 
-test('제품 관리 빈 팔레트 높이·무게를 쓰고, 예전 저장본의 송장별 값은 읽지 않음 · 제품마다 다르면 안내 (12/11 · 12/13)', () => {
+test('제품 관리 빈 팔레트 높이·무게를 쓰고, 예전 저장본의 송장별 값은 읽지 않음 · 제품마다 다르면 저장 막힘 (12/11 · 12/13 · PR #64 3차)', () => {
   const { cipl_issues } = calc;
   const ps = products;
   const ls = product_lines(ps as never, { currency: 'USD', items } as never);
@@ -95,11 +95,11 @@ test('제품 관리 빈 팔레트 높이·무게를 쓰고, 예전 저장본의 
   assert.deepEqual(pallet_size_of(blank, ls).from, ['l', 'w', 'h', 'kg']);
   // 예전 저장본에 송장별 값이 남아 있어도 읽지 않음(화면에서 고칠 수 없는 값이 서류에 찍히지 않게)
   assert.deepEqual([pallet_geometry(make({ l: 100, w: 80, h: 12, kg: 30 }), ls, plan).geo!.kg, pallet_geometry(make({ l: 100, w: 80, h: 12, kg: 30 }), ls, plan).geo!.l], [20, 120]);
-  // 제품마다 무게가 다르면 첫 제품 값 + 안내 (저장은 막지 않음)
+  // 제품마다 무게가 다르면 저장을 막는다 (PR #64 3차 ④: 제품 순서에 따라 총중량이 달라지므로. 예전에는 첫 제품 값 + 안내)
   const mix = product_lines([ps[0], { ...ps[1], pallet_kg: 25 }] as never, { currency: 'USD', items } as never);
-  assert.equal(pallet_geometry(blank, mix, pallet_plan(mix)).geo!.kg, 20);
-  assert.ok(cipl_issues(blank, 'fr' as never, mix, []).some((m) => m.includes('팔레트 1개 무게이(가) 제품마다 달라')));
-  assert.ok(cipl_issues(make({ kg: 22 }), 'fr' as never, mix, []).some((m) => m.includes('제품 관리 값을 맞춰 주세요')), '송장 값으로는 안내가 사라지지 않음');
+  assert.ok(output_blockers(blank, mix, []).some((m) => m.startsWith('팔레트 1개 무게가 제품마다 다름')));
+  assert.ok(output_blockers(make({ kg: 22 }), mix, []).some((m) => m.startsWith('팔레트 1개 무게가 제품마다 다름')), '송장 값으로는 막힘이 풀리지 않음');
+  void cipl_issues;
 });
 
 test('PL 계산 설명 (12/11 요청): 팔레트 CBM · Dimension은 팔레트 크기와 적재 높이, 중량은 박스 값 × 박스 수 · 덜 찬 박스는 나눠 계산', () => {

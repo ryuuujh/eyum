@@ -1,7 +1,7 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 박스(Case) 표는 없앰 · 12/12 부속물품은 박스 번호(CTN No.)별 줄)
 import { Fragment, useContext, useState } from "react";
-import { ACC_BOX_KG, acc_box_groups, acc_cartons_keep_hidden, acc_hidden_case_nos, acc_next_case_no, acc_row_kg, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccCartonRow, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
+import { ACC_BOX_KG, acc_box_groups, acc_cartons_keep_hidden, acc_merge_same_box, CASE_NO_MAX, acc_hidden_case_nos, acc_next_case_no, acc_row_kg, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccCartonRow, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
 import type { AccCarton, CiplDoc, SourceProduct } from "../types";
 import { MarkMissing, NumField } from "./fields";
 import s from "../cipl.module.css";
@@ -205,13 +205,16 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
   const boxes = acc_box_total(rows);
   // 막 추가해 아직 물품이 없는 박스 (저장할 줄이 없어 화면에만 둔다)
   const [empty, set_empty] = useState<string[]>([]);
-  const groups = acc_box_groups(rows, empty);
+  // 기본 박스(박스가 하나도 없을 때)도 해제한 물품의 번호를 피한다 (PR #64 3차 ②)
+  const groups = acc_box_groups(rows, empty, acc_next_case_no([], hidden_nos));
+  const [box_msg, set_box_msg] = useState("");
   const placed = new Set(groups.flatMap((g) => g.items.map((x) => x.r.id)));
   const unplaced = lines.filter((l) => !placed.has(l.a.option_id));
   // 줄을 고치면 저장된 줄 목록(acc_cartons)으로 바꾸고, 물품별 수량(CI)을 줄 수량의 합으로 맞춘다. 박스에 넣지 않은 빈 줄은 저장하지 않는다
   // 지금 목록에 없는 물품(서류 포함 해제·제품 관리에서 안 보임)의 저장 줄은 그대로 둔다. 다시 포함하면 박스 번호·박스별 수량이 돌아온다 (PR #64 재검토 ②)
   const edit = (fn: (list: AccCarton[]) => AccCarton[], what: string) => update((d) => {
-    const list = fn(rows.map((r) => ({ ctn: r.ctn, id: r.id, qty: r.qty }))).filter((r) => r.qty > 0 || r.ctn.trim());
+    // 같은 물품·같은 박스 번호 줄은 합친다 (번호를 같게 바꿨을 때 중복 줄이 남지 않게)
+    const list = acc_merge_same_box(fn(rows.map((r) => ({ ctn: r.ctn, id: r.id, qty: r.qty }))).filter((r) => r.qty > 0 || r.ctn.trim()));
     d.acc_cartons = acc_cartons_keep_hidden(list, d.acc_cartons, lines.map((l) => l.a.option_id));
     for (const l of lines) {
       const id = l.a.option_id, prev = d.accessories[id] ?? { qty: 0, price: null };
@@ -242,16 +245,24 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
     edit((list) => list.filter((_, j) => j !== i), `박스 ${g.ctn || "(번호 없음)"}에서 ${accessory_label(l.a)} 빼기`);
   };
   const set_box_ctn = (g: AccBoxGroup, v: string) => {
-    set_empty((e) => e.map((k) => (k === g.key ? v : k)));
+    // 물품을 넣기 전의 기본 박스 번호를 바꾸면 그 번호를 빈 박스로 기억한다 (PR #64 3차 ②: 물품을 넣으면 1번으로 돌아가던 것)
+    set_empty((e) => (e.includes(g.key) ? e.map((k) => (k === g.key ? v : k)) : g.items.length ? e : [...e, v]));
     if (g.items.length) edit((list) => list.map((r, j) => (in_group(g, j) ? { ...r, ctn: v } : r)), `박스 번호 ${g.ctn || "(빈 칸)"} → ${v || "비움"}`);
   };
   // 빈 박스는 하나만 (물품을 넣지 않은 박스가 남아 있지 않게: 지울 단추가 없으므로)
   const has_empty = groups.some((g) => !g.items.length);
-  const add_box = () => { if (!has_empty) set_empty((e) => [...e, String(next_no())]); };
+  const add_box = () => {
+    if (has_empty) return;
+    const n = next_no();
+    // Case No.는 9999까지 (PR #64 3차 후속: 그 뒤로는 말없이 추가되지 않았음)
+    if (n > CASE_NO_MAX) { set_box_msg(`Case No.는 ${CASE_NO_MAX}번까지 쓸 수 있어 새 박스를 만들 수 없어요. 비어 있는 번호를 Case No. 칸에 직접 적어 주세요.`); return; }
+    set_box_msg("");
+    set_empty((e) => [...e, String(n)]);
+  };
   const sum = (k: "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
   // 줄 중량 = 물품 중량을 줄 수량 비율로 나눈 값 (2026-12-13: 물품 중량 = 제품 관리 개당 순중량 × 수량, G.W = N.W).
   // PL과 같은 함수(acc_row_kg)로 나눠, 줄 값의 합이 물품 합계와 같다 (PR #64 재검토 ①)
-  const kg_of = acc_row_kg(lines, rows);
+  const kg_of = acc_row_kg(lines, rows, cur);
   const row_kg = (r: AccCartonRow, k: "nw" | "gw") => kg_of.get(r.key)?.[k] ?? 0;
   // 중량 계산에 쓰는 제품 관리 값 (개당 순중량). 없으면 "미등록"
   const weight_missing = (l: AccessoryLine) => (l.a.unit_net_g ? "" : "개당 순중량 미등록");
@@ -317,7 +328,8 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                   <Fragment key={g.key || `blank_${gi}`}>
                     {g.items.map(({ r, i }, k) => {
                       const l = by_id.get(r.id)!;
-                      const amt = line_amount(r.qty, l.price, cur);
+                      // 줄 금액 = 물품 금액(CI 한 줄)을 줄 수량 비율로 나눈 값 → 줄 합 = TOTAL (PR #64 3차 ⑧)
+                      const amt = kg_of.get(r.key)?.amt ?? 0;
                       return (
                         <tr key={r.key} className={k === 0 ? s.acc_box_first : undefined}>
                           {k === 0 && box_cell}
@@ -366,6 +378,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={add_box} disabled={has_empty} title={has_empty ? "빈 박스에 물품을 먼저 넣어 주세요" : undefined}>+ 박스 추가</button>
             {unplaced.length > 0 && <span className={miss}>아직 박스에 넣지 않은 물품: {unplaced.map((l) => accessory_label(l.a)).join(", ")}</span>}
           </div>
+          {box_msg && <div className={s.sub_name_fail} role="alert" style={{ marginTop: 6 }}>{box_msg}</div>}
           {hidden_used.length > 0 && <div className={s.muted} role="status" style={{ marginTop: 6 }}>Case No. {ctn_no_text(hidden_used)}은(는) 수출 선택을 해제한 부속물품도 쓰는 번호예요. 그 물품을 다시 선택하면 같은 박스로 합쳐집니다. 따로 담았다면 다른 번호로 적어 주세요.</div>}
           {overlaps.length > 0 && <div className={s.sub_name_fail} role="alert" style={{ marginTop: 6 }}>Case No. {ctn_no_text(overlaps)}이(가) 여러 박스에 겹쳐 있어요. 박스마다 다른 번호로 적어 주세요 (예: &quot;1-12&quot;와 &quot;12&quot; → &quot;1-11&quot;과 &quot;12&quot;).</div>}
         </div>

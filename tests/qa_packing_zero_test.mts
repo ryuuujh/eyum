@@ -30,7 +30,8 @@ async function calc(acc){accInput=acc;const so=await load_source();const doc=nor
 // 그래서 부속물품 "총중량 < 순중량" 불일치는 더 생기지 않는다. 예전 CTN 값만 있고 개당 순중량이 없으면 저장을 막는다.
 const reg=await calc(prepare({unit_weight_g:330}));
 const no_unit=await calc(prepare());
-assert.equal(reg.block.length,0);
+// 이 송장은 예전 형식(acc_boxes 혼합 박스 수 2, 박스 번호 줄 없음)이라 0박스로 나가지 않게 번호를 다시 배정할 때까지 막는다 (PR #64 3차 ⑥)
+assert.ok(reg.block.length===1&&reg.block[0].includes('Case No. 미입력')&&reg.block[0].includes('예전 저장본 박스 수 2개'),JSON.stringify(reg.block));
 assert.ok(no_unit.block.some(s=>s.includes('개당 순중량 미등록')));
 let xlsx;globalThis.URL.createObjectURL=b=>(xlsx=b,'blob:simulated');globalThis.document={createElement:()=>({style:{},click(){},remove(){}}),body:{appendChild(){}}};
 const timeout=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...rest)=>{const t=timeout(fn,ms,...rest);if(ms===60000)t.unref();return t;};
