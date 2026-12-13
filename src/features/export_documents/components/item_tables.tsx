@@ -1,7 +1,7 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 박스(Case) 표는 없앰 · 12/12 부속물품은 박스 번호(CTN No.)별 줄)
 import { Fragment, useContext, useState } from "react";
-import { ACC_BOX_KG, acc_box_groups, acc_cartons_keep_hidden, acc_row_kg, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccCartonRow, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
+import { ACC_BOX_KG, acc_box_groups, acc_cartons_keep_hidden, acc_hidden_case_nos, acc_next_case_no, acc_row_kg, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccCartonRow, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
 import type { AccCarton, CiplDoc, SourceProduct } from "../types";
 import { MarkMissing, NumField } from "./fields";
 import s from "../cipl.module.css";
@@ -199,6 +199,9 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
   const rows = acc_carton_rows(lines.map((l) => l.a), doc);
   const by_id = new Map(lines.map((l) => [l.a.option_id, l]));
   const overlaps = acc_ctn_overlaps(rows);
+  const hidden_nos = acc_hidden_case_nos(doc, lines.map((l) => l.a.option_id));
+  // 직접 적은 번호가 수출 선택을 해제한 물품의 박스 번호와 같으면 알린다 (막지는 않음: 그 물품과 한 박스에 담는 경우도 있음)
+  const hidden_used = [...new Set(rows.filter((r) => r.qty > 0).flatMap((r) => r.nos ?? []))].filter((n) => hidden_nos.includes(n)).sort((x, y) => x - y);
   const boxes = acc_box_total(rows);
   // 막 추가해 아직 물품이 없는 박스 (저장할 줄이 없어 화면에만 둔다)
   const [empty, set_empty] = useState<string[]>([]);
@@ -226,7 +229,8 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
     const prev = d.accessories[l.a.option_id] ?? { qty: l.qty, price: null };
     d.accessories[l.a.option_id] = { ...prev, price: v };
   }, `부속물품 수정: ${accessory_label(l.a)} 단가 → ${v ?? "미입력"}`);
-  const next_no = () => { const all = groups.flatMap((g) => g.nos ?? []); return all.length ? Math.max(...all) + 1 : 1; };
+  // 새 박스 번호: 지금 박스와 수출 선택을 해제한 물품이 쓰는 번호 다음 (PR #64 재재검토 ①: 그 물품을 다시 선택하면 같은 번호 박스로 합쳐지지 않게)
+  const next_no = () => acc_next_case_no(groups, hidden_nos);
   const in_group = (g: AccBoxGroup, j: number) => g.items.some((x) => x.i === j);
   const add_item = (g: AccBoxGroup, id: string) => {
     const l = by_id.get(id);
@@ -362,6 +366,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={add_box} disabled={has_empty} title={has_empty ? "빈 박스에 물품을 먼저 넣어 주세요" : undefined}>+ 박스 추가</button>
             {unplaced.length > 0 && <span className={miss}>아직 박스에 넣지 않은 물품: {unplaced.map((l) => accessory_label(l.a)).join(", ")}</span>}
           </div>
+          {hidden_used.length > 0 && <div className={s.muted} role="status" style={{ marginTop: 6 }}>Case No. {ctn_no_text(hidden_used)}은(는) 수출 선택을 해제한 부속물품도 쓰는 번호예요. 그 물품을 다시 선택하면 같은 박스로 합쳐집니다. 따로 담았다면 다른 번호로 적어 주세요.</div>}
           {overlaps.length > 0 && <div className={s.sub_name_fail} role="alert" style={{ marginTop: 6 }}>Case No. {ctn_no_text(overlaps)}이(가) 여러 박스에 겹쳐 있어요. 박스마다 다른 번호로 적어 주세요 (예: &quot;1-12&quot;와 &quot;12&quot; → &quot;1-11&quot;과 &quot;12&quot;).</div>}
         </div>
       )}

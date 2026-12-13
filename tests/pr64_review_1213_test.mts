@@ -88,3 +88,78 @@ test("수량 0만 든 박스는 PL 박스 수·빈 박스 무게·부피에 넣�
   const pl = form_data(doc, "sg", [], la).pl.filter((x) => x.acc);
   assert.deepEqual(pl.map((x) => [x.box, x.gw, x.cbm]), [[1, 1.23, 0.041], ["", 0, 0]]);
 });
+
+// ---------- PR #64 재재검토 (e47cab7 이후) ----------
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+import { acc_box_groups, acc_hidden_case_nos, acc_next_case_no, split_round } from "../src/features/export_documents/calc.ts";
+
+test("수출 선택을 해제한 물품이 쓰는 박스 번호는 새 박스 번호로 주지 않음 → 다시 선택해도 3박스 · 3.90kg", () => {
+  const A = acc("A", 100), B = acc("B", 100), C = acc("C", 100);
+  let doc = normalize_doc({ accessories: { A: { qty: 1, price: 1 }, B: { qty: 1, price: 1 }, C: { qty: 0, price: 1 } }, acc_cartons: [{ ctn: "1", id: "A", qty: 1 }, { ctn: "2", id: "B", qty: 1 }] });
+  // B 해제, C 선택: 화면에는 A(1번 박스)만. [박스 추가]가 줄 번호
+  const shown = ["A", "C"];
+  const groups = acc_box_groups(acc_carton_rows([A, C], doc));
+  assert.deepEqual(acc_hidden_case_nos(doc, shown), [2]);
+  const no = acc_next_case_no(groups, acc_hidden_case_nos(doc, shown));
+  assert.equal(no, 3);
+  // C를 그 박스에 1개 넣고 B를 다시 선택
+  const edited = [...acc_carton_rows([A, C], doc).filter((r) => !r.virtual).map((r) => ({ ctn: r.ctn, id: r.id, qty: r.qty })), { ctn: String(no), id: "C", qty: 1 }];
+  doc = normalize_doc({ ...doc, acc_cartons: acc_cartons_keep_hidden(edited, doc.acc_cartons, shown) });
+  const la = accessory_lines([A, B, C], doc);
+  assert.equal(acc_box_total(acc_carton_rows([A, B, C], doc)), 3);
+  const d = form_data(doc, "sg", [], la);
+  assert.equal(sum2(d.pl.map((x) => x.gw)), 3.9);
+  assert.equal(sum2(d.pl_plain!.map((x) => x.gw)), 3.9);
+  // 이번엔 C를 해제: A·B 박스(1, 2)와 C의 3번을 모두 피해 4. 해제한 물품이 없으면 예전처럼 가장 큰 번호 다음, 박스가 없으면 1
+  assert.equal(acc_next_case_no(acc_box_groups(acc_carton_rows([A, B], doc)), acc_hidden_case_nos(doc, ["A", "B"])), 4);
+  assert.equal(acc_next_case_no(acc_box_groups(acc_carton_rows([A, B, C], doc)), []), 4);
+  assert.equal(acc_next_case_no([], []), 1);
+});
+
+test("화면 [박스 추가]가 해제한 물품의 번호를 피하는 함수를 씀", () => {
+  const src = readFileSync("src/features/export_documents/components/item_tables.tsx", "utf8");
+  assert.match(src, /const next_no = \(\) => acc_next_case_no\(groups, hidden_nos\)/);
+  assert.match(src, /acc_hidden_case_nos\(doc, lines\.map/);
+});
+
+test("split_round: 부피(셋째 자리)도 합계를 먼저 정하고 나눔", () => {
+  assert.equal(Math.round(split_round(2.025, Array(50).fill(1), 3).reduce((a, x) => a + x, 0) * 1000) / 1000, 2.025);
+  assert.deepEqual(split_round(0.081, [1, 1], 3), [0.041, 0.04]);
+});
+
+for (const [name, cartons] of [
+  ["1박스씩 50줄", Array.from({ length: 50 }, (_, i) => ({ ctn: String(i + 1), id: "A", qty: 1 }))],
+  ["1-50 한 줄", [{ ctn: "1-50", id: "A", qty: 50 }]],
+  ["1-25와 26-50 두 줄", [{ ctn: "1-25", id: "A", qty: 25 }, { ctn: "26-50", id: "A", qty: 25 }]],
+] as const) {
+  test(`45×30×30cm 50박스 (${name}): PL·업로드 양식·엑셀 CBM 2.025`, async () => {
+    const A = acc("A", 14);
+    const doc = normalize_doc({ accessories: { A: { qty: 0, price: 1 } }, acc_cartons: [...cartons] });
+    const la = accessory_lines([A], doc);
+    const d = form_data(doc, "sg", [], la);
+    const cbm = (rows: { cbm: number }[]) => Math.round(rows.reduce((a, x) => a + x.cbm, 0) * 1000) / 1000;
+    assert.equal(cbm(d.pl), 2.025);
+    assert.equal(cbm(d.pl_plain!), 2.025);
+    assert.equal(la[0].cbm, 2.025);
+    // 엑셀 PL TOTAL 줄의 CBM (J열 SUM 수식의 값)
+    let xlsx: Blob | undefined;
+    const g = globalThis as unknown as Record<string, unknown>;
+    (globalThis.URL as unknown as { createObjectURL: (b: Blob) => string }).createObjectURL = (b: Blob) => { xlsx = b; return "blob:simulated"; };
+    g.document = { createElement: () => ({ style: {}, click() {}, remove() {} }), body: { appendChild() {} } };
+    const timeout = globalThis.setTimeout;
+    g.setTimeout = (fn: () => void, ms: number, ...rest: unknown[]) => { const t = timeout(fn, ms, ...rest); if (ms === 60000) t.unref(); return t; };
+    const { download_cipl_xlsx } = await import("../src/features/export_documents/excel_export.ts");
+    await download_cipl_xlsx(d);
+    g.setTimeout = timeout;
+    const Excel = createRequire(pathToFileURL(process.cwd() + "/package.json"))("exceljs");
+    const book = new Excel.Workbook();
+    await book.xlsx.load(await xlsx!.arrayBuffer());
+    let total: unknown = null;
+    book.getWorksheet("PL").eachRow((row: { getCell: (c: number | string) => { value: unknown } }) => {
+      if (row.getCell("B").value === "TOTAL") total = row.getCell("J").value;
+    });
+    assert.equal((total as { result?: number })?.result, 2.025, JSON.stringify(total));
+  });
+}

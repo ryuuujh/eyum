@@ -325,6 +325,20 @@ export function acc_cartons_keep_hidden(edited: AccCarton[], prev: AccCarton[] |
   return [...edited, ...(prev ?? []).filter((r) => !ids.has(r.id))];
 }
 
+/**
+ * 지금 목록에 없는 물품(수출 선택 해제 등)의 저장 줄이 쓰는 박스 번호 (PR #64 재재검토 ①).
+ * 새 박스 번호를 정할 때 이 번호를 피한다. 피하지 않으면 그 물품을 다시 선택할 때 다른 물품과 한 박스로 합쳐져 박스 수·빈 박스 무게가 줄어든다
+ */
+export function acc_hidden_case_nos(doc: CiplDoc, shown: Iterable<string>): number[] {
+  const ids = new Set(shown);
+  const out = new Set<number>();
+  for (const r of (doc.acc_cartons ?? []) as AccCarton[]) {
+    if (ids.has(r.id) || !(num(r.qty) > 0 || String(r.ctn ?? "").trim())) continue;
+    for (const n of parse_ctn_no(r.ctn) ?? []) out.add(n);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
 /** 부속물품 표 줄. virtual: 저장된 줄이 없는 물품에 보여 주는 빈 줄 (물품 수량 그대로, CTN No. 비움) */
 export type AccCartonRow = { key: string; id: string; ctn: string; nos: number[] | null; qty: number; virtual: boolean };
 export function acc_carton_rows(accessories: SourceAccessory[], doc: CiplDoc): AccCartonRow[] {
@@ -362,6 +376,11 @@ export function acc_box_groups(rows: AccCartonRow[], empty: string[] = []): AccB
   const out = [...map.values()].sort((a, b) => first(a) - first(b) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return out.length ? out : [{ key: "1", ctn: "1", nos: [1], items: [] }];
 }
+/** 새 박스 번호: 화면의 박스(빈 박스 포함)와 지금 목록에 없는 물품(hidden, acc_hidden_case_nos)이 쓰는 번호 중 가장 큰 것 다음 (PR #64 재재검토 ①) */
+export function acc_next_case_no(groups: AccBoxGroup[], hidden: number[]): number {
+  const all = [...groups.flatMap((g) => g.nos ?? []), ...hidden];
+  return all.length ? Math.max(...all) + 1 : 1;
+}
 /** 서로 다른 박스 번호 수 (수량 있는 줄만) */
 export const acc_box_total = (rows: AccCartonRow[]) => new Set(rows.filter((r) => r.qty > 0).flatMap((r) => r.nos ?? [])).size;
 /** 같은 박스 번호가 서로 다른 번호 묶음에 함께 들어간 곳 (예: "1-12"와 "12-13"). PL에서 박스 칸을 합칠 수 없어 고쳐야 함 */
@@ -381,13 +400,18 @@ export function acc_ctn_overlaps(rows: AccCartonRow[]): number[] {
  * 누적 수량까지의 몫을 반올림하고 앞 줄과의 차이를 그 줄 값으로 써서, 줄 값의 합이 항상 물품 합계와 같고 각 줄은 실제 값과 0.01kg 안에서 다르다
  */
 export function split_kg(total: number, qtys: number[]): number[] {
-  const all = qtys.reduce((a, q) => a + num(q), 0);
-  const cents = Math.round(num(total) * 100);
+  return split_round(total, qtys, 2);
+}
+/** split_kg와 같은 방식으로 소수 dp 자리까지 나눈다 (부피는 셋째 자리, PR #64 재재검토 ②) */
+export function split_round(total: number, weights: number[], dp: number): number[] {
+  const unit = 10 ** dp;
+  const all = weights.reduce((a, q) => a + num(q), 0);
+  const units = Math.round(num(total) * unit);
   let cum = 0, prev = 0;
-  return qtys.map((q) => {
+  return weights.map((q) => {
     cum += num(q);
-    const now = all ? Math.round((cents * cum) / all) : 0;
-    const v = (now - prev) / 100;
+    const now = all ? Math.round((units * cum) / all) : 0;
+    const v = (now - prev) / unit;
     prev = now;
     return v;
   });
@@ -407,8 +431,11 @@ export function acc_row_kg(acc: AccessoryLine[], rows: AccCartonRow[]): Map<stri
   return out;
 }
 
-/** 부속물품 줄 계산 설명 (12/11 요청, PL 미리보기에서 칸을 누르면). boxes: 박스 수(그 줄이 박스 칸을 가질 때만). w: 그 줄에 적는 N.W·G.W (없으면 물품 합계) */
-function acc_how(l: AccessoryLine, boxes: number, qty = l.qty, w: { nw: number; gw: number } = l): PlHow {
+/**
+ * 부속물품 줄 계산 설명 (12/11 요청, PL 미리보기에서 칸을 누르면). boxes: 박스 수(그 줄이 박스 칸을 가질 때만). w: 그 줄에 적는 N.W·G.W (없으면 물품 합계).
+ * cbm: 그 줄에 적는 부피와 부속물품 전체 부피 (전체에 맞춰 나눈 값이 그 줄만 계산한 값과 다를 때 까닭을 붙인다)
+ */
+function acc_how(l: AccessoryLine, boxes: number, qty = l.qty, w: { nw: number; gw: number } = l, cbm?: { shown: number; total: number }): PlHow {
   const unit_g = num(l.a.unit_net_g);
   const one = round_to(ACC_BOX_CM.l * ACC_BOX_CM.w * ACC_BOX_CM.h / 1e6, 4);
   const exact = (unit_g * qty) / 1000;
@@ -417,7 +444,7 @@ function acc_how(l: AccessoryLine, boxes: number, qty = l.qty, w: { nw: number; 
   // 박스별로 나눈 값이 그 줄만 반올림한 값과 다르면 까닭을 붙인다 (줄 합 = 물품 합계)
   const fit = kg2(exact) !== w.nw ? ` → ${w.nw.toFixed(2)}kg (박스 줄 합이 물품 합계 ${l.nw.toFixed(2)}kg와 같도록 반올림)` : "";
   return {
-    ...(boxes ? { dim: `부속물품 박스 규격 ${ACC_BOX_DIM}cm`, cbm: `${ACC_BOX_DIM}cm = ${one} CBM/박스 × ${boxes}박스 = ${acc_box_cbm(boxes).toFixed(3)} CBM` } : {}),
+    ...(boxes ? { dim: `부속물품 박스 규격 ${ACC_BOX_DIM}cm`, cbm: `${ACC_BOX_DIM}cm = ${one} CBM/박스 × ${boxes}박스 = ${cbm && cbm.shown !== acc_box_cbm(boxes) ? `${round_to(one * boxes, 4)} → ${cbm.shown.toFixed(3)} CBM (박스 줄 합이 부속물품 전체 ${cbm.total.toFixed(3)} CBM과 같도록 반올림)` : `${acc_box_cbm(boxes).toFixed(3)} CBM`}` } : {}),
     // 2026-12-13: N.W = 개당 순중량 × 수량. 물품 G.W = N.W(내용물), 빈 박스 무게는 박스 칸이 있는 줄에 더한다
     nw: `개당 순중량 ${unit_g}g × ${qty}개 = ${fit ? `${round_to(exact, 3)}kg${fit}` : `${kg2(exact).toFixed(2)}kg`}`,
     gw: `순중량과 같음 ${w.gw.toFixed(2)}kg` + tare,
@@ -1079,23 +1106,31 @@ export function form_data(doc: CiplDoc, country: CountryCode, lines: ProductLine
       .filter((r, i, all) => r.qty > 0 || all.findIndex((x) => x.id === r.id) === i)
       .map((r, order) => ({ r, order, first: r.nos?.length ? r.nos[0] : Infinity, key: r.nos?.length ? ctn_no_text(r.nos) : "" }))
       .sort((x, y) => x.first - y.first || x.order - y.order);
+    // 박스 칸이 있는 줄(박스 묶음의 첫 줄)과 그 박스 수, 묶음 줄 수
+    const heads = rows.map(({ r, key }, i) => {
+      if (!key || (i > 0 && rows[i - 1].key === key)) return { span: 0, boxes: 0, head: false };
+      let span = 0;
+      while (i + span < rows.length && rows[i + span].key === key) span++;
+      // 수량 0만 든 박스는 박스 수(TOTAL CTN·신고 탭 포장 개수)에 들지 않으므로 박스 수·빈 박스 무게·부피도 넣지 않는다 (PR #64 재검토)
+      return { span, boxes: rows.slice(i, i + span).some((x) => x.r.qty > 0) ? r.nos!.length : 0, head: true };
+    });
+    // 부피는 부속물품 전체 박스 수로 먼저 계산하고 박스 줄에 나눈다 (PR #64 재재검토 ②: 1박스씩 50줄이면 0.041 × 50 = 2.050, "1-50" 한 줄이면 2.025로 달랐음).
+    // 줄 값의 합 = 업로드 양식·CI 부속물품 줄과 같은 acc_box_cbm(전체 박스 수)
+    const cbm_total = acc_box_cbm(heads.reduce((a, h) => a + h.boxes, 0));
+    const cbm_of = split_round(cbm_total, heads.map((h) => h.boxes), 3);
     // 팔레트별 PL의 No.(CI 품목 번호)는 같은 물품이 처음 나오는 줄에만 (12/13: 박스마다 3, 4, 3, 4로 되풀이되지 않게)
     const seen = new Set<string>();
     return rows.map(({ r, key }, i): DocData["pl"][number] => {
       const { l, i: item } = by_id.get(r.id)!;
       const first_of_item = !seen.has(r.id);
       seen.add(r.id);
-      const head = !!key && (i === 0 || rows[i - 1].key !== key);
-      let span = 0;
-      if (head) while (i + span < rows.length && rows[i + span].key === key) span++;
-      // 수량 0만 든 박스는 박스 수(TOTAL CTN·신고 탭 포장 개수)에 들지 않으므로 박스 수·빈 박스 무게·부피도 넣지 않는다 (PR #64 재검토)
-      const boxes = head && rows.slice(i, i + span).some((x) => x.r.qty > 0) ? r.nos!.length : 0;
+      const { head, span, boxes } = heads[i];
       const { nw, gw } = row_kg.get(r.key) ?? { nw: 0, gw: 0 };
       return {
         acc: true, hs: hs_display(l.hs), desc: key ? `${acc_desc(l)} (Case No. ${key})` : acc_desc(l), pks: "", box: boxes || "", pack: r.qty, unit: "EA", nw,
         gw: boxes ? kg2(gw + acc_box_tare(boxes)) : gw,   // 빈 박스 무게는 그 박스 묶음의 첫 줄에 (12/13)
-        dim: boxes ? ACC_BOX_DIM : "", cbm: boxes ? acc_box_cbm(boxes) : 0,
-        how: acc_how(l, boxes, r.qty, { nw, gw }),
+        dim: boxes ? ACC_BOX_DIM : "", cbm: boxes ? cbm_of[i] : 0,
+        how: acc_how(l, boxes, r.qty, { nw, gw }, { shown: cbm_of[i], total: cbm_total }),
         ...(head ? { box_span: span } : key ? { box_merged: true } : {}),
         // 팔레트별 PL이면 부속물품 박스는 팔레트에 없음 → Pallet No. "-" 한 칸으로 합침
         ...(pal ? { item_no: first_of_item ? lines.length + item + 1 : undefined, ...(i === 0 ? { pallet_no: "-", pallet_rows: rows.length } : { pallet_merged: true }) } : {}),
