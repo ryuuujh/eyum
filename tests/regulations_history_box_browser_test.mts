@@ -283,7 +283,7 @@ test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색
     await b.viewport(1280, 900);
     // CoA 보관함 창의 실제 크기(같은 격리 화면)
     await b.open(`${base}/certificates?demo_user=a`);
-    const coa = await b.evaluate<number[]>(`${H} const open = await until(() => [...document.querySelectorAll('button')].find((x) => x.innerText.startsWith('CoA 보관함') && Object.keys(x).some((k) => k.startsWith('__reactProps$'))), 90000);
+    const coa = await b.evaluate<number[]>(`${H} const open = await until(() => [...document.querySelectorAll('button')].find((x) => x.title === 'CoA 보관함 열기' && Object.keys(x).some((k) => k.startsWith('__reactProps$'))), 90000);
       open.click(); const d = await until(() => document.querySelector('dialog[open]')); await wait(200); return (${rect})(d);`);
     await seed(b, many);
     await b.evaluate(`${H} document.querySelector('[data-history-open]').click(); await wait(150); await until(() => box() && titles().length === 44); return 1;`);

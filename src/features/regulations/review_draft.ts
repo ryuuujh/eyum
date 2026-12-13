@@ -420,22 +420,29 @@ function read_one(product: ReviewProduct, refs: (string | null)[], draft: DraftP
   return { decode, current, trail, changed: [...changed], get uncertain() { return uncertain; }, composition_changed, dropped, unmatched, fresh };
 }
 
-// 같은 제품의 국가별 초안을 지금 제품 정보에 맞춰 화면 입력과 진행 위치로 되돌린다.
-// 검토 근거가 바뀐 구성품의 답과 그 답에 의존하는 완제품 답, 어느 구성품인지 확신할 수 없는 답만 비우고(다시 묻기),
-// 그 밖의 답은 그대로 되돌린다. 비운 답이 있으면 그 국가는 ②의 첫 재확인 질문을 연다.
-export function restore_drafts(product: ReviewProduct, stored: StoredDraft[]): RestoredReview {
-  const refs = part_refs(product);
-  const drafts = stored
+function readable_drafts(stored: StoredDraft[]) {
+  return stored
     .map((row) => ({ country: row.country, updated_at: row.updated_at, draft: parse_draft(row.draft) }))
     .filter((row): row is { country: CountryCode; updated_at: string; draft: DraftPayload } => !!row.draft && draft_countries.includes(row.country))
     // 예전 프랑스 경로 답을 새 경로 질문으로 옮긴다(migrate_legacy_route). 다시 물을 질문은 아래에서 재확인으로 센다.
     .map((row) => { const moved = migrate_legacy_route(row.draft); return { ...row, draft: moved.draft, route_recheck: moved.recheck }; })
     .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+}
+
+// 같은 제품의 국가별 초안을 지금 제품 정보에 맞춰 화면 입력과 진행 위치로 되돌린다.
+// 검토 근거가 바뀐 구성품의 답과 그 답에 의존하는 완제품 답, 어느 구성품인지 확신할 수 없는 답만 비우고(다시 묻기),
+// 그 밖의 답은 그대로 되돌린다. 비운 답이 있으면 그 국가는 ②의 첫 재확인 질문을 연다.
+export function restore_drafts(product: ReviewProduct, stored: StoredDraft[], refreshed?: StoredDraft[]): RestoredReview {
+  const refs = part_refs(product);
+  const drafts = readable_drafts(stored);
   const restored: RestoredReview = { input: { answers: {}, texts: {} }, flows: {}, ready: {}, resumed: {}, recheck: {} };
   if (!drafts.length) return restored;
 
   // 공통 답: 가장 최근 초안의 것. 지금 제품 관리가 확인한 구성품의 동물성 원료 답은 제품 관리 값이 우선하므로 지운다.
-  const latest = drafts[drafts.length - 1].draft;
+  // ‘최신 초안 불러오기’에서만 사용자가 확인한 DB의 공통 답·문구를 쓴다.
+  // 다른 나라의 미저장 입력에 붙인 로컬 시각은 실제로 저장된 시각과 비교하면 안 된다.
+  const latest = (refreshed ? readable_drafts(refreshed) : drafts).at(-1)?.draft;
+  if (!latest) return restored;
   const latest_read = read_one(product, refs, latest);
   const common_answers: Answers = latest_read.decode(latest.answers, (id) => id_country(id) === null);
   for (const part of product.parts) if (part.animal) delete common_answers[part.question_id];
@@ -550,6 +557,15 @@ export function restart_country(input: ReviewInput, country: CountryCode, other_
   for (const [id, value] of Object.entries(input.texts)) if (keep(id)) texts[id] = value;
   const shown = keep_shown(input.shown, answers);
   return shown && Object.keys(shown).length ? { answers, texts, shown } : { answers, texts };
+}
+
+// 다른 나라에서 복구한 공통 답을 대기 중인 초안에도 반영한다. 재시도할 때 비교할 원래 버전은 유지한다.
+export function refreshed_pending_draft(product: ReviewProduct, country: CountryCode, restored: RestoredReview,
+  pending: DraftPayload, seq: number): DraftPayload {
+  return {
+    ...encode_draft(product, country, restored.input, restored.flows[country], restored.ready[country], restored.hs_notes?.[country]),
+    client: pending.client, seq, base_revision: pending.base_revision ?? null,
+  };
 }
 
 // 자동 임시 저장(화면의 persist)이 보낼 국가별 초안. 진행 상태가 있거나 이미 알고 있는(불러오거나 맡긴) 국가 가운데, 마지막으로 알고 있는 값(known)과

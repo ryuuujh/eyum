@@ -37,7 +37,7 @@ import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
-import { changed_drafts, draft_countries, draft_sources, id_country, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
+import { changed_drafts, draft_countries, draft_sources, id_country, parse_draft, refreshed_pending_draft, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
 import { no_ready, prune_countries, toggle_ready, type ReadyItem } from "./ready_checks";
 import { build_snapshot, numbered_name } from "./review_snapshot";
 import { AccountChangedError } from "./storage";
@@ -804,6 +804,8 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 빈 첫 화면이 기존 초안을 덮어쓰지 않게 한다. 불러온 뒤에는 답·진행 위치가 바뀔 때마다 그 국가 초안을 자동 저장한다(draft_saver.ts).
   const store = account.mode === "ready" ? account : null;
   const [load, set_load] = useState<DraftLoad>(() => (store ? { status: "loading" } : { status: "off" }));
+  const [evidence_load, set_evidence_load] = useState<EvidenceLoad>("loading");
+  const [evidence_refresh, set_evidence_refresh] = useState(0);
   // 국가별로 마지막에 불러오거나 저장을 맡긴 초안(JSON). 같으면 다시 보내지 않는다.
   const known = useRef(new Map<CountryCode, string>());
   const draft_bases = useRef(new Map<CountryCode, string | null>());
@@ -816,10 +818,26 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       if (!live) return;
       // 명시적으로 다시 불러온 국가만 교체한다. 조회가 실패하면 미저장 값과 버전도 그대로 남긴다.
       const replace = replace_after_load.current;
+      if (replace && !loaded.some(row => row.country === replace && parse_draft(row.draft))) {
+        set_load({ status: "failed" });
+        return;
+      }
       const { rows, bases } = draft_sources(loaded, code =>
         code === replace ? undefined : store.saver.unsent(`${product.code}:${code}`));
-      const restored = restore_drafts(product, rows);
-      if (replace) store.saver.discard_conflict(`${product.code}:${replace}`);
+      const restored = restore_drafts(product, rows, replace ? loaded : undefined);
+      if (replace) {
+        // 증빙은 초안과 별도로 저장된다. 다른 창의 교체·해제를 확인하기 전까지 결과 저장을 막는다.
+        set_evidence_load("loading");
+        // 복구 전에 시작한 증빙 조회가 이미 진행 중이어도 그 응답을 폐기한다.
+        set_evidence_refresh(value => value + 1);
+        store.saver.discard_conflict(`${product.code}:${replace}`);
+        for (const code of draft_countries) {
+          if (code === replace) continue;
+          const key = `${product.code}:${code}`;
+          const pending = store.saver.unsent(key);
+          if (pending) store.saver.update_unsent(key, refreshed_pending_draft(product, code, restored, pending, next_seq()));
+        }
+      }
       replace_after_load.current = null;
       draft_bases.current = bases;
       known.current.clear();
@@ -872,7 +890,6 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 첨부·교체는 ‘준비 완료’ 체크와 판정을 바꾸지 않는다. 목록을 불러오지 못하면 지금 증빙을 알 수 없으므로 첨부 칸을 두지 않고,
   // 결과 저장도 막는다(result_save.ts result_block). 실패하면 ③의 ‘증빙 목록 다시 불러오기’로 다시 조회한다.
   const [evidence_files, set_evidence_files] = useState<EvidenceFile[]>([]);
-  const [evidence_load, set_evidence_load] = useState<EvidenceLoad>("loading");
   const [uploads, set_uploads] = useState<Record<string, EvidenceUpload>>({});
   const [removals, set_removals] = useState<ReadonlyMap<string, "busy" | "failed">>(new Map());
   function set_removal(key: string, status?: "busy" | "failed") {
@@ -900,7 +917,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       if (live && !(error instanceof AccountChangedError)) set_evidence_load("failed");
     });
     return () => { live = false; };
-  }, [store, evidence_load, product.code]);
+  }, [store, evidence_load, evidence_refresh, product.code]);
   const evidence_now = useMemo(() => current_evidence(evidence_files, product.code, country.code), [evidence_files, product.code, country.code]);
   const evidence_open = useEvidenceOpen(store?.store ?? null, { product_code: product.code, country: country.code });
   function send_upload(upload: EvidenceUpload) {
@@ -1260,7 +1277,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   // 조치할 안내(재확인·저장 실패·다시 시도·불러오기 건너뜀·로그인)는 단계 탭 바로 아래 한 줄. 없으면 줄을 그리지 않는다.
   function resolve_save() {
     if (save_state.status !== "conflict") return store?.saver.retry(save_key);
-    if (!window.confirm("최신 초안을 불러올까요? 이 창에서 아직 저장하지 않은 해당 국가의 입력은 사라져요.")) return;
+    if (!window.confirm("최신 초안을 불러올까요? 이 국가의 입력과 두 나라의 공통 답이 저장된 값으로 바뀌어요.")) return;
     replace_after_load.current = country.code;
     set_load({ status: "loading" });
   }

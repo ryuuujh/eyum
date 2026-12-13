@@ -39,6 +39,28 @@ test("보관함 첨부 충돌에서 방금 업로드한 경로 한 개만 정리
   assert.deepEqual([...db.objects.keys()], [actor + "/" + previous.id]);
 });
 
+for (const code of ["P0002", "P0003"]) {
+  test(`첨부 직후 이력·서류를 찾을 수 없거나 대상이 중복되면 방금 올린 파일만 정리한다 (${code})`, async () => {
+    const { db, store, removals, attach } = fixture();
+    const previous = await store.upload_archive_file(crypto.randomUUID(), upload);
+    db.client.rpc = async () => ({ error: { code } });
+    await assert.rejects(store.edit_archive_item("result", request, "ci", "ready", false, true), { code });
+    await assert.rejects(store.edit_archive_item("result", request, "ci", "evidence", null, previous), { code });
+    assert.deepEqual(removals, []);
+    await assert.rejects(attach(), { code });
+    assert.deepEqual(removals, [[path]]);
+    assert.deepEqual([...db.objects.keys()], [actor + "/" + previous.id]);
+  });
+
+  test(`연결된 파일의 삭제를 Storage가 거절하면 파일과 원래 오류 코드를 보존한다 (${code})`, async () => {
+    const { db, bucket, attach } = fixture();
+    db.client.rpc = async () => ({ error: { code } });
+    bucket.remove = async () => ({ data: [], error: null });
+    await assert.rejects(attach(), err => err instanceof ArchiveCleanupError && err.code === code);
+    assert.ok(db.objects.has(path));
+  });
+}
+
 test("준비 체크 충돌, 다른 파일 ID, 명확하지 않은 DB 오류와 응답 유실에는 제거 요청이 없다", async () => {
   const { db, store, removals, attach } = fixture();
   await assert.rejects(store.edit_archive_item("result", request, "ci", "ready", false, true), conflict);

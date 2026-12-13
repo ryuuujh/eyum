@@ -85,6 +85,8 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   // 인쇄 흐름 중 다시 누른 것은 무시한다(한 번 누르면 인쇄 창 한 번)
   const printing = useRef(false);
   const [print_issue, set_print_issue] = useState<PrintIssue>(null);
+  // 상세를 떠나도 진행 중인 사본 요청은 보관함에 남겨 같은 원본의 중복 제출을 막는다.
+  const [copying, set_copying] = useState<ReadonlySet<string>>(new Set());
   const [removals, set_removals] = useState<Record<string, RemovalStatus>>({});
   // 확인 중 상세가 갱신돼도 처음 확인한 버전만 삭제한다. 실패 후 재시도도 동일하다.
   const [delete_target, set_delete_target] = useState<{ id: string; version: string } | null>(null);
@@ -115,7 +117,6 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     if (detail_id.current !== id) return null;
     return dialog.current?.querySelector<HTMLButtonElement>(kind === "delete" ? "[data-history-delete]" : "[data-history-print]") ?? null;
   };
-  useEffect(() => { detail_id.current = detail?.summary.id ?? null; }, [detail]);
   useEffect(() => {
     if (list_notice && !detail && focus_notice.current) { focus_notice.current = false; notice_line.current?.focus({ preventScroll: true }); }
   }, [list_notice, detail]);
@@ -127,11 +128,11 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   const evidence_open = useEvidenceOpen(account.mode === "ready" ? account.store : null,
     { product_code: shown?.snapshot.product.code ?? "", country: shown?.snapshot.country.code ?? "sg", owner_id: shown?.summary.owner_id });
 
-  function load_list() {
+  function load_list(keep_visible = false) {
     if (account.mode !== "ready") return;
     const id = ++request.current;
     const seq = sync.current.begin_read();
-    set_list({ status: "loading" });
+    if (!keep_visible) set_list({ status: "loading" });
     account.store.list_results().then(
       (items) => {
         if (id !== request.current || !sync.current.accept(seq)) return;
@@ -140,11 +141,14 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         if (reload_note.current) { set_list_notice(reload_note.current); reload_note.current = null; }
       },
       (error) => {
-        if (id === request.current && !(error instanceof AccountChangedError)) set_list((old) => ({ status: "failed", after_delete: old.status === "failed" && old.after_delete }));
+        if (id === request.current && !(error instanceof AccountChangedError) && sync.current.accept(seq)) {
+          set_list((old) => ({ status: "failed", after_delete: old.status === "failed" && old.after_delete }));
+        }
       },
     );
   }
   function open() {
+    detail_id.current = null;
     waiting.current.clear();
     reload_note.current = null;
     set_detail(null);
@@ -163,6 +167,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
   }
   function show(summary: ResultSummary, changed = false) {
     if (account.mode !== "ready") return;
+    detail_id.current = summary.id;
     const id = ++request.current;
     waiting.current.clear();
     set_filter("전체");
@@ -205,12 +210,25 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
     }
   }
   function back() {
+    detail_id.current = null;
     request.current += 1;
     waiting.current.clear();
     set_detail(null);
     set_removals({});
     set_print_issue(null);
     load_list();
+  }
+  async function save_copy(source: string, send: ReturnType<typeof archive_copy_request>) {
+    const visit = request.current;
+    set_copying(old => new Set(old).add(source));
+    try {
+      const saved = await send();
+      if (dialog.current?.open && visit === request.current && detail_id.current === source) show(saved);
+    } finally {
+      set_copying(old => { const next = new Set(old); next.delete(source); return next; });
+      // '목록으로' 또는 닫았다 다시 열기. 응답 유실로 저장 여부가 불분명해도 DB 목록을 확인한다.
+      if (dialog.current?.open && detail_id.current === null) load_list(true);
+    }
   }
   function ask_delete(id: string, version: string | null | undefined) {
     if (!version) return;
@@ -280,6 +298,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       if (on_detail()) {
         // 지금 보고 있는 상세가 지운 이력이면(기다렸든, 닫았다 같은 상세를 다시 열었든) 목록(같은 조건)으로 돌아가 안내에 초점
         request.current += 1;
+        detail_id.current = null;
         set_detail(null);
         set_removals({});
         focus_notice.current = true;
@@ -337,7 +356,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
           {detail.status === "ready" && <button type="button" className={styles.history_print} data-history-print
             onClick={() => print(detail.summary)}>PDF 출력</button>}
           {detail.version && (detail.status === "ready" || detail.summary.owner_id === account.user_id) && <button type="button" className={styles.history_delete} data-history-delete
-            disabled={removal === "deleting"} onClick={() => ask_delete(detail.summary.id, detail.version)}>{delete_texts.button}</button>}
+            disabled={removal === "deleting" || copying.has(detail.summary.id)} onClick={() => ask_delete(detail.summary.id, detail.version)}>{delete_texts.button}</button>}
         </div>
         {removal === "changed" && <p role="alert" data-history-delete-changed>{delete_texts.changed}</p>}
         {detail.status === "ready" && !detail.version && <p role="status">{delete_texts.no_version}{" "}
@@ -356,7 +375,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         {detail.status === "missing" && <p role="alert">이 결과가 삭제됐거나 열람 권한이 없어요.</p>}
         {detail.status === "ready" && <ArchivePreparation key={detail.summary.id} snapshot={detail.snapshot} summary={detail.summary}
           store={account.store} filter={filter} set_filter={set_filter} evidence={evidence_open}
-          on_copy={(saved) => { if (dialog.current?.open && detail_id.current === detail.summary.id) show(saved); }}
+          copying={copying.has(detail.summary.id)} on_copy={send => save_copy(detail.summary.id, send)}
           on_change={(snapshot, version) => set_detail(current => current?.status === "ready" && current.summary.id === detail.summary.id ? { ...current, snapshot, version } : current)}
           reload={() => { if (dialog.current?.open && detail_id.current === detail.summary.id) show(detail.summary); }} />}
       </div> : <div className={`${styles.history_body} ${styles.box_view}`} data-history-box>
@@ -383,7 +402,7 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
         <div className={styles.box_scroll} data-history-scroll>
         {list.status === "loading" && <p role="status">이력을 불러오는 중이에요.</p>}
         {list.status === "failed" && <p role="alert" data-history-list-failed>{list.after_delete ? delete_texts.list_failed : "이력을 불러오지 못했어요."}{" "}
-          <button type="button" onClick={load_list}>다시 시도</button></p>}
+          <button type="button" onClick={() => load_list()}>다시 시도</button></p>}
         {empty && <div className={styles.box_empty} data-history-empty={empty.kind}>
           <p role="status">{empty.text}</p>
           {empty.kind === "no_match" && <button type="button" data-history-reset onClick={() => set_box(box_default)}>{box_texts.reset}</button>}
@@ -446,10 +465,11 @@ function ChangeLog({ store, id, evidence }: { store: ReviewStore; id: string; ev
   </details>;
 }
 
-function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evidence, on_copy, on_change, reload }: {
+function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evidence, copying, on_copy, on_change, reload }: {
   store: ReviewStore; summary: ResultSummary; snapshot: ReviewSnapshot; filter: ChecklistFilter;
   set_filter: (value: ChecklistFilter) => void; evidence: EvidenceActions;
-  on_copy: (summary: ResultSummary) => void; on_change: (snapshot: ReviewSnapshot, version: string | null) => void; reload: () => void;
+  copying: boolean; on_copy: (send: ReturnType<typeof archive_copy_request>) => Promise<void>;
+  on_change: (snapshot: ReviewSnapshot, version: string | null) => void; reload: () => void;
 }) {
   const mine = summary.owner_id === store.user_id;
   const [editing, set_editing] = useState(false);
@@ -483,6 +503,15 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
           return;
         }
         const cleanup = err instanceof ArchiveCleanupError ? " 미연결 파일의 정리 여부를 확인하지 못했어요." : "";
+        if (failure?.code === "P0002" || failure?.code === "P0003") {
+          const reason = failure.code === "P0002" ? "이력이나 서류가 없거나 수정 권한이 없어요." : "같은 서류가 여러 건이라 변경할 대상을 구분할 수 없어요.";
+          set_error(reason + cleanup);
+          return;
+        }
+        if (mine && (failure?.code === "PGRST202" || failure?.message === "missing_archive_version")) {
+          set_error("보관함의 새 이력 저장 기능이 DB에 아직 적용되지 않았어요. 관리자에게 문의해 주세요.");
+          return;
+        }
         set_error(conflict ? `다른 팀원이 이 서류를 먼저 바꿨어요.${cleanup} 최신 이력을 열어 확인해 주세요.` : "저장을 확인하지 못했어요.");
         if (!conflict) set_retry(() => action);
       }
@@ -529,22 +558,19 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
     set_edits(next);
   }
   function copy() {
-    if (!mine || !edits.size) return;
+    if (!mine || copying || !edits.size) return;
     const request = copy_request.current ?? archive_copy_request(store, summary.id, snapshot, edits, title_of(summary));
     copy_request.current = request;
-    void run(async () => {
-      const saved = await request();
-      if (active.current) on_copy(saved);
-    });
+    void run(() => on_copy(request));
   }
   return <>
     {mine ? <div className={styles.actions}>{editing ? <>
       <button type="button" disabled={busy || !edits.size} onClick={copy}>새 이력으로 저장</button>
       <button type="button" disabled={busy} onClick={() => { copy_request.current = null; set_edits(new Map()); set_editing(false); set_error(""); set_retry(null); }}>취소</button>
       <small>변경한 서류 {edits.size}건</small>
-    </> : <button type="button" onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>
+    </> : <button type="button" disabled={copying} onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>
       : <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
-    {busy && <p role="status">저장 중…</p>}
+    {(busy || copying) && <p role="status">저장 중…</p>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error} {retry && <button type="button" onClick={() => void run(retry)}>다시 시도</button>}
       <button type="button" onClick={reload}>이력 다시 열기</button></p>}

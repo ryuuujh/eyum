@@ -31,6 +31,8 @@ export type DraftSaver<P> = {
   flush: (key: string) => void;
   retry: (key: string) => void;
   discard_conflict: (key: string) => void;
+  // 다른 나라의 충돌을 복구할 때 내 나라의 미저장 값도 공통 질문만 갱신한다. 상태와 전송 여부는 유지한다.
+  update_unsent: (key: string, payload: P) => void;
   state: (key: string) => SaveState;
   // 저장에 실패해 아직 DB에 없는 마지막 값(없으면 undefined).
   unsent: (key: string) => P | undefined;
@@ -120,6 +122,10 @@ export function create_draft_saver<P>({ choice_delay = 0, text_delay = 800 } = {
       if (entries.get(key)?.state.status !== "conflict") return;
       entries.delete(key);
       emit();
+    },
+    update_unsent(key, payload) {
+      const entry = entries.get(key);
+      if (entry && (entry.state.status === "failed" || entry.state.status === "conflict")) entry.payload = payload;
     },
     state(key) { return entries.get(key)?.state ?? idle; },
     unsent(key) {

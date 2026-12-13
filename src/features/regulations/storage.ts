@@ -66,8 +66,11 @@ export class AccountChangedError extends Error {
 }
 
 export class ArchiveCleanupError extends Error {
-  readonly code = "40001";
-  constructor() { super("archive_cleanup_unconfirmed"); }
+  readonly code: string;
+  constructor(code: string) {
+    super("archive_cleanup_unconfirmed");
+    this.code = code;
+  }
 }
 
 const db_country = (code: CountryCode) => code.toUpperCase();
@@ -313,17 +316,19 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       const { data, error } = await client.rpc("edit_regulation_archive_item", {
         result_key: id, actor: user_id, request_key: request_id, item_key: key, field_name: field, expected: previous, replacement: next,
       });
-      // 보관함 첨부 요청은 새 파일 ID가 요청 ID다. 서버가 필드 충돌을 확정했을 때만
-      // 그 파일 한 개를 정리한다. 응답 유실·일반 오류는 같은 ID로 재시도할 수 있게 둔다.
-      if (error?.code === "40001" && error.message === "archive_item_changed" &&
+      // SELECT INTO STRICT에서 원본·서류가 없거나(P0002) 중복된 경우(P0003)도 연결 실패가 확정된다.
+      // 새 파일 한 건만 정리하고, 응답 유실·일반 오류는 같은 ID로 재시도할 수 있게 둔다.
+      if (error && ((error.code === "40001" && error.message === "archive_item_changed") ||
+          error.code === "P0002" || error.code === "P0003") &&
           field === "evidence" && next && typeof next === "object" && next.archive && next.id === request_id) {
         await ensure();
         const path = `${user_id}/${request_id}`;
+        const cleanup_error = new ArchiveCleanupError(error.code);
         try {
           const removed = await bucket().remove([path]);
-          if (!removed.data?.some(file => file.name === path)) throw new ArchiveCleanupError();
+          if (removed.error || !removed.data?.some(file => file.name === path)) throw cleanup_error;
         } catch {
-          throw await account_or(new ArchiveCleanupError());
+          throw await account_or(cleanup_error);
         }
       }
       if (error) throw await account_or(error);
