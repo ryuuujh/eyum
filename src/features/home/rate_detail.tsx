@@ -48,7 +48,7 @@ const percent = (value: number) => `${Math.abs(value).toFixed(2)}%`;
 const direction = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "same");
 const arrow = (value: number) => (value > 0 ? "▲" : value < 0 ? "▼" : "–");
 /** 그래프 선 색: 앱 초록 계열에서 그래프용으로 밝기·채도를 맞춘 값 (색 검사 통과) */
-const line_color = "#1f8a65";
+const line_color = "#38643f"; // 2026-12-12 채채 B안: 대시보드 강조색과 같게
 
 export function RateDialog({ code, data, on_close }: { code: string; data: RatesResponse; on_close: () => void }) {
   const meta = currencies.find((currency) => currency.code === code);
@@ -90,13 +90,17 @@ export function RateDialog({ code, data, on_close }: { code: string; data: Rates
 
   return (
     <HomeDialog
-      title={`${meta?.name ?? code} (${code})`}
+      title={`${code} 환율`}
       on_close={on_close}
       class_name={styles.rate_dialog}
       footer={
-        <a className={styles.rate_source_link} href={data.source.url} target="_blank" rel="noreferrer">
-          한국수출입은행 환율 ↗
-        </a>
+        <>
+          <a className={styles.rate_source_link} href={data.source.url} target="_blank" rel="noreferrer">
+            한국수출입은행 환율 ↗
+          </a>
+          {/* 2026-12-12 채채 B안(두 열 760): 다른 팝업처럼 오른쪽 아래 [닫기] */}
+          <button type="button" className={styles.button_secondary} onClick={on_close}>닫기</button>
+        </>
       }
     >
       <div className={styles.rate_body}>
@@ -159,7 +163,7 @@ function RateTile({ label, value, sub }: { label: string; value: number | null; 
     <div className={styles.rate_tile}>
       <span className={styles.rate_tile_label}>{label}</span>
       <strong>{value !== null ? krw.format(value) : "–"}</strong>
-      <span className={styles.rate_tile_sub}>{sub}</span>
+      <span className={styles.rate_tile_sub} title={sub}>{sub}</span>
     </div>
   );
 }
@@ -176,7 +180,7 @@ function Converter({ code, unit, per_one }: { code: string; unit: number; per_on
     <div className={styles.rate_converter}>
       <div className={styles.rate_section_head}>
         <h3>환산 계산기</h3>
-        <span>매매기준율 기준</span>
+        <span title="실제 송금·환전 금액은 은행 우대율·수수료에 따라 다를 수 있음 (참고용)">매매기준율 기준 · 참고용</span>
       </div>
       <div className={styles.rate_convert_row}>
         <label>
@@ -198,7 +202,7 @@ function Converter({ code, unit, per_one }: { code: string; unit: number; per_on
         </label>
         <span className={styles.rate_equals} aria-hidden="true">=</span>
         <label>
-          <span>KRW</span>
+          <span>원</span>
           <input
             className={styles.rate_amount_input}
             inputMode="numeric"
@@ -215,7 +219,6 @@ function Converter({ code, unit, per_one }: { code: string; unit: number; per_on
           />
         </label>
       </div>
-      <p className={styles.rate_note}>실제 송금·환전 금액은 은행 우대율·수수료에 따라 다를 수 있음 (참고용)</p>
     </div>
   );
 }
@@ -242,7 +245,7 @@ function RateChart({ points }: { points: Point[] }) {
   const [hover, set_hover_state] = useState<{ points: Point[]; index: number } | null>(null);
   const set_hover = (index: number | null) => set_hover_state(index === null ? null : { points, index });
   const tip_id = useId();
-  const height = 190;
+  const height = 150; // 2026-12-12 채채 B안: 왼쪽 계산기와 아래 끝이 비슷하게
   // 오른쪽 여백: 마지막 값을 선 끝 점 오른쪽에 써서 선과 겹치지 않게
   const pad = { top: 14, right: 64, bottom: 24, left: 56 };
 

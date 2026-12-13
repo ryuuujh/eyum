@@ -45,6 +45,8 @@
 - `fields[].field`는 DB 칸 이름이라 제품 · 부속물품이 다르다 (개당 중량 `unit_gross_g` ↔ `unit_weight_g`, 원산지 `finished_country` ↔ `origin`, 영문명 `name_en` ↔ `item_name_en`). **서류 탭은 `fields[].doc_key`로 찾는다** (11/27, `src/features/products/doc_keys.ts`): `name_ko` · `name_en` · `hs6` · `hsk10` · `origin_country` · `unit_price` · `currency` · `units_per_ctn` · `ctn_net_kg` · `ctn_gross_kg` · `ctn_size` · `unit_gross_g`. 부속물품 CTN 크기도 제품처럼 칸 하나(`option.ctn_size`, 원값 `{ l, w, h, unit: 'cm' }`, 상태는 세 칸 중 가장 나쁜 것)로 준다.
 - 목록: 제품 `GET /api/products?selected=1`은 가벼운 목록(code · item_id), 부속물품 `GET /api/accessories?selected=1`은 상세 배열.
 
+- 12/13: 부속물품 화면은 개당 순중량(`unit_weight_g`, g)과 원산지만 받는다. CTN 입수 · 순중량 · 총중량은 화면에서 받지 않고, 이미 저장된 값은 그대로 통로에 나간다(새 물품은 null). `packs.unit.gross_g`에 나가는 부속물품 값은 개당 순중량이다. 입력 규칙(`unit_weight.ts`, DB 함수도 같은 규칙): 숫자 1~7자리, 소수점 아래 3자리까지, 0보다 큼. 쉼표는 세 자리마다 찍힌 천 단위만 떼고 받는다(1,000 → 1000). 단위 글자 · 범위 · 어림 · 부호 · 지수 · NaN은 저장하지 않는다. 개당 순중량은 바꿨을 때만 DB로 보낸다. 입수 · CTN 중량 칸이 있던 옛 화면의 저장은 받지 않고 안내한다.
+
 ## 공식 HS 데이터 반자동 갱신과 잇는 곳 (11/27)
 
 - 마이그레이션 `20261127000200_hs_data_update_links.sql`. 식품 · 부속물품이 같은 공식 데이터를 쓰므로 둘 다 대상.

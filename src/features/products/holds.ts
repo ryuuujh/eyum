@@ -47,6 +47,9 @@ export const FLAVOR_HOLD = '현재 제품의 구성품과 연결되지 않음. �
 export const NAME_HOLD = '선택한 제품명과 다름: 다른 제품 자료';
 /** 담당자가 '이 제품 자료가 맞아요'로 푼 자료의 값: 미리 체크하지 않고 지금 값 · 새 값 중 사람이 고른다 (12/8 채채) */
 export const TRUST_HOLD = '제품명이 다른 자료. 지금 값과 새 값을 비교하고 체크하면 새 값 적용';
+/** 읽은 값 표의 [주의 항목 N개만 보기] (12/13 정현님 검토: 주의 줄을 한 번에 고르는 단추는 원본과 다른 소비기한 · 보관 조건까지 한꺼번에 적용될 수 있어 없앰).
+ *  주의 문구가 붙은 줄만 골라 보여 주는 보기 전용 거르개다. 체크는 바꾸지 않고, 주의 줄은 사람이 하나씩 고른다 */
+export const caution_rows = <T extends { key: string }>(changes: T[], hold: Record<string, string>): T[] => changes.filter((c) => Boolean(hold[c.key]));
 const compact = (v: unknown) => String(v ?? '').replace(/\s+/g, '');
 
 /** 입수 값 뒤에 붙는 낱개 단위 (개 · 팩 · 봉 · 컵 · 입 · EA · pcs …)와 '/ CTN' · '/박스'. 띄어쓰기는 있어도 없어도 됨 (12/8 채채: '16팩 / CTN'이 적용 제외됨) */

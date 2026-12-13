@@ -17,9 +17,7 @@ import {
   default_countries,
   default_currencies,
   default_timezones,
-  fixed_currencies,
   listed_currencies_default,
-  fixed_timezones,
   event_type_keys,
   custom_label_max,
   custom_type_max,
@@ -97,6 +95,10 @@ export type HomePrefs = {
   hide_foreign_holidays: boolean;
   /** [해외 공휴일] 창에서 고른 국가 (한국 제외, 최대 3곳). null = 아직 고른 적 없음 → 일정에 쓰인 국가를 자동으로 (calendar_card.tsx) */
   holiday_countries: string[] | null;
+  /** 휴일 국가 창에서 넣은 국가 (일정에 안 쓰는 국가도 칩 줄에 남게, 꺼 둔 것 포함, 2026-12-12 채채) */
+  holiday_chip_extra: string[];
+  /** 휴일 국가 창에서 ×로 칩 줄에서 뺀 국가 (일정에 쓰여도 칩에 안 나옴, 다시 넣으면 되살림) */
+  holiday_chip_hidden: string[];
   /** 일정 등록 창 [관련 국가] 목록에서 ×로 뺀 국가 (2026-12-10 담당자 요청). 그 창 목록에서만 빠지고 캘린더 [국가] 필터에는 그대로 남는다.
    *  [+ 국가 추가]에서 그 국가를 다시 고르면 되살린다 */
   hidden_event_countries: string[];
@@ -107,6 +109,8 @@ export type HomePrefs = {
   event_type_colors: Record<string, TypeColor>;
   /** 일정 유형 목록 순서 (앞부터 유형 ID, 기타 제외). 팀 DB 연결 시 팀 공용 (home_event_type_colors.sort_order), 2026-12-11 */
   event_type_order: string[];
+  /** 유형 편집 목록에서 [삭제]한 직접 만든 유형 (팀 DB에는 지우는 권한이 없어 이 브라우저 목록에서만 안 보임, 2026-12-12 채채 요청). 같은 이름으로 다시 추가하면 되살아남 */
+  removed_custom_types: string[];
 };
 
 /** 직접 추가한 곳. timezone(IANA)이 시각 띠의 키라서 같은 시간대는 한 번만 넣는다.
@@ -313,25 +317,26 @@ function parse_type_colors(raw: unknown): Record<string, TypeColor> {
   return found;
 }
 
-function parse_prefs(raw: unknown): HomePrefs {
+export function parse_prefs(raw: unknown): HomePrefs {
   const row = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const zones = Array.isArray(row.timezones) ? [...new Set(row.timezones.filter((zone): zone is string => typeof zone === "string" && is_valid_time_zone(zone)))] : [];
   const codes_of = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter((code): code is string => typeof code === "string" && currency_codes.includes(code)))] : []);
   const picked = codes_of(row.currencies);
-  // 고른 것 중 기본 항목은 정해진 순서로 맨 앞에, 그 뒤에 사용자가 추가한 항목. 처음(저장값 없음)에는 기본 항목 전부
+  // 기본 국가만: 고른 것 중 기본 항목은 정해진 순서로 맨 앞에, 그 뒤에 사용자가 추가한 항목
+  // (환율·현지 시각은 사용자가 정한 순서를 그대로 쓴다. 현지 시각은 서울만 맨 앞 고정 — PR #63 검토 1, 2026-12-13)
   const front_first = (picked_list: string[], fixed: string[]) => [
     ...fixed.filter((item) => picked_list.includes(item)),
     ...picked_list.filter((item) => !fixed.includes(item)),
   ];
   const removed_default_countries = Array.isArray(row.removed_default_countries) ? [...new Set(row.removed_default_countries.filter((code): code is string => typeof code === "string" && default_countries.includes(code)))] : [];
   const countries = Array.isArray(row.countries) ? [...new Set(row.countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [];
-  const timezones = zones.length ? front_first(zones.includes(hq_timezone) ? zones : [hq_timezone, ...zones], fixed_timezones) : default_timezones;
+  const timezones = zones.length ? [hq_timezone, ...zones.filter((zone) => zone !== hq_timezone)] : default_timezones;
   const event_list = parse_editable(row, { hidden: "hidden_event_types", deleted: "deleted_event_types", custom: "custom_event_types" }, event_type_keys);
   const note_list = parse_editable(row, { hidden: "hidden_note_categories", deleted: "deleted_note_categories", custom: "custom_note_categories" }, note_category_keys);
   return {
     // 현지 시각 개수 제한 없음 (2026-12-07 담당자 요청, 넘치는 곳은 [+N])
     timezones,
-    currencies: picked.length ? front_first(picked, fixed_currencies) : default_currencies,
+    currencies: picked.length ? picked : default_currencies,
     // 기본 국가(싱가포르·프랑스)는 뺀 것만 빼고 늘 맨 앞에
     countries: front_first([...new Set([...default_countries.filter((code) => !removed_default_countries.includes(code)), ...countries.filter((code) => !removed_default_countries.includes(code))])], default_countries),
     removed_default_countries,
@@ -348,12 +353,20 @@ function parse_prefs(raw: unknown): HomePrefs {
     holiday_countries: Array.isArray(row.holiday_countries)
       ? [...new Set(row.holiday_countries.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))].slice(0, 3)
       : null,
+    holiday_chip_extra: codes_list(row.holiday_chip_extra),
+    holiday_chip_hidden: codes_list(row.holiday_chip_hidden),
+    removed_custom_types: Array.isArray(row.removed_custom_types) ? [...new Set(row.removed_custom_types.filter((id): id is string => typeof id === "string" && is_custom_type(id)))] : [],
     hidden_event_countries: Array.isArray(row.hidden_event_countries) ? [...new Set(row.hidden_event_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
     hidden_note_countries: Array.isArray(row.hidden_note_countries) ? [...new Set(row.hidden_note_countries.filter((code): code is string => typeof code === "string" && world_country_codes.has(code)))] : [],
     event_type_colors: parse_type_colors(row.event_type_colors),
     event_type_order: Array.isArray(row.event_type_order) ? [...new Set(row.event_type_order.filter((type): type is string => is_event_type(type) && type !== "other"))] : [],
     hidden_cities: Array.isArray(row.hidden_cities) ? [...new Set(row.hidden_cities.filter((zone): zone is string => typeof zone === "string" && cities.some((city) => city.timezone === zone)))] : [],
   };
+}
+
+/** 나라 코드 목록 (한국 제외, 겹침 제거) */
+function codes_list(raw: unknown): string[] {
+  return Array.isArray(raw) ? [...new Set(raw.filter((code): code is string => typeof code === "string" && code !== "KR" && world_country_codes.has(code)))] : [];
 }
 
 /** 기본 유형과 이름이 같은 직접 만든 유형은 목록·편집 창에서 뺀다 (기본 유형 하나만 보이게, 2026-12-11) */
@@ -398,6 +411,16 @@ export function save_prefs(patch: Partial<HomePrefs>) {
 export const add_custom_type = (kind: CustomKind, label: string, wanted_id: CustomTypeId) => team.add_custom_type(kind, label, wanted_id);
 /** 직접 만든 유형 지우기·복구 (팀 DB, 팀 전체 목록에 반영) */
 export const set_custom_type_deleted = (id: string, deleted: boolean) => team.set_custom_type_deleted(id, deleted);
+/** 뺀 직접 만든 유형을 팀 목록에서 완전히 지우기 (팀 DB, 마이그레이션 20261213000200) */
+export const purge_custom_type = (id: string) => team.purge_custom_type(id);
+/**
+ * 마이그레이션 20261213000200(메모 관련 업무 '탭' 묶음·유형 완전히 지우기)을 쓸 수 있는지.
+ * 브라우저 저장 모드는 늘 true, 팀 DB는 그 칸을 읽었을 때만
+ */
+export function usePurgeReady(): boolean {
+  const data = useTeamData();
+  return !team_mode || data.purge_ready;
+}
 /** 기본 일정 유형 빼기·되살리기 (팀 DB, 팀 전체 목록에 반영 — 직접 만든 유형과 같게, 2026-12-11) */
 export const set_event_type_hidden = (id: string, hidden: boolean) => team.set_event_type_hidden(id, hidden);
 

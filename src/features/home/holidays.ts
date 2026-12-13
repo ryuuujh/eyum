@@ -11,7 +11,8 @@ import { useEffect, useSyncExternalStore } from "react";
 /** KR(본사)은 늘 보인다. 해외는 [해외 공휴일] 창에서 고른 국가 (calendar_card.tsx) */
 export const holiday_home = "KR";
 /** 한 번에 표시할 해외 국가 수 (날짜 칸이 좁아 더 늘리지 않는다) */
-export const holiday_max = 3;
+// 2026-12-12 채채: 캘린더 머리 휴일 칩은 한국 포함 3개까지 켜짐 → 해외는 2곳 (전에는 3곳)
+export const holiday_max = 2;
 export type HolidayCountry = string;
 
 /** 공휴일 서비스(Nager.Date)가 제공하는 국가 (2026-12-09 AvailableCountries 기준 204곳). 여기 없는 국가(말레이시아·태국·인도·UAE·대만 등)는 고를 수 없다 */
@@ -95,6 +96,17 @@ const korean_names: Record<string, string> = {
 
 /** 대한민국 공휴일 중 받은 이름 대신 달력에서 흔히 쓰는 이름으로 보일 것 (2026-12-09 담당자 요청) */
 const korean_home_names: Record<string, string> = { 크리스마스: "성탄절", 새해: "신정" };
+/** 날짜가 해마다 같은 한국 공휴일 (KR 목록을 못 받았을 때만 씀) */
+const kr_fixed: [string, string, string][] = [
+  ["01-01", "신정", "New Year's Day"],
+  ["03-01", "삼일절", "Independence Movement Day"],
+  ["05-05", "어린이날", "Children's Day"],
+  ["06-06", "현충일", "Memorial Day"],
+  ["08-15", "광복절", "Liberation Day"],
+  ["10-03", "개천절", "National Foundation Day"],
+  ["10-09", "한글날", "Hangul Day"],
+  ["12-25", "성탄절", "Christmas Day"],
+];
 
 type Entry = { status: "loading" | "ready" | "error"; holidays: Holiday[] };
 type Cached = Record<string, { at: number; holidays: Holiday[] }>;
@@ -196,6 +208,13 @@ export function useHolidays(years: number[], countries: string[]) {
         const entry = entries.get(`${country}:${year}`);
         if (entry?.status === "error") failed = true;
         entry?.holidays.forEach((holiday) => by_date.set(holiday.date, [...(by_date.get(holiday.date) ?? []), holiday]));
+        // 본사(KR) 목록을 못 받았거나 빈 목록이면 날짜가 고정된 공휴일만이라도 표시 (2026-12-12 채채: 2027-01-01이 해외 휴일로만 보임)
+        if (country === holiday_home && entry && entry.status !== "loading" && entry.holidays.length === 0) {
+          kr_fixed.forEach(([md, name, english]) => {
+            const date = `${year}-${md}`;
+            by_date.set(date, [{ date, country, name, english, original: name }, ...(by_date.get(date) ?? [])]);
+          });
+        }
       }
     }
   }

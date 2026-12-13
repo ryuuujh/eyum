@@ -21,6 +21,8 @@ import { ANSWER_LABEL, type Answer } from '@/features/products/form';
 const SHOWN = 3;
 const tab_of = (t: TodoItem) => { const [entity, , key] = t.key.split(':'); return form_tab_of(entity, key); };
 const row_cls = 'grid gap-3 border-t border-slate-100 py-2.5 text-sm sm:grid-cols-[96px_minmax(0,1fr)_auto] sm:items-center';
+const excluded = (t: TodoItem) => Boolean(t.row?.note?.startsWith('자료에 있었으나 제외 · '));
+const plain = (items: TodoItem[]) => items.filter((t) => !excluded(t));
 const kind_cls = 'k_chip w-max';   // 12/11 화면 규격: 상태 칩 모서리 6, 12/600
 
 function Upload({ code }: { code: string }) {
@@ -173,12 +175,15 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
             <div>
               <div className={cx("flex items-start gap-1.5")}>
                 <b>{r.title}</b>
+                <span className={cx("text-xs text-slate-500")}>빈 칸 {r.items.length}개</span>
                 <button type="button" aria-label="어떤 자료에 있는지 보기" aria-expanded={open === r.title} onClick={() => setOpen(open === r.title ? null : r.title)}
                   className={cx(`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full border text-[10px] font-bold leading-none ${open === r.title ? 'border-primary bg-primary text-white' : 'border-slate-400 text-slate-500 hover:border-primary hover:text-primary'}`)}>i</button>
               </div>
-              <ul className={cx("mt-0.5 text-xs text-slate-600")}>
-                {r.items.map((item) => <li key={item.key}>{item.def.label} · {item.row?.note?.startsWith('자료에 있었으나 제외 · ') ? item.row.note : '자료 미확인'}</li>)}
-              </ul>
+              {/* 12/12 채채: 빈 칸이 많은 제품은 칸마다 한 줄씩 '자료 미확인'이 붙어 상자가 화면을 다 차지했다 → 칸 이름은 한 문단으로 잇고, 사유가 따로 있는 칸만 줄을 나눈다 */}
+              {plain(r.items).length > 0 && <p className={cx("mt-0.5 text-xs leading-relaxed text-slate-600")}>{plain(r.items).map((item) => item.def.label).join(' · ')}</p>}
+              {r.items.filter(excluded).length > 0 && <ul className={cx("mt-0.5 text-xs text-slate-600")}>
+                {r.items.filter(excluded).map((item) => <li key={item.key}>{item.def.label} · {item.row!.note}</li>)}
+              </ul>}
               <span className={cx("text-xs")}><Uses uses={r.uses} /></span>
               {open === r.title && <p className={cx("mt-1.5 rounded bg-white px-2 py-1.5 text-xs leading-relaxed text-slate-600")}>해당 자료 (예시): {r.where}</p>}
             </div>

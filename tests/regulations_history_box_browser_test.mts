@@ -51,7 +51,8 @@ type View = { titles: string[]; count: string; empty: string; empty_text: string
 type Seed = { id: string; title: string | null; product: string; saved_at: string; snapshot: ReviewSnapshot };
 async function seed(b: Browser, list: Seed[] = mine) {
   const rows = list.map((item) => ({
-    owner_id: 'demo-a', id: item.id, request_id: item.id, product_code: item.snapshot.product.code, product_name: item.product,
+    owner_id: 'demo-a', id: item.id, request_id: item.id, archive_version: crypto.randomUUID(),
+    product_code: item.snapshot.product.code, product_name: item.product,
     country_code: item.snapshot.country.code.toUpperCase(), pending_count: item.snapshot.pending_count,
     saved_at: item.saved_at, snapshot: named(item.snapshot, item.product), snapshot_version: 1, title: item.title,
   }));
@@ -282,7 +283,7 @@ test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색
     await b.viewport(1280, 900);
     // CoA 보관함 창의 실제 크기(같은 격리 화면)
     await b.open(`${base}/certificates?demo_user=a`);
-    const coa = await b.evaluate<number[]>(`${H} const open = await until(() => [...document.querySelectorAll('button')].find((x) => x.innerText.startsWith('CoA 보관함') && Object.keys(x).some((k) => k.startsWith('__reactProps$'))), 90000);
+    const coa = await b.evaluate<number[]>(`${H} const open = await until(() => [...document.querySelectorAll('button')].find((x) => x.title === 'CoA 보관함 열기' && Object.keys(x).some((k) => k.startsWith('__reactProps$'))), 90000);
       open.click(); const d = await until(() => document.querySelector('dialog[open]')); await wait(200); return (${rect})(d);`);
     await seed(b, many);
     await b.evaluate(`${H} document.querySelector('[data-history-open]').click(); await wait(150); await until(() => box() && titles().length === 44); return 1;`);

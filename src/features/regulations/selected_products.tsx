@@ -41,7 +41,7 @@ function ScreeningList({ products, country, account, opened_code, nav, reference
   nav: {
     entry: StepCommand | null; register: (code: string, handler: (command: StepCommand) => void) => () => void; step: (stage: FlowStage) => void;
     report: (code: string, report: StepReport) => void; user_step: () => void; user_edit: () => void; reported: StepReport | null;
-    ready_session: ReadySession;
+    ready_session: ReadySession; draft_choices: Set<string>;
   };
 }) {
   const active = products.find((item) => item.code === opened_code) ?? products[0];
@@ -53,7 +53,8 @@ function ScreeningList({ products, country, account, opened_code, nav, reference
   const tab_refs = useRef(new Map<FlowStage, HTMLButtonElement>());
   const report = nav.reported;
   // 선택된 탭: 열린 제품의 검토가 알려 준 단계. 아직 그리기 전(제품·초안을 불러오는 중)이면 ①로 두고 탭을 잠시 막는다.
-  const shown: FlowStage = report?.ready ? report.stage : "hs";
+  // 초안 선택 중에는 저장된 단계가 배경에 보이되, 직접 전환은 선택 뒤에만 허용한다.
+  const shown: FlowStage = report?.stage ?? "hs";
   const usable = (stage: FlowStage) => !!report?.ready && !report.blocked.includes(stage);
 
   // 단계 탭 줄은 화면 상단에 닿으면 고정(sticky)된다. 그 높이를 본문의 이동 여백(--reg_bar_height → scroll-margin-top)으로 쓴다.
@@ -112,7 +113,8 @@ function ScreeningList({ products, country, account, opened_code, nav, reference
         return <RegulationReview key={item.code} country={country} product={detail.product} active={item.code === active.code}
           reload_detail={() => reload_detail(item.code)} sg_view={sg_view_for(hs6)} retry_hs={() => { if (hs6) retry_hs(hs6); }}
           picks={picks} account={account} entry={nav.entry?.code === item.code ? nav.entry : null} register={nav.register}
-          report={(value) => nav.report(item.code, value)} user_step={nav.user_step} user_edit={nav.user_edit} ready_session={nav.ready_session} />;
+          report={(value) => nav.report(item.code, value)} user_step={nav.user_step} user_edit={nav.user_edit}
+          ready_session={nav.ready_session} draft_choices={nav.draft_choices} />;
       })}
     </div>
   </>;
@@ -148,6 +150,8 @@ export function RegulationsWorkspace({ list, retry, country, account, references
   const [reported, set_reported] = useState<StepReport & { code: string } | null>(null);
   // 계정에 저장하지 않는 화면의 준비 완료 체크 보관소(regulation_review.tsx ReadySession). 계정이 바뀌면 이 화면과 함께 새로 만든다(key).
   const [ready_session] = useState<ReadySession>(() => new Map());
+  // 제품 상세만 다시 불러와도 같은 화면에서는 이미 결정한 제품·국가를 다시 묻지 않는다.
+  const [draft_choices] = useState(() => new Set<string>());
   const name_counts = new Map<string, number>();
   for (const item of products) name_counts.set(item.name_ko, (name_counts.get(item.name_ko) ?? 0) + 1);
 
@@ -197,7 +201,7 @@ export function RegulationsWorkspace({ list, retry, country, account, references
       <div className={styles.actions}><Link href={product_link}>제품 관리에서 선택하기</Link></div>
     </section>;
     return <ScreeningList products={products} country={country} account={account} opened_code={opened_code} references={references}
-      nav={{ entry, register, step, report, user_step, user_edit, reported: reported?.code === opened_code ? reported : null, ready_session }} />;
+      nav={{ entry, register, step, report, user_step, user_edit, reported: reported?.code === opened_code ? reported : null, ready_session, draft_choices }} />;
   }
 
   return <div className={styles.workspace}>
