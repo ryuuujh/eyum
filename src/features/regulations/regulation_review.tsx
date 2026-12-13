@@ -1249,7 +1249,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           : result_now?.status === "saved" ? `저장됨 · ‘${result_title_of(result_now.summary)}’ · ${format_time(result_now.summary.saved_at)} · 검토 결과 보관함에서 볼 수 있어요${result_now.summary.pending_count ? ` (판정 대기 ${result_now.summary.pending_count}건 포함)` : ""}`
           : result_now?.status === "failed" ? "저장하지 못했어요. 화면의 결과는 그대로예요. ‘다시 시도’는 같은 요청으로 한 번만 저장해요."
           : title_open ? "이력 제목을 확인하고 ‘이 제목으로 저장’을 누르면 저장돼요."
-          : "현재 화면의 전체 체크리스트(판정 대기 포함)와 서류별 준비 상태·첨부한 증빙을 제목을 붙여 검토 결과 보관함에 한 건으로 저장합니다. 저장할 때마다 별도 이력이 남아요."}
+          : "저장할 때마다 전체 체크리스트(판정 대기 포함)와 준비 상태·증빙이 보관함에 새 이력으로 남아요."}
       </p>
       {title_open && title_form && <div id={`${ids.save_result}_title`} className={styles.title_slot}>
         <ResultTitleForm key={`${title_form.country}:${title_form.initial}`} id={`${ids.save_result}_title_input`} initial={title_form.initial}
@@ -1333,17 +1333,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
       <SectionHead section={sections.result} notice={save_line}>
         <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-head-badge>{unanswered.length ? `답변 ${unanswered.length}개 남음 · 체크리스트 표시 중` : "체크리스트 표시 중"}</span>
       </SectionHead>
-      {/* 답을 바꿔 새 질문이 생기는 등 미답 질문이 있어도 체크리스트를 그린다. 답에 의존하는 행만 판정 대기와 답이 필요한 질문으로 남는다. */}
-      {unanswered.length > 0 && <div className={styles.card} data-checklist="partial" role="status">
-        <h3 className={styles.card_title}>아직 답하지 않은 질문 {unanswered.length}개 · 아래 체크리스트는 지금 답으로 판단한 결과예요</h3>
-        <p className={styles.note}>답에 의존하는 항목은 ‘판정 대기’로 두고, 답하면 그 항목이 갱신돼요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
-        <ul className={styles.pending_list}>{unanswered.map((item) => <li key={item.id}>
-          <button type="button" data-target={`q_${item.id}`} onClick={() => go_target(`q_${item.id}`)}>
-            <small>{item.label}</small><span>{title_of(item).title}</span>
-          </button>
-        </li>)}</ul>
-      </div>}
-      <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts}
+      <ChecklistResult key={country.code} country={country} product={product} answers={answers} texts={texts} unanswered={unanswered}
         filter={filter?.country === country.code ? filter.value : "전체"} set_filter={(value) => set_filter({ country: country.code, value })}
         actions={result_actions} go_question={go_target} question_title={(item) => title_of(item).title}
         ready={ready_now} set_ready={change_ready}
