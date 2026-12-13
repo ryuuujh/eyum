@@ -69,6 +69,28 @@ export async function restore_trashed(code: string, client: Client) {
   if (error) { if (missing(error)) throw new TrashHistoryMissing(); throw error; }
 }
 
+/** 영구 삭제용 DB 함수가 아직 없는 DB */
+export class PurgeNotReady extends Error {
+  constructor() { super('DB 적용 전이라 영구 삭제 못 함 (DB 담당자에게 마이그레이션 20261213000400 적용 요청). 아무것도 지워지지 않았음'); }
+}
+
+/** 휴지통 [영구 삭제] (12/12 채채). 휴지통에 있는 제품만 지운다. 이 제품에만 쓰인 구성품 · 변경 기록도 같이 지워지고 되살릴 수 없다 */
+export async function purge_trashed(code: string, client: Client) {
+  if (!client) {
+    const p = S.sample_products.find((x) => x.code === code && x.status === 'archived');
+    if (!p || !sample_trash.has(p.id)) throw new Error('Product not in trash');
+    await remove_product(code, null); sample_trash.delete(p.id);
+    return;
+  }
+  // 12/13: 확인과 삭제를 DB 함수 하나로 (행을 잠근 채 휴지통에 있는지 보고 지운다 → 그 사이 되살린 제품은 지워지지 않음).
+  // 정현님 검토: 이 함수가 없는 DB(마이그레이션 20261213000400 전)에서는 확인 뒤 따로 지우는 옛 방식을 쓰지 않고 영구 삭제를 막는다
+  const { error } = await client.rpc('purge_trashed_product', { p_code: code });
+  if (!error) return;
+  if (missing(error)) throw new PurgeNotReady();
+  if (/not in trash/i.test(error.message)) throw new Error('Product not in trash');
+  throw error;
+}
+
 /** 휴지통 목록 (최근 지운 순). 30일이 지난 것은 보이지 않는다 */
 export async function get_trashed_products(): Promise<TrashedProduct[]> {
   const left = (at: string) => Math.max(0, Math.ceil(TRASH_DAYS - (Date.now() - Date.parse(at)) / DAY));

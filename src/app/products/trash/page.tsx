@@ -4,7 +4,7 @@ import { ProductsScreen } from '@/components/ui/products_screen';
 import type { WorkspacePageProps } from '@/components/feature_screen';
 import { ProductReadBlocked, product_read_error_message } from '@/features/products/data';
 import { TRASH_DAYS, get_trashed_products } from '@/features/products/history';
-import { restore_product } from '@/features/products/save';
+import { purge_product, restore_product } from '@/features/products/save';
 import { ConfirmAction } from '@/features/products/components/confirm_action';
 import { RefreshOnAccountChange, RefreshOnLogin } from '@/features/products/components/refresh_on_login';
 
@@ -20,7 +20,7 @@ export default async function ProductTrashPage({ searchParams }: WorkspacePagePr
   return (
     <ProductsScreen searchParams={searchParams}>
       <RefreshOnAccountChange />
-      <PageHeader back={{ href: '/products', label: '제품 목록' }} title="휴지통" sub={`지운 제품은 ${TRASH_DAYS}일 동안 여기 있고, 지나면 완전히 지워짐.`} />
+      <PageHeader back={{ href: '/products', label: '제품 목록' }} title="휴지통" sub={`지운 제품은 ${TRASH_DAYS}일 동안 여기 있고, 지나면 완전히 지워짐. 바로 지우려면 영구 삭제.`} />
       {failed ? <p role="alert" className={cx(ui.note)}>{failed}{need_login && <RefreshOnLogin />}</p> : (
         <Table head={['제품', '지운 때', '지운 사람', '남은 날', '']}>
           {list.map((p) => (
@@ -29,9 +29,13 @@ export default async function ProductTrashPage({ searchParams }: WorkspacePagePr
               <td className={cx("px-4 py-3 text-slate-600")}>{kst(p.trashed_at)}</td>
               <td className={cx("px-4 py-3 text-slate-600")}>{p.trashed_by ?? '—'}</td>
               <td className={cx("px-4 py-3")}>{p.days_left}일</td>
-              <td className={cx("px-4 py-3 text-right")}>
+              <td className={cx("whitespace-nowrap px-4 py-3 text-right")}>
+                <span className={cx("inline-flex gap-1.5")}>
+                <ConfirmAction label="영구 삭제" title={`${p.name_ko} 영구 삭제`} confirm="영구 삭제" action={purge_product.bind(null, p.code)}
+                  lines={['지금 바로 완전히 지워지고 되살릴 수 없음.', '이 제품에만 쓰인 구성품과 변경 기록도 함께 삭제.', '다른 제품과 같이 쓰는 구성품은 남음.']} />
                 <ConfirmAction label="되살리기" title={`${p.name_ko} 되살리기`} confirm="되살리기" primary action={restore_product.bind(null, p.code)} after={`/products/${p.code}`}
                   lines={['지우기 전 값과 확인 상태 그대로 제품 목록에 돌아옴.', '수출 체크는 풀린 채로 돌아옴. 필요하면 다시 체크.']} />
+                </span>
               </td>
             </tr>
           ))}
