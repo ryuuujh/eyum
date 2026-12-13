@@ -26,10 +26,13 @@ let accInput;
 const prepare=(vars={},statuses={})=>{const o={...option,...vars}; const flags=Object.keys(o).map(field=>({field_key:field,entity_type:['item_name','item_name_en'].includes(field)?'accessory':'accessory_option',entity_id:['item_name','item_name_en'].includes(field)?'A':'B',status:statuses[field]??'confirmed'}));return build_document_option(o,flags,false)};
 globalThis.fetch=async url=> new Response(JSON.stringify(url.toString().includes('accessories')?[accInput]:url.toString().includes('selected=1')?[{code:product.code,name_ko:'가상 제품'}]:product));
 async function calc(acc){accInput=acc;const so=await load_source();const doc=normalize_doc({items:{[product.code]:{pack:24,price:2}},accessories:{B:{qty:acc.packs.outer.units_per_ctn===100?1:4,price:0}},acc_boxes:2,shipper:{name:'TEST',reg:'000',addr:'TEST',attn:'TEST',tel:'0100',email:'test@example.com'}});const lp=product_lines(so.products,doc),la=accessory_lines(so.accessories,doc);return {doc,d:form_data(doc,'sg',lp,la),lp,la,issues:cipl_issues(doc,'sg',lp,la),block:cipl_blockers(doc,lp,la,{...so,country:'sg'})}}
-const reg=await calc(prepare());
-const heavy=await calc(prepare({unit_weight_g:250}));
-assert.equal(reg.block.length,0);
-assert.ok(heavy.block.some(s=>s.includes('총중량 < 순중량')));
+// 2026-12-13(제품 관리 결정): 부속물품은 개당 순중량만 받는다. N.W = 개당 순중량 × 수량, 물품 G.W = N.W, 빈 박스 무게는 박스 칸 줄 G.W에.
+// 그래서 부속물품 "총중량 < 순중량" 불일치는 더 생기지 않는다. 예전 CTN 값만 있고 개당 순중량이 없으면 저장을 막는다.
+const reg=await calc(prepare({unit_weight_g:330}));
+const no_unit=await calc(prepare());
+// 이 송장은 예전 형식(acc_boxes 혼합 박스 수 2, 박스 번호 줄 없음)이라 0박스로 나가지 않게 번호를 다시 배정할 때까지 막는다 (PR #64 3차 ⑥)
+assert.ok(reg.block.length===1&&reg.block[0].includes('Case No. 미입력')&&reg.block[0].includes('예전 저장본 박스 수 2개'),JSON.stringify(reg.block));
+assert.ok(no_unit.block.some(s=>s.includes('개당 순중량 미등록')));
 let xlsx;globalThis.URL.createObjectURL=b=>(xlsx=b,'blob:simulated');globalThis.document={createElement:()=>({style:{},click(){},remove(){}}),body:{appendChild(){}}};
 const timeout=globalThis.setTimeout;globalThis.setTimeout=(fn,ms,...rest)=>{const t=timeout(fn,ms,...rest);if(ms===60000)t.unref();return t;};
 const require=createRequire(pathToFileURL(process.cwd()+'/package.json'));const Excel=require('exceljs');
@@ -37,5 +40,8 @@ async function values(d){await download_cipl_xlsx(d);const book=new Excel.Workbo
 console.log('정상 예시 XLSX',JSON.stringify(await values(reg.d)));
 const small=await calc(prepare({units_per_ctn:100,ctn_net_kg:0.6,ctn_gross_kg:0.8,unit_weight_g:4}));
 assert.equal(small.la[0].qty,1);
-console.log('얇은 가상 스티커 1개 혼합 박스',JSON.stringify({block:small.block,issues:small.issues.filter(s=>s.includes('불일치')),weight:small.d.pl.at(-1),sheet:small.block.length ? null : await values(small.d)}));
-assert.ok(small.block.some(s=>s.includes('총중량 < 순중량')),'스티커의 G.W 0kg < N.W 0.01kg인데 출력이 열림');
+console.log('얇은 가상 스티커 1개 혼합 박스',JSON.stringify({block:small.block,weight:small.d.pl.at(-1),sheet:small.block.length ? null : await values(small.d)}));
+// 4g × 1개 = 0.004kg → 둘째 자리 반올림 0.00kg (이 시험의 송장은 부속물품 박스 번호를 넣지 않아 빈 박스 무게도 없음). G.W = N.W라 총중량 < 순중량은 생기지 않는다
+const sp=small.d.pl.filter(x=>x.acc);
+assert.ok(sp.length>0&&sp.every(x=>x.gw>=x.nw),'부속물품 PL G.W ≥ N.W');
+assert.deepEqual(sp.map(x=>[x.nw,x.gw]),[[0,0]]);

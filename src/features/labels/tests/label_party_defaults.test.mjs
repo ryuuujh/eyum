@@ -66,7 +66,10 @@ test('기본값은 새 입력칸에만: 빈 생산분·기존 사업자는 그�
  assert.ok(required_missing(empty,'12개월',true).includes('현지 사업자'),'사업자 미입력은 계속 필수 빈칸');
  const only_default=empty_local_party('fr');
  const miss=required_missing({...empty,manufactured_at:entry('2026-11-01'),lot:entry('L'),local_parties:[only_default]},'12개월',true);
- assert.deepEqual(miss,['현지 사업자 역할','현지 사업자 사업자명','현지 사업자 주소'],'소재국 기본값만으로는 등록 완료가 아님');
+ assert.deepEqual(miss,['현지 사업자 사업자명','현지 사업자 주소'],'소재국 기본값만으로는 등록 완료가 아님(2026-12-11: 역할 선택 삭제)');
+ // 2026-12-11(한 줄 고정): 예전 저장본에 두 번째 사업자가 빈 채로 남아 있어도 첫 한 곳만 검사한다(화면·라벨에 첫 한 곳만 나옴).
+ const filled={...only_default,name:entry('Importer SARL'),address:entry('1 rue de Paris')};
+ assert.deepEqual(required_missing({...empty,manufactured_at:entry('2026-11-01'),lot:entry('L'),local_parties:[filled,empty_local_party('fr')]},'12개월',true),[],'두 번째 빈 사업자는 사유 아님');
  // 기존(저장본) 사업자의 비어 있는 소재국은 덮어쓰지 않는다 — 기본값은 empty_local_party에서만 만든다.
  const legacy={...empty_party(),role:'importer',name:entry('X'),address:entry('Y')};
  assert.equal(legacy.country,'');
@@ -77,12 +80,12 @@ test('수출자: KR만 남은 상태는 입력으로 보지 않고, 이름·주�
  assert.deepEqual(exporter_missing(empty_exporter()),[]);
  const typed={...empty_exporter(),name:entry('Hyeum')};
  assert.equal(exporter_entered(typed),true);
- assert.deepEqual(exporter_missing(typed),['수출자 주소']);
+ assert.deepEqual(exporter_missing(typed),['제조원 주소']);
  const moved={...empty_exporter(),country:'JP'};
  assert.equal(exporter_entered(moved),true);
- assert.deepEqual(exporter_missing(moved),['수출자 사업자명','수출자 주소']);
+ assert.deepEqual(exporter_missing(moved),['제조원 사업자명','제조원 주소']);
  // 예전 저장본: 이름·주소는 있고 소재국이 빈 값이면 계속 요구(기본 KR로 덮지 않음)
- assert.deepEqual(exporter_missing({...empty_party(),name:entry('A'),address:entry('B')}),['수출자 소재국']);
+ assert.deepEqual(exporter_missing({...empty_party(),name:entry('A'),address:entry('B')}),['제조원 소재국']);
  assert.deepEqual(exporter_missing({name:entry('A'),address:entry('B'),country:'KR'}),[]);
 });
 test('국가별 소재국 검증은 그대로: FR 사업자는 EU만, SG 사업자는 SG만(기본값을 고쳐도 기존 규칙 적용)',()=>{
@@ -118,22 +121,23 @@ test('잘못된 소재국 코드는 빈칸 목록·저장 제한·출력(수출�
  const p=product();
  const input={...saved_input(),exporter:{name:entry('Hyeum'),address:entry('Seoul'),country:'ZZ'},local_parties:[{name:entry('A'),address:entry('1 rue'),country:'XX',role:'importer'}]};
  const miss=required_missing(input,'12개월',true);
- assert.ok(miss.includes('수출자 소재국 코드 확인')&&miss.includes('현지 사업자 소재국 코드 확인'),miss.join());
+ assert.ok(miss.includes('제조원 소재국 코드 확인')&&miss.includes('현지 사업자 소재국 코드 확인'),miss.join());
  const out=review_production(p,'fr','unit',input);
- assert.equal(out.values.exporter,'','ZZ 수출자는 라벨에 쓰지 않음');
+ assert.equal(out.values.manufacturer,'','ZZ 제조원(예전 수출자 칸)은 라벨에 쓰지 않음');
  assert.equal(out.values.importer,'');
  const fine=review_production(p,'fr','unit',saved_input());
- assert.ok(fine.values.exporter.includes('Hyeum')&&fine.values.importer.includes('Importer SARL'),'정상 코드는 그대로');
+ assert.ok(fine.values.manufacturer.includes('Hyeum')&&fine.values.importer.includes('Importer SARL'),'정상 코드는 그대로(2026-12-13: 제조원 줄)');
 });
 
 // ───── A04·A05·A06 화면 연결 ─────
-test('화면 연결: 국가 코드 목록·도움말·구분선·기본값 사용, 기존 추가·삭제 버튼 유지',()=>{
+test('화면 연결: 국가 코드 목록·도움말·기본값 사용, 현지 사업자 한 줄 고정(추가·빼기·구분선 없음)',()=>{
  const form=src('components/production_form.tsx');
  assert.ok(!form.includes('label_country_codes')&&!form.includes('CountryInput'),'12/9: 소재국 입력칸 제거(라벨에 인쇄되지 않음 · 기본값만 내부 검증에 사용)');
- assert.ok(form.includes('empty_local_party(country)')&&form.includes('default_country={exporter_default_country}'));
- assert.ok(form.includes('i>0?styles.party_sep:')&&form.includes('현지 사업자 추가')&&form.includes('빼기')&&form.includes('window.confirm'),'추가·빼기 동작 유지');
+ assert.ok(form.includes('empty_local_party(country)')&&form.includes('country:exporter_default_country}'));
+ // 2026-12-11(담당자 결정): 사업자명·주소 한 줄로 고정 — [현지 사업자 추가]·[빼기]·확인 창·구분선을 없앴다.
+ assert.ok(!form.includes('party_sep')&&!form.includes('>현지 사업자 추가<')&&!form.includes('>빼기<')&&!form.includes('window.confirm'),'추가·빼기 없음');
  const css=src('../../app/labels/labels.module.css');
- assert.ok(/\.party_sep\s*\{[^}]*border-top/.test(css));
+ assert.ok(!/\.party_sep\s*\{/.test(css)&&!/\.local_add\s*\{/.test(css),'쓰지 않는 구분선·추가 버튼 스타일 삭제');
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes('missing_count={selected?.missing_fields.length??0}'),'탭 숫자 집계(제품 관리 미확인 항목 수)는 그대로');
  const head=src('components/label_header.tsx');
@@ -141,5 +145,22 @@ test('화면 연결: 국가 코드 목록·도움말·구분선·기본값 사�
 });
 test('수출자 소재국 KR 기본값 연결: 입력이 없을 때만 보여 주고 기존 값(party 있음)은 바꾸지 않음',()=>{
  const form=src('components/production_form.tsx');
- assert.ok(form.includes('party??{...empty_party(),country:default_country}'));
+ assert.ok(form.includes('party??{...empty_party(),country:exporter_default_country}'));
+});
+// 2026-12-12(담당자 요청)
+test('수출자·주의 문구: 접기·상자·스위치 없이 체크 상자, 체크하면 입력칸, 풀면 값을 지움',()=>{
+ const form=src('components/production_form.tsx');
+ const fn=form.slice(form.indexOf('function ExporterInput'),form.indexOf('\n}\n',form.indexOf('function ExporterInput')));
+ assert.ok(!form.includes('<details')&&!form.includes('<summary')&&!form.includes('<fieldset')&&!form.includes('function PartyInput'),'수출자 접기·상자 없음');
+ assert.ok(fn.includes('const on=party!==null')&&fn.includes('type="checkbox" checked={on}')&&!fn.includes('role="switch"'),'체크 상자(스위치 아님) · 켜짐 = 수출자 값 있음');
+ assert.ok(fn.includes('onChange(e.target.checked?p:null)'),'풀면 null(라벨에서 뺌)');
+ assert.ok(fn.includes('{on&&<div className={styles.local_row}>')&&fn.includes('styles.local_parties'),'켜야 입력 줄, 현지 사업자와 같은 한 줄 배치');
+ assert.ok(fn.includes('gap.includes(`제조원 ${label}`)')&&fn.includes('/>제조원 (선택)</label>'),'빨간 칸 기준(exporter_missing) 그대로 · 칸 이름 제조원');
+ assert.ok(form.includes('<ExporterInput party={value.exporter} onChange={exporter=>set({exporter})}/>'));
+ const ws=src('components/label_workspace.tsx');
+ assert.ok(ws.includes("const note_on=note_open[key??'']??note_text.trim()!==''"),'주의 문구: 직접 켜고 끈 적 없으면 문구 유무');
+ assert.ok(ws.includes('type="checkbox" checked={note_on}')&&ws.includes('{note_on&&<textarea'),'체크해야 입력칸');
+ assert.ok(ws.includes("if(!next&&note_text.trim())apply_preview_edit('precaution','')"),'풀면 문구를 지워 라벨에서 뺌');
+ const css=src('../../app/labels/labels.module.css');
+ assert.ok(/\.opt_check\s*\{/.test(css)&&!/^\.party\s*\{/m.test(css),'체크 스타일 추가 · 쓰지 않는 상자 스타일 삭제');
 });

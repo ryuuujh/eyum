@@ -57,7 +57,7 @@ test('반복 요청 방지(무한 재호출 방지): 같은 지문은 한 번만
  const seen=new Map();const run=(k,payload)=>{const f=auto_fingerprint('meaning',k,0,payload);if(should_auto_request(seen,f,t0)){seen.set(f,{status:'done',at:t0});return 1;}return 0;};
  assert.equal(run('A|fr|unit','x')+run('A|sg|unit','x')+run('A|fr|unit','x')+run('B|fr|unit','x')+run('A|sg|unit','x'),3,'제품·국가 전환 왕복에서도 지문마다 한 번');
 });
-test('한국어 뜻 저장·재사용: 자동으로 받은 뜻은 문구가 같은 줄에만 붙고(재사용), 문구가 바뀌면 붙지 않으며(무효), 이미 AI 번역·현재 문구 대응 뜻이 있는 줄은 덮지 않고, 초안은 변하지 않는다',()=>{
+test('한국어 뜻 저장·재사용: 자동으로 받은 뜻은 문구가 같은 줄에만 붙고(재사용), 문구가 바뀌면 붙지 않으며(무효), 현재 문구 대응 뜻이 있는 줄은 덮지 않고, AI 번역 줄에도 독립 재번역을 붙이며(2026-12-13), 초안은 변하지 않는다',()=>{
  const p=product(),d=edit_note_typed(fresh(p,'sg'),'Do not consume if the package is damaged.'),req=build_meaning_request(d),res=ko_for(req);
  const out=apply_meaning_results(d,req,res,'m'),store=Object.fromEntries(out.applied.map(id=>[id,row(out.draft,id).back]));
  assert.ok(out.applied.includes('precaution')&&out.applied.includes('storage')&&out.applied.includes('instructions'));
@@ -65,7 +65,8 @@ test('한국어 뜻 저장·재사용: 자동으로 받은 뜻은 문구가 같�
  assert.strictEqual(merge_back(d,undefined),d);assert.strictEqual(merge_back(d,{}),d,'붙일 것이 없으면 같은 객체');
  const edited=edit_draft(d,'storage','Keep cool.');assert.equal(row(merge_back(edited,store),'storage').back,undefined,'문구가 바뀌면 이전 뜻 무효(재요청 대상으로 돌아감)');assert.ok(rows_needing_meaning(merge_back(edited,store)).some(r=>r.key==='storage'));
  const ai_row={...row(d,'storage'),ai:{source_text:'원',source_lang:'ko',back_ko:'AI가 만든 뜻',model:'m',uncertain:false,note:''}};
- assert.equal(merge_back({...d,rows:d.rows.map(r=>r.key==='storage'?ai_row:r)},store).rows.find(r=>r.key==='storage').back,undefined,'AI 번역 줄의 뜻은 덮지 않음');
+ assert.deepEqual(merge_back({...d,rows:d.rows.map(r=>r.key==='storage'?ai_row:r)},store).rows.find(r=>r.key==='storage').back,store.storage,'AI 번역 줄에도 독립 재번역을 붙임(같은 호출의 back_ko는 원문을 베끼는 경우가 많아 독립 확인이 아님)');
+ assert.ok(rows_needing_meaning({...d,rows:d.rows.map(r=>r.key==='storage'?ai_row:r)}).some(r=>r.key==='storage'),'AI 번역 줄도 독립 재번역 요청 대상');
  assert.equal(rows_needing_meaning(merge_back(d,store)).length,0,'재사용: 같은 문구는 다시 요청하지 않음');
 });
 test('한국어 뜻을 자동으로 붙여도 미저장(편집) 상태가 되지 않는다: 저장 대상 지문은 back을 제외하고, 문구·입력 변경은 그대로 감지한다. 저장하면 붙은 뜻도 저장된다',async()=>{
