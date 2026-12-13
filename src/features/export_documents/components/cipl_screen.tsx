@@ -24,7 +24,7 @@ import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi 
 import { CiPreview, PlPreview } from "./doc_preview";
 import { fit_pl_page } from "../print_fit";
 import { DateField, MarkMissing, TextArea, TextField } from "./fields";
-import { AccessoryCard, PalletCard, ProductTable } from "./item_tables";
+import { AccessoryCard, ProductTable } from "./item_tables";
 import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
 import { pi_price_check_after } from "../pi_import";
 import s from "../cipl.module.css";
@@ -807,7 +807,6 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       </details>
 
       <ProductTable lines={lines} update={update} currency={doc_currency(doc)} onCurrency={(c) => void change_currency(c)} pallet_on={doc.pallet.on} />
-      <PalletCard doc={doc} lines={lines} update={update} />
       <AccessoryCard lines={acc} doc={doc} available={source.accessories_available} update={update}
         ack={doc.no_accessories_ok} saved_count={saved_acc} onRetry={reload_source}
         onAck={(v) => update((d) => { d.no_accessories_ok = v; }, v ? "이 송장은 부속물품 없이 작성 확인" : "부속물품 없이 작성 확인 취소")} />

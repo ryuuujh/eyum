@@ -1,7 +1,7 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 박스(Case) 표는 없앰 · 12/12 부속물품은 박스 번호(CTN No.)별 줄)
 import { Fragment, useContext, useState } from "react";
-import { ACC_BOX_DIM, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_geometry, PALLET_KEY_NAME, pallet_plan, pallet_size_of, round_to, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
+import { ACC_BOX_KG, acc_box_groups, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
 import type { AccCarton, CiplDoc, SourceAccessory } from "../types";
 import { MarkMissing, NumField } from "./fields";
 import s from "../cipl.module.css";
@@ -178,56 +178,6 @@ type AccProps = {
   saved_count: number;   // 이 송장에 수량이 저장된 부속물품 수 (있으면 "없이 작성"을 고를 수 없음)
 };
 
-/**
- * 팔레트로 선적 (12/11 요청): 팔레트 크기·빈 팔레트 높이·무게를 이 탭에서 넣는다 (제품 관리에 칸이 생기기 전까지).
- * 켜면 PL Dimension·CBM이 팔레트(가로 × 세로 × 적재 높이) 기준이 되고, 빈 팔레트 무게 × 팔레트 수가 G.W에 더해진다
- */
-export function PalletCard({ doc, lines, update }: { doc: CiplDoc; lines: ProductLine[]; update: Update }) {
-  const plan = pallet_plan(lines);
-  const pal = doc.pallet;
-  const size = pallet_size_of(doc, lines);
-  const { geo, missing } = pallet_geometry(doc, lines, plan);
-  const set = (k: "l" | "w" | "h" | "kg", what: string) => (v: number | null) =>
-    update((d) => { d.pallet = { ...d.pallet, [k]: v }; }, `팔레트 ${what} → ${v ?? "비움"}`);
-  if (!pal.on) return null;   // 수출 제품 제목 줄의 [팔레트 적재]를 켰을 때만 (12/11)
-  const tot_cbm = geo ? geo.groups.reduce((a, g, i) => a + round_to(g.cbm_each * plan.groups[i].count, 3), 0) : 0;
-  return (
-    <section className={s.card}>
-      <h2>팔레트 <span className={s.muted}>(PL Dimension·CBM을 팔레트 크기·부피로, 빈 팔레트 무게를 G.W에 더함)</span></h2>
-      {pal.on && (<>
-        <div className={s.row} style={{ gap: 20, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
-          <span className={s.row} style={{ gap: 4, flexWrap: "nowrap" }}>
-            크기 <NumField label="팔레트 가로 (cm)" value={size.l} width={64} max_dp={1} onCommit={set("l", "가로")} />
-            × <NumField label="팔레트 세로 (cm)" value={size.w} width={64} max_dp={1} onCommit={set("w", "세로")} /> cm
-          </span>
-          <span className={s.row} style={{ gap: 4, flexWrap: "nowrap" }}>
-            빈 팔레트 높이 <NumField label="빈 팔레트 높이 (cm)" value={size.h} width={64} max_dp={1} onCommit={set("h", "높이")} /> cm
-          </span>
-          <span className={s.row} style={{ gap: 4, flexWrap: "nowrap" }}>
-            팔레트 1개 무게 <NumField label="팔레트 1개 무게 (kg)" value={size.kg} width={64} max_dp={2} onCommit={set("kg", "무게")} /> kg
-          </span>
-        </div>
-        {/* 비운 칸은 제품 관리 팔레트 값 (12/11: 제품 관리에 빈 팔레트 높이·무게 추가). 고치면 이 송장만, 지우면 다시 제품 관리 값 */}
-        {size.from.length > 0 && <div className={s.muted} style={{ marginTop: 4 }}>{size.from.map((k) => PALLET_KEY_NAME[k]).join(" · ").replace("가로 · 세로", "크기")}은(는) 제품 관리 팔레트 값 (고치면 이 송장만 바뀌고, 지우면 다시 제품 관리 값){size.differ.length ? ` — ${size.differ.map((k) => PALLET_KEY_NAME[k]).join(" · ")}이(가) 제품마다 달라 첫 제품 값` : ""}</div>}
-        <div style={{ marginTop: 10 }}>
-          {!plan.total ? <span className={`${s.badge} ${s.badge_warn}`}>팔레트 적재가 등록된 제품이 없음 (제품 관리 › 수출 · 물류 › 팔레트 적재)</span>
-            : (<>
-              {missing.map((m) => <div key={m} style={{ marginBottom: 4 }}><span className={`${s.badge} ${s.badge_warn}`}>{m}</span></div>)}
-              {geo && (<>
-              {plan.groups.map((g, i) => (
-                <div key={g.from} className={s.muted} style={{ fontVariantNumeric: "tabular-nums" }}>
-                  {g.from === g.to ? `#${g.from}` : `#${g.from}–#${g.to}`} · {geo.l}×{geo.w}×{geo.groups[i].h}cm · {round_to(geo.groups[i].cbm_each * g.count, 3).toFixed(3)} CBM{g.count > 1 ? ` (${g.count}개)` : ""}
-                </div>
-              ))}
-              <div style={{ marginTop: 4 }}><b>{plan.total} PLT · {tot_cbm.toFixed(3)} CBM{geo.kg > 0 ? ` · 빈 팔레트 ${n2(geo.kg * plan.total)} kg` : ""}</b> <span className={s.muted}>(적재 높이 = 빈 팔레트 높이 + 단 수 × 박스 높이{geo.base_h > 0 ? "" : ", 빈 팔레트 높이 미입력이라 박스 높이만"})</span></div>
-              </>)}
-            </>)}
-        </div>
-      </>)}
-    </section>
-  );
-}
-
 /** CTN No. 칸: 입력 중에는 칸 안에만 두고 벗어나거나 Enter를 누르면 반영 (형식이 틀려도 그대로 두고 빨간 표시) */
 function CtnNoInput({ value, bad, error, label, onCommit }: { value: string; bad: boolean; error?: string; label: string; onCommit: (v: string) => void }) {
   const [draft, set_draft] = useState(value);
@@ -245,48 +195,66 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
   const mark = useContext(MarkMissing);
   const c = currency_info(doc_currency(doc));
   const cur = doc_currency(doc);
-  // 표 한 줄 = 박스 번호(CTN No.) · 물품 · 그 박스(들)에 든 개 수 (12/12 요청). 같은 번호를 여러 줄에 쓰면 그 박스에 섞어 담은 것
+  // 12/13 요청: 박스 하나를 기본으로 두고 그 안에 물품을 넣는다. 저장은 지금처럼 줄 목록(CTN No. · 물품 · 개 수)이고, 같은 번호의 줄이 한 박스
   const rows = acc_carton_rows(lines.map((l) => l.a), doc);
   const by_id = new Map(lines.map((l) => [l.a.option_id, l]));
   const overlaps = acc_ctn_overlaps(rows);
   const boxes = acc_box_total(rows);
-  // 줄을 고치면 저장된 줄 목록(acc_cartons)으로 바꾸고, 물품별 수량(CI)을 줄 수량의 합으로 맞춘다
+  // 막 추가해 아직 물품이 없는 박스 (저장할 줄이 없어 화면에만 둔다)
+  const [empty, set_empty] = useState<string[]>([]);
+  const groups = acc_box_groups(rows, empty);
+  const placed = new Set(groups.flatMap((g) => g.items.map((x) => x.r.id)));
+  const unplaced = lines.filter((l) => !placed.has(l.a.option_id));
+  // 줄을 고치면 저장된 줄 목록(acc_cartons)으로 바꾸고, 물품별 수량(CI)을 줄 수량의 합으로 맞춘다. 박스에 넣지 않은 빈 줄은 저장하지 않는다
   const edit = (fn: (list: AccCarton[]) => AccCarton[], what: string) => update((d) => {
-    const list = fn(rows.map((r) => ({ ctn: r.ctn, id: r.id, qty: r.qty })));
+    const list = fn(rows.map((r) => ({ ctn: r.ctn, id: r.id, qty: r.qty }))).filter((r) => r.qty > 0 || r.ctn.trim());
     d.acc_cartons = list;
     for (const l of lines) {
       const id = l.a.option_id, prev = d.accessories[id] ?? { qty: 0, price: null };
       d.accessories[id] = { ...prev, qty: list.filter((r) => r.id === id).reduce((a, r) => a + r.qty, 0) };
     }
   }, `부속물품 수정: ${what}`);
-  const set_row = (i: number, patch: Partial<AccCarton>, what: string) => edit((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)), what);
   const [qty_err, set_qty_err] = useState<Record<number, { msg: string; n: number }>>({});
-  const set_qty = (i: number, v: number | null) => {
+  const set_qty = (i: number, l: AccessoryLine, box: string, v: number | null) => {
     if (v != null && !Number.isInteger(v)) { set_qty_err((e) => ({ ...e, [i]: { msg: `수량은 정수로 입력하세요 (${v} 미반영)`, n: (e[i]?.n ?? 0) + 1 } })); return; }
     set_qty_err((e) => { const next = { ...e }; delete next[i]; return next; });
-    set_row(i, { qty: v ?? 0 }, `${i + 1}번째 줄 수량 ${(v ?? 0).toLocaleString("en-US")}개`);
+    edit((list) => list.map((r, j) => (j === i ? { ...r, qty: v ?? 0 } : r)), `박스 ${box} ${accessory_label(l.a)} 수량 ${(v ?? 0).toLocaleString("en-US")}개`);
   };
-  // 단가는 물품마다 하나: 어느 줄에서 고쳐도 그 물품의 모든 줄에 같이 바뀐다
+  // 단가는 물품마다 하나 (CI는 물품별 한 줄): 어느 박스에서 고쳐도 그 물품의 모든 줄에 같이 바뀐다
   const set_price = (l: AccessoryLine, v: number | null) => update((d) => {
     const prev = d.accessories[l.a.option_id] ?? { qty: l.qty, price: null };
     d.accessories[l.a.option_id] = { ...prev, price: v };
   }, `부속물품 수정: ${accessory_label(l.a)} 단가 → ${v ?? "미입력"}`);
-  // 화면 줄 순서 (12/12 요청: 같은 CTN No.는 한 칸으로 합침): 박스 번호 순서, 번호가 비었거나 틀린 줄은 뒤. 같은 번호 묶음은 붙여 놓는다
-  const group_key = (r: (typeof rows)[number]) => (r.nos?.length ? ctn_no_text(r.nos) : "");
-  const shown = rows.map((r, i) => ({ r, i, key: group_key(r), first: r.nos?.length ? r.nos[0] : Infinity }))
-    .sort((x, y) => x.first - y.first || (x.key === y.key ? 0 : x.key < y.key ? -1 : 1) || x.i - y.i);
-  const set_group_ctn = (key: string, i: number, v: string) =>
-    edit((list) => list.map((r, j) => ((key ? group_key(rows[j]) === key : j === i) ? { ...r, ctn: v } : r)), `CTN No. ${key || "(빈 칸)"} → ${v || "비움"}`);
-  const next_no = () => { const all = rows.flatMap((r) => r.nos ?? []); return all.length ? Math.max(...all) + 1 : 1; };
+  const next_no = () => { const all = groups.flatMap((g) => g.nos ?? []); return all.length ? Math.max(...all) + 1 : 1; };
+  const in_group = (g: AccBoxGroup, j: number) => g.items.some((x) => x.i === j);
+  const add_item = (g: AccBoxGroup, id: string) => {
+    const l = by_id.get(id);
+    if (l) edit((list) => [...list, { ctn: g.ctn, id, qty: 0 }], `박스 ${g.ctn || "(번호 없음)"}에 ${accessory_label(l.a)} 넣기`);
+  };
+  const remove_item = (g: AccBoxGroup, i: number, l: AccessoryLine) => {
+    // 12/13 요청: 박스를 지우는 단추는 두지 않고, 박스의 마지막 물품을 빼면 박스도 없어진다
+    if (g.items.length === 1) set_empty((e) => e.filter((k) => k !== g.key));
+    edit((list) => list.filter((_, j) => j !== i), `박스 ${g.ctn || "(번호 없음)"}에서 ${accessory_label(l.a)} 빼기`);
+  };
+  const set_box_ctn = (g: AccBoxGroup, v: string) => {
+    set_empty((e) => e.map((k) => (k === g.key ? v : k)));
+    if (g.items.length) edit((list) => list.map((r, j) => (in_group(g, j) ? { ...r, ctn: v } : r)), `박스 번호 ${g.ctn || "(빈 칸)"} → ${v || "비움"}`);
+  };
+  // 빈 박스는 하나만 (물품을 넣지 않은 박스가 남아 있지 않게: 지울 단추가 없으므로)
+  const has_empty = groups.some((g) => !g.items.length);
+  const add_box = () => { if (!has_empty) set_empty((e) => [...e, String(next_no())]); };
   const sum = (k: "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
+  // 줄 중량 = 물품 중량 × 줄 수량 / 물품 수량 (물품 중량은 제품 관리 CTN 중량 ÷ CTN 입수)
+  const row_kg = (l: AccessoryLine, k: "nw" | "gw", qty: number) => (l.qty ? l[k] * qty / l.qty : 0);
   // 중량 계산에 쓰는 제품 관리 값 (CTN 중량 ÷ CTN 입수). 없으면 "미등록"
   const weight_missing = (l: AccessoryLine, kind: "nw" | "gw") =>
     !l.a.units_per_ctn ? "CTN 입수 미등록" : kind === "nw" ? (l.a.ctn_net_kg == null ? "CTN 중량 미등록" : "") : (l.a.ctn_gross_kg == null && !l.a.unit_gross_g ? "CTN 중량 미등록" : "");
+  const COLS = 9;
 
   return (
     <section className={s.card}>
       {/* 12/09 요청: 긴 설명은 지우고 F.O.C 안내만 제목 옆에 (수출 제품 제목과 같은 모양) */}
-      <h2>부속물품 <span className={s.muted}>(단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기 · 박스 {ACC_BOX_DIM}cm)</span></h2>
+      <h2>부속물품 <span className={s.muted}>(단가 0 입력 시 CI에 F.O.C(No Commercial Value)로 표기)</span></h2>
       {!available && (
         <div className={s.alert_fail} role="alert">
           <b>부속물품 정보 조회 실패.</b> 수출 선택한 부속물품이 표와 서류에서 제외됩니다.
@@ -308,63 +276,91 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
         <div className={s.table_wrap}>
           <table className={`${s.table} ${s.table_wide}`}>
             <thead><tr>
-              <th style={TIGHT} title="박스 번호 (13, 1-12). 같은 번호를 여러 줄에 쓰면 그 박스에 섞어 담은 것">CTN No.</th><th>물품명</th><th>HS Code</th><th className={`${s.num} ${s.num_wide}`} style={TIGHT}>Q&apos;TY (EA)</th>
+              <th style={TIGHT} title="부속물품 박스 번호 (PL에 Case No.로 적음). 같은 구성의 박스가 여러 개면 1-12처럼 적기">Case No.</th><th>물품명</th><th>HS Code</th><th className={`${s.num} ${s.num_wide}`} style={TIGHT}>Q&apos;TY (EA)</th>
               <th className={`${s.num} ${s.num_wide}`}>단가 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>금액 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>N.W. (KGS)</th><th className={`${s.num} ${s.num_wide}`}>G.W. (KGS)</th><th style={TIGHT} />
             </tr></thead>
             <tbody>
-              {shown.map(({ r, i, key }, k) => {
-                const l = by_id.get(r.id)!;
-                const head = !key || k === 0 || shown[k - 1].key !== key;
-                let span = 1;
-                if (head && key) while (k + span < shown.length && shown[k + span].key === key) span++;
-                const ctn_bad = r.nos == null || (mark && r.qty > 0 && !r.nos.length) || (r.nos ?? []).some((n) => overlaps.includes(n));
-                const amt = line_amount(r.qty, l.price, cur);
+              {groups.map((g, gi) => {
+                const ctn_bad = g.nos == null || (mark && !g.nos.length) || (g.nos ?? []).some((n) => overlaps.includes(n));
+                const choices = lines.filter((l) => !g.items.some((x) => x.r.id === l.a.option_id));
+                const show_add = choices.length > 0 && !!g.ctn.trim();
+                const n_box = g.nos?.length ?? 0;
+                // 박스 G.W. = 물품 G.W. 합 + 빈 박스 무게 × 박스 수 (12/13, PL과 같은 값)
+                const box_gw = g.items.reduce((a, { r }) => a + row_kg(by_id.get(r.id)!, "gw", r.qty), 0) + acc_box_tare(g.items.some((x) => x.r.qty > 0) ? n_box : 0);   // 수량 0만 든 박스는 박스 수(TOTAL CTN)에 안 들어가므로 빈 박스 무게도 빼고
+                const label = g.ctn || `${gi + 1}번째 박스`;
+                // 12/13 요청: 박스는 맨 왼쪽 칸 하나로 (그 박스의 물품 줄을 세로로 합침). 물품 추가도 그 칸 안의 [+]로 (줄을 따로 쓰지 않음)
+                const span = Math.max(1, g.items.length);
+                // 박스 칸은 한 줄로 (12/13 요청: 물품이 하나여도 세로로 넓어지지 않게): Case No. 칸 옆에 [+](물품 추가). 12/13: 부속물품 박스 번호는 Case No.로
+                // 박스 G.W.·박스 수 안내는 세로 공간이 있을 때(물품 2줄 이상)만 글자로, 아니면 칸에 마우스를 올리면 보임
+                const box_info = [n_box > 1 ? `박스 ${n_box}개 (수량은 합계)` : "", g.items.length ? `G.W. ${n2(box_gw)} kg (빈 박스 ${ACC_BOX_KG} kg${n_box > 1 ? ` × ${n_box}` : ""} 포함)` : ""].filter(Boolean);
+                const box_cell = (
+                  <td rowSpan={span} className={s.acc_ctn_cell} title={box_info.join(" · ") || undefined}>
+                    <div className={s.acc_ctn_line}>
+                      <CtnNoInput value={g.ctn} bad={ctn_bad} error={g.nos == null ? "형식 확인 (예: 13, 1-12, 1, 3)" : !g.nos.length ? "박스 번호 입력" : undefined} label={`박스 ${label} Case No.`} onCommit={(v) => set_box_ctn(g, v)} />
+                      {show_add && (
+                        <select className={s.acc_add_select} value="" aria-label={`박스 ${label}에 물품 추가`} title="이 박스(CTN)에 물품 추가" onChange={(e) => add_item(g, e.target.value)}>
+                          <option value="">+</option>
+                          {choices.map((l) => <option key={l.a.option_id} value={l.a.option_id}>{accessory_label(l.a)}</option>)}
+                        </select>
+                      )}
+                    </div>
+                    {span > 1 && box_info.map((x) => <div key={x} className={s.acc_box_note}>{x.replace(/ \(빈 박스.*\)$/, "")}</div>)}
+                  </td>
+                );
                 return (
-                  <tr key={r.key} className={!head ? s.acc_mixed_row : undefined}>
-                    {head && (
-                      <td rowSpan={span} className={s.acc_ctn_cell}>
-                        <CtnNoInput value={r.ctn} bad={ctn_bad} error={r.nos == null ? "형식 확인 (예: 13, 1-12, 1, 3)" : undefined} label={`CTN No. ${key || `${k + 1}번째 줄`}`} onCommit={(v) => set_group_ctn(key, i, v)} />
-                      </td>
-                    )}
-                    <td>
-                      {accessory_label(l.a)}
-                      <div className={l.en ? s.sub_name : miss}>{l.en || "영문 품명 미등록 (제품 관리)"}</div>
-                    </td>
-                    <td>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${miss_badge}`}>{l.a.hs_pending ? `HS ${l.a.hs_pending}` : "HS Code 미등록"}</span>}</td>
-                    <td className={`${s.num} ${s.num_wide}`}>
-                      <NumField key={qty_err[i]?.n ?? 0} label={`${i + 1}번째 줄 ${accessory_label(l.a)} 수량 (EA)`} value={r.qty} width={68} onCommit={(v) => set_qty(i, v)} />
-                      {qty_err[i] && <div className={s.sub_name_fail} role="alert">{qty_err[i].msg}</div>}
-                    </td>
-                    <td className={`${s.num} ${s.num_wide}`}>
-                      {/* 제품 관리 단가는 쓰지 않는다 (12/07 제품 관리 담당 합의). 비어 있으면 저장 막힘. 물품마다 하나 (12/12) */}
-                      <NumField label={`${i + 1}번째 줄 ${accessory_label(l.a)} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={72} value={l.entry.price} onCommit={(v) => set_price(l, v)} />
-                    </td>
-                    <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(amt, c.code)}</td>
-                    {(["nw", "gw"] as const).map((k) => {
-                      const m = weight_missing(l, k);
-                      const v = l.qty ? l[k] * r.qty / l.qty : 0;
-                      const how = k === "nw" ? `CTN N.W ${l.a.ctn_net_kg ?? "?"}kg × ${r.qty}/${l.a.units_per_ctn ?? "?"}` : l.a.unit_gross_g ? `${r.qty}개 × ${l.a.unit_gross_g}g` : `CTN G.W ${l.a.ctn_gross_kg ?? "?"}kg × ${r.qty}/${l.a.units_per_ctn ?? "?"}`;
-                      return <td key={k} className={`${s.num} ${s.num_wide}`} title={m ? undefined : `계산값: ${how} — 실측과 다르면 확인`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(v)} kg`}</td>;
+                  <Fragment key={g.key || `blank_${gi}`}>
+                    {g.items.map(({ r, i }, k) => {
+                      const l = by_id.get(r.id)!;
+                      const amt = line_amount(r.qty, l.price, cur);
+                      return (
+                        <tr key={r.key} className={k === 0 ? s.acc_box_first : undefined}>
+                          {k === 0 && box_cell}
+                          <td>
+                            {accessory_label(l.a)}
+                            <div className={l.en ? s.sub_name : miss}>{l.en || "영문 품명 미등록 (제품 관리)"}</div>
+                          </td>
+                          <td style={{ whiteSpace: "nowrap" }}>{l.hs ? hs_display(l.hs) : <span className={`${s.badge} ${miss_badge}`}>{l.a.hs_pending ? `HS ${l.a.hs_pending}` : "HS Code 미등록"}</span>}</td>
+                          <td className={`${s.num} ${s.num_wide}`}>
+                            <NumField key={qty_err[i]?.n ?? 0} label={`박스 ${label} ${accessory_label(l.a)} 수량 (EA)`} value={r.qty} width={68} onCommit={(v) => set_qty(i, l, label, v)} />
+                            {qty_err[i] && <div className={s.sub_name_fail} role="alert">{qty_err[i].msg}</div>}
+                          </td>
+                          <td className={`${s.num} ${s.num_wide}`} title="같은 물품은 박스가 달라도 단가 하나 (CI는 물품별 한 줄)">
+                            {/* 제품 관리 단가는 쓰지 않는다 (12/07 제품 관리 담당 합의). 비어 있으면 저장 막힘 */}
+                            <NumField label={`박스 ${label} ${accessory_label(l.a)} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={72} value={l.entry.price} onCommit={(v) => set_price(l, v)} />
+                          </td>
+                          <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(amt, c.code)}</td>
+                          {(["nw", "gw"] as const).map((k) => {
+                            const m = weight_missing(l, k);
+                            const how = k === "nw" ? `CTN N.W ${l.a.ctn_net_kg ?? "?"}kg × ${r.qty}/${l.a.units_per_ctn ?? "?"}` : l.a.unit_gross_g ? `${r.qty}개 × ${l.a.unit_gross_g}g` : `CTN G.W ${l.a.ctn_gross_kg ?? "?"}kg × ${r.qty}/${l.a.units_per_ctn ?? "?"}`;
+                            return <td key={k} className={`${s.num} ${s.num_wide}`} title={m ? undefined : `계산값: ${how} — 실측과 다르면 확인${k === "gw" ? " (빈 박스 무게는 박스 칸 G.W.에)" : ""}`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(row_kg(l, k, r.qty))} kg`}</td>;
+                          })}
+                          <td>
+                            <button type="button" className={`${s.row_btn} ${s.row_btn_del}`} aria-label={`박스 ${label}에서 ${accessory_label(l.a)} 빼기`} title="이 박스에서 빼기"
+                              onClick={() => remove_item(g, i, l)}>×</button>
+                          </td>
+                        </tr>
+                      );
                     })}
-                    <td>
-                      <span className={s.row_actions}>
-                        {/* 같은 물품을 다른 박스에도 담으면: 그 물품 줄을 하나 더 (다음 박스 번호) */}
-                        <button type="button" className={s.row_btn} aria-label={`${accessory_label(l.a)} 다른 박스에 나눠 담기`} title="다른 박스에 나눠 담기"
-                          onClick={() => edit((list) => [...list, { ctn: String(next_no()), id: r.id, qty: 0 }], `${accessory_label(l.a)} 박스 줄 추가`)}>+</button>
-                        <button type="button" className={`${s.row_btn} ${s.row_btn_del}`} aria-label={`${i + 1}번째 줄 삭제`} title="줄 삭제"
-                          onClick={() => edit((list) => list.filter((_, j) => j !== i), `${i + 1}번째 줄 삭제 (${accessory_label(l.a)})`)}>×</button>
-                      </span>
-                    </td>
-                  </tr>
+                    {!g.items.length && (
+                      <tr className={s.acc_box_first}>
+                        {box_cell}
+                        <td colSpan={COLS - 1} className={s.muted}>왼쪽 [+]로 이 박스에 담을 물품을 고르세요.</td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
               <tr className={s.total_row}>
-                <td style={{ whiteSpace: "nowrap" }}>{boxes ? `${boxes} CTN` : "-"}</td><td colSpan={2}>TOTAL</td><td className={`${s.num} ${s.num_wide}`}>{sum("qty").toLocaleString("en-US")}</td><td />
-                <td className={`${s.num} ${s.num_wide}`}>{money(sum("amt"), c.code)}</td><td className={`${s.num} ${s.num_wide}`}>{n2(sum("nw"))} kg</td><td className={`${s.num} ${s.num_wide}`}>{n2(sum("gw"))} kg</td><td />
+                <td style={{ whiteSpace: "nowrap", minWidth: 0 }}>{boxes ? `${boxes} CTN` : "-"}</td><td colSpan={2}>TOTAL</td><td className={`${s.num} ${s.num_wide}`}>{sum("qty").toLocaleString("en-US")}</td><td />
+                <td className={`${s.num} ${s.num_wide}`}>{money(sum("amt"), c.code)}</td><td className={`${s.num} ${s.num_wide}`}>{n2(sum("nw"))} kg</td><td className={`${s.num} ${s.num_wide}`} title={`물품 G.W. 합 + 빈 박스 ${ACC_BOX_KG} kg × ${boxes}박스`}>{n2(sum("gw") + acc_box_tare(boxes))} kg</td><td />
               </tr>
             </tbody>
           </table>
-          {overlaps.length > 0 && <div className={s.sub_name_fail} role="alert" style={{ marginTop: 6 }}>CTN No. {ctn_no_text(overlaps)}이(가) 서로 다른 번호 묶음에 겹쳐 있어요. 한 박스는 같은 번호로만 적어 주세요 (예: &quot;1-12&quot;와 &quot;12&quot; → &quot;1-11&quot;과 &quot;12&quot;).</div>}
+          <div className={s.row} style={{ marginTop: 8, gap: 10 }}>
+            <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={add_box} disabled={has_empty} title={has_empty ? "빈 박스에 물품을 먼저 넣어 주세요" : undefined}>+ 박스 추가</button>
+            {unplaced.length > 0 && <span className={miss}>아직 박스에 넣지 않은 물품: {unplaced.map((l) => accessory_label(l.a)).join(", ")}</span>}
+          </div>
+          {overlaps.length > 0 && <div className={s.sub_name_fail} role="alert" style={{ marginTop: 6 }}>Case No. {ctn_no_text(overlaps)}이(가) 여러 박스에 겹쳐 있어요. 박스마다 다른 번호로 적어 주세요 (예: &quot;1-12&quot;와 &quot;12&quot; → &quot;1-11&quot;과 &quot;12&quot;).</div>}
         </div>
       )}
     </section>

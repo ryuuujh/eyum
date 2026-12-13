@@ -37,9 +37,9 @@ test("같은 번호 여러 줄 = 혼합 박스, 물품 수량은 줄 합, 총 �
   const d = form_data(doc, "sg", [], la);
   const acc_pl = d.pl.filter((x) => x.acc);
   assert.deepEqual(acc_pl.map((x) => [x.desc, x.box, x.pack, x.box_span ?? (x.box_merged ? "m" : "")]), [
-    ["ACC A (C/No. 1-12)", 12, 192, 1],
-    ["ACC A (C/No. 13)", 1, 8, 2],
-    ["ACC B (C/No. 13)", "", 50, "m"],
+    ["ACC A (Case No. 1-12)", 12, 192, 1],
+    ["ACC A (Case No. 13)", 1, 8, 2],
+    ["ACC B (Case No. 13)", "", 50, "m"],
     ["ACC C", "", 0, ""],
   ]);
   assert.equal(acc_pl.reduce((a, x) => a + (Number(x.box) || 0), 0), 13);
