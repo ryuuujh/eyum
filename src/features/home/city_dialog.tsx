@@ -21,7 +21,9 @@ import { RegionPicker } from "./region_picker";
 import { search_countries } from "./world_countries";
 import { all_zones, canonical, country_regions, country_zones, offset_text, zone_place } from "./zone_regions";
 
-export function CityDialog({ strip, max, on_close, anchor }: { strip: string[]; max: number; on_close: () => void; anchor?: RefObject<HTMLElement | null> }) {
+// on_pick: 주면 화면에 띄울 목록(timezones)은 바로 저장하지 않고 새 목록만 넘긴다 (환율·현지 시각 설정 창: [저장]에서 한 번에 저장, PR #63 검토 2).
+// 도시 이름(custom_cities)은 이름표라서 그때 저장한다 (설정 창을 [취소]해도 화면에 띄우는 목록은 그대로)
+export function CityDialog({ strip, max, on_close, anchor, on_pick }: { strip: string[]; max: number; on_close: () => void; anchor?: RefObject<HTMLElement | null>; on_pick?: (next: string[]) => void }) {
   const custom = useHomePrefs().value.custom_cities;
   const [country, set_country] = useState("");
   const [query, set_query] = useState("");
@@ -92,14 +94,20 @@ export function CityDialog({ strip, max, on_close, anchor }: { strip: string[]; 
     const key = canonical(zone);
     const preset = cities.find((item) => canonical(item.timezone) === key);
     if (preset) {
-      if (save({ timezones: [...strip, preset.timezone] }, "저장하지 못했습니다.")) on_close();
+      if (on_pick) { on_pick([...strip, preset.timezone]); on_close(); }
+      else if (save({ timezones: [...strip, preset.timezone] }, "저장하지 못했습니다.")) on_close();
       return;
     }
     // 도시를 골랐으면 그 도시 이름, 나라 안 시각이 하나면 나라 이름만, 여러 곳이면 지역 이름을 붙인다
     const city = (single ? "" : region_name || zone_place(zone)).slice(0, custom_city_name_max);
     // 예전에 넣었다가 화면에서 뺀 같은 시각의 이름은 새 이름으로 바꾼다 (휴스턴을 뺀 뒤 댈러스를 넣으면 '미국(댈러스)')
     const others = custom.filter((item) => canonical(item.timezone) !== key);
-    if (save({ custom_cities: [...others, { timezone: zone, city, country_code: country }], timezones: [...strip, zone] }, "저장하지 못했습니다.")) on_close();
+    const named = [...others, { timezone: zone, city, country_code: country }];
+    if (on_pick) {
+      if (save({ custom_cities: named }, "저장하지 못했습니다.")) { on_pick([...strip, zone]); on_close(); }
+      return;
+    }
+    if (save({ custom_cities: named, timezones: [...strip, zone] }, "저장하지 못했습니다.")) on_close();
   }
 
 

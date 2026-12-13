@@ -16,7 +16,7 @@
 // 새 메모 초안(본문·국가)과 ✎ 수정 중인 메모의 입력은 따로 보관한다 (2026-12-05 PM 검토):
 // 쓰던 중에 다른 메모를 수정·취소하고 [메모 쓰기]로 돌아와도 쓰던 본문과 국가가 그대로 남는다.
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { find_country } from "../../lib/workspace_navigation";
 import { useAccount } from "../login_management/account_session";
 import { country_name, export_country_code, note_category_label } from "./home_constants";
@@ -64,8 +64,11 @@ function save_spot(spot: Spot | null) {
   }
 }
 
-/** 접힐 때 오른쪽으로 옮기는 거리(px): 화면 가장자리 여백 16 + 알약 96 - 보이는 끝 20 */
-const tucked_shift = 92;
+/** 접혔을 때 화면 안에 남기는 버튼 끝(px) */
+const tucked_peek = 20;
+/** 접힐 때 오른쪽으로 옮기는 거리(px): 화면 가장자리 여백 + 실제 버튼 폭 - 보이는 끝.
+ *  버튼 폭은 숫자 유무에 따라 달라(메모 0건이면 약 78px) 잰 값으로 계산한다 (PR #63 검토 3, 2026-12-13: 92px 고정이라 0건일 때 2px만 남았음) */
+const tuck_shift_of = (fab_w: number) => Math.max(0, Math.round(base_gap + fab_w - tucked_peek));
 const interactive = "button, a[href], input, select, textarea, summary, [role='button'], [tabindex]:not([tabindex='-1'])";
 
 /** 아이콘이 펼쳐진 자리(오른쪽 아래)에 탭의 누를 수 있는 요소가 겹치는지 */
@@ -540,7 +543,9 @@ function TabNoteWidget({ tab }: { tab: string }) {
         className={styles.fab}
         // 메모 창이 열려 있으면 접지 않는다. 접힐 때 옮긴 거리(px)는 다시 잴 때 펼친 자리를 구하는 데 쓴다
         data-tucked={(tucked && !open) || undefined}
-        data-shift={tucked_shift}
+        data-shift={tuck_shift_of(fab_w)}
+        // CSS(tab_note.module.css .fab[data-tucked])가 같은 값을 쓴다
+        style={{ "--tab_note_tuck": `${tuck_shift_of(fab_w)}px` } as CSSProperties}
         onClick={on_click}
         onPointerDown={on_pointer_down}
         onPointerMove={on_pointer_move}

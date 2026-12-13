@@ -60,9 +60,9 @@
   opacity: 1;
 }
 
-/* 탭의 버튼·입력 칸과 겹치면 오른쪽 가장자리로 접어 끝 12px만 보인다 (tab_note_button.tsx tucked_shift = 48px) */
+/* 탭의 버튼·입력 칸과 겹치면 오른쪽 가장자리로 접어 끝 20px만 보인다 (옮기는 거리는 tab_note_button.tsx tuck_shift_of가 잰 버튼 폭으로 계산해 --tab_note_tuck으로 준다) */
 .fab[data-tucked] {
-  transform: translateX(48px);
+  transform: translateX(var(--tab_note_tuck, 74px));
   opacity: .75;
 }
 
@@ -896,7 +896,7 @@
 }
 
 .root .fab.fab[data-tucked] {
-  transform: translateX(92px);
+  transform: translateX(var(--tab_note_tuck, 74px));
   opacity: .85;
 }
 

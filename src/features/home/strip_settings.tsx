@@ -80,25 +80,13 @@ export function StripSettingsDialog({
   const custom = useHomePrefs().value.custom_cities;
   const saved_rates = currencies.slice(0, strip_max);
   const saved_zones = timezones.slice(0, strip_max);
-  // 창을 연 때 값 ([취소]면 여기로 되돌린다. 통화·도시 추가 창은 바로 저장하므로)
-  const opened = useRef({ rates: saved_rates, zones: saved_zones });
+  // 창 안에서 고친 목록. 통화·도시 추가 창도 이 목록만 바꾸고, [저장]에서 한 번에 저장한다 ([취소]면 아무것도 저장하지 않음 — PR #63 검토 2, 2026-12-13)
   const [rates, set_rates] = useState(saved_rates);
   const [zones, set_zones] = useState(saved_zones);
   const [adding, set_adding] = useState<"rate" | "clock" | null>(null);
   const [now] = useState(() => new Date());
 
-  // 추가 창은 [창 안 목록 + 새 항목]을 저장한다 → 저장된 값이 바뀌면 창 안 목록도 그 값으로
-  const saved_key = `${saved_rates.join("|")}#${saved_zones.join("|")}`;
-  const [seen_key, set_seen_key] = useState(saved_key);
-  if (seen_key !== saved_key) {
-    set_seen_key(saved_key);
-    set_rates(saved_rates);
-    set_zones(saved_zones);
-  }
-
   function cancel() {
-    if (!same(saved_rates, opened.current.rates)) on_change_currencies(opened.current.rates);
-    if (!same(saved_zones, opened.current.zones)) on_change_timezones(opened.current.zones);
     on_close();
   }
 
@@ -155,8 +143,8 @@ export function StripSettingsDialog({
         />
         {error && <p className={styles.alert_error} role="alert">{error}</p>}
       </div>
-      {adding === "rate" && <CurrencyDialog selected={rates} max={strip_max} on_close={() => set_adding(null)} />}
-      {adding === "clock" && <CityDialog strip={zones} max={strip_max} on_close={() => set_adding(null)} />}
+      {adding === "rate" && <CurrencyDialog selected={rates} max={strip_max} on_close={() => set_adding(null)} on_pick={set_rates} />}
+      {adding === "clock" && <CityDialog strip={zones} max={strip_max} on_close={() => set_adding(null)} on_pick={set_zones} />}
     </HomeDialog>
   );
 }
