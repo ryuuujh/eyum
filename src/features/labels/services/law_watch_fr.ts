@@ -51,6 +51,7 @@ export const fr_watch_sources: FrWatchSource[] = [
 //  - legifrance: texts = 조항 번호 → 본문(공식 공개 원문, 2026-12-13 추가 — 다음 변경 때 이전·이후 발췌를 보이려고). 예전 기록에는 없다.
 // body_missing(2026-12-13 PR #59 5차 검토 ②) = EU 법령에서 요청한 판(version)의 본문을 받지 못해 원문(원법) 본문으로 parts를 채운 기록.
 //  이 기록과의 비교로는 어느 조·부속서가 바뀌었는지 말할 수 없다(compare_fr_snapshot이 바뀐 곳을 비워 둔다).
+//  6차 검토: 새 판 본문과 원법 본문을 모두 받지 못한 기록도 body_missing이고, 그때 parts는 비어 있다.
 export type FrWatchSnapshot = { source_id: FrWatchSourceId; checked_at: string; version: string | null; parts: Record<string, string>; items: string[]; texts?: Record<string, string>; body_missing?: boolean };
 export type FrWatchChangeKind = 'new_version' | 'baseline_mismatch' | 'new_items' | 'article_changed' | 'unreadable';
 // excerpts = 바뀐 곳의 이전·이후 본문 발췌(2026-12-13, law_change_review.ts). 이전 본문을 구할 수 없으면 없다.
@@ -163,6 +164,19 @@ export function legifrance_article_key(json: unknown): { id: string; num: string
 
 // ───── 비교 ─────
 const list = (a: string[]) => a.length > 8 ? `${a.slice(0, 8).join(', ')} 외 ${a.length - 8}곳` : a.join(', ');
+// 요청한 판의 본문 없이 비교한 EU 판본 변경 알림에 적는 말(바뀐 조·부속서를 적지 않는 이유).
+export const body_missing_note = '판본 본문을 받지 못해 바뀐 곳을 특정하지 못함 — 링크에서 직접 확인';
+const parts_note = (changed: string[]) => changed.length ? `바뀐 곳: ${list(changed)}` : '조항 본문은 그대로(서식·주석만)';
+/** 2026-12-13(PR #59 6차 검토): 두 판의 본문을 실제로 받아 발췌를 만들었으면, 그때 알게 된 바뀐 조·부속서 이름(changed)을 알림에 채운다.
+ *  - 첫 실행의 대조 판 불일치: 바뀐 곳이 비어 있으면 채운다(전과 같음).
+ *  - 본문 없는 기록과 비교해 "특정하지 못함"으로 적힌 판본 변경: 발췌가 붙는데 요약이 "특정하지 못함"이면 서로 어긋나므로 바뀐 곳과 요약을 함께 고친다.
+ *  받은 변경을 고쳐 그대로 돌려준다. */
+export function with_changed_parts<T extends { kind: string; sections: string[]; summary: string }>(change: T, changed: string[]): T {
+  if (change.sections.length) return change;
+  if (change.kind === 'baseline_mismatch') change.sections = changed;
+  else if (change.kind === 'new_version' && change.summary.includes(body_missing_note)) { change.sections = changed; change.summary = change.summary.replace(body_missing_note, parts_note(changed)); }
+  return change;
+}
 export function compare_fr_snapshot(source: FrWatchSource, prev: FrWatchSnapshot | null, next: FrWatchSnapshot): FrWatchChange[] {
   const base = { source_id: source.id, label: source.label, url: source.url };
   if (source.kind === 'eu_act') {
@@ -176,7 +190,7 @@ export function compare_fr_snapshot(source: FrWatchSource, prev: FrWatchSnapshot
     const keys = inexact ? [] : [...new Set([...Object.keys(prev.parts), ...Object.keys(next.parts)])];
     const changed_keys = keys.filter(k => prev.parts[k] !== next.parts[k]).sort(part_order);
     const changed = changed_keys.map(part_name);
-    return [{ ...base, kind: 'new_version', sections: changed, summary: `새 통합본 ${version_date(next.version)}(이전 ${version_date(prev.version)})${inexact ? ' · 판본 본문을 받지 못해 바뀐 곳을 특정하지 못함 — 링크에서 직접 확인' : changed.length ? ` · 바뀐 곳: ${list(changed)}` : ' · 조항 본문은 그대로(서식·주석만)'} · 라벨 규칙 반영 여부 확인`, fingerprint: [next.version ?? '', ...changed_keys.map(k => `${k}:${next.parts[k] ?? '-'}`), `이전 ${prev.checked_at}`, prev.version ?? '', ...changed_keys.map(k => `${k}:${prev.parts[k] ?? '-'}`)].join('|') }];
+    return [{ ...base, kind: 'new_version', sections: changed, summary: `새 통합본 ${version_date(next.version)}(이전 ${version_date(prev.version)}) · ${inexact ? body_missing_note : parts_note(changed)} · 라벨 규칙 반영 여부 확인`, fingerprint: [next.version ?? '', ...changed_keys.map(k => `${k}:${next.parts[k] ?? '-'}`), `이전 ${prev.checked_at}`, prev.version ?? '', ...changed_keys.map(k => `${k}:${prev.parts[k] ?? '-'}`)].join('|') }];
   }
   if (!prev) return [];
   if (source.kind === 'ec_guidance') {

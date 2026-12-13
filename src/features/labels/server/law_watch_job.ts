@@ -11,7 +11,7 @@ import type { LawReviewInput } from '../services/law_change_review';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { compare_snapshot, law_watch_sources } from '../services/law_watch.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { compare_fr_snapshot, fr_watch_sources } from '../services/law_watch_fr.ts';
+import { compare_fr_snapshot, fr_watch_sources, with_changed_parts } from '../services/law_watch_fr.ts';
 
 type Run<S, C> = { snapshots: Partial<Record<string, S>>; changes: C[] };
 export type LawWatchJobDeps = {
@@ -78,7 +78,8 @@ export function rebase_run(fresh: WatchStateRow[], latest: WatchStateRow[], orig
     for (const change of found) {
       const first = original.find(o => o.change.source_id === change.source_id && pair_key(o.change) === pair_key(change))?.change;
       if (first?.excerpts?.length && !change.excerpts?.length) change.excerpts = first.excerpts;
-      if (first && change.kind === 'baseline_mismatch' && !change.sections.length) change.sections = first.sections;
+      // 처음 비교에서 두 판 본문을 받아 채운 바뀐 곳(과 그에 맞춘 요약)도 같은 쌍이면 그대로 쓴다 — 발췌는 붙는데 요약만 "특정하지 못함"으로 남지 않게(6차 검토)
+      if (first && !change.sections.length && first.sections.length) { change.sections = first.sections; change.summary = first.summary; }
       if (!change.excerpts?.length && fr?.kind === 'eu_act' && (change.kind === 'new_version' || change.kind === 'baseline_mismatch')) {
         const old_version = (prev as { version?: string | null } | null)?.version, new_version = (mine.snapshot as { version?: string | null }).version;
         const old_celex = prev ? (old_version ?? fr.celex) : (fr.baseline ?? fr.celex), new_celex = new_version ?? fr.celex;
@@ -151,7 +152,7 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
     for (const r of again.refetch) {
       const got = deps.act_excerpts ? await deps.act_excerpts(r.source_id, r.old_celex, r.new_celex).catch(() => null) : null;
       if (got?.list.length) r.change.excerpts = got.list;
-      if (got && r.change.kind === 'baseline_mismatch' && !r.change.sections.length) r.change.sections = got.changed;
+      if (got) with_changed_parts(r.change, got.changed);
     }
     const again_changes = again.changes.map(c => c.change);
     const again_notices: WatchNoticeRow[] = again.changes.flatMap(c => notice_rows(c.country, [c.change], now, deps.hash));

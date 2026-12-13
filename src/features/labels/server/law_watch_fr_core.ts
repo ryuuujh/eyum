@@ -7,7 +7,7 @@
 // - 2026-12-13(feature_spec §124): EU 법령이 바뀌었다고 알릴 때 이전 판(지난 기록의 판, 첫 실행이면 라벨 규칙 대조 판) 본문도 받아 바뀐 조·부속서의 이전·이후 발췌를 붙인다.
 //   [확인] 근거가 인용한 조·부속서를 먼저 고른다. 이전 판을 받지 못하면 발췌 없이 알린다. 소비법은 조항 본문을 기록에 남겨 다음 변경 때 발췌한다.
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시(law_watch_core.ts와 같은 방식)
-import { act_parts, cellar_url, compare_fr_snapshot, ec_guidance_items, fr_watch_sources, fr_watch_sparql_url, legifrance_article_key, legifrance_consumer_code, legifrance_targets, parse_sparql_latest, part_name, part_order, sparql_latest_query } from '../services/law_watch_fr.ts';
+import { act_parts, cellar_url, compare_fr_snapshot, with_changed_parts, ec_guidance_items, fr_watch_sources, fr_watch_sparql_url, legifrance_article_key, legifrance_consumer_code, legifrance_targets, parse_sparql_latest, part_name, part_order, sparql_latest_query } from '../services/law_watch_fr.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { act_number, cited_parts, excerpt_pair, pick_excerpts, review_targets } from '../services/law_change_review.ts';
 import type { ChangeExcerpt } from '../services/law_change_review';
@@ -56,19 +56,28 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
         // 2026-12-13(PR #59 5차 검토 ②): 그렇게 대신 받은 원문(원법) 본문은 요청한 판의 본문이 아니다. 기록에 body_missing으로 표시하고,
         //  그 본문으로는 발췌·AI 정리를 만들지 않으며 바뀐 조·부속서도 적지 않는다(판이 바뀌었다는 알림만 — compare_fr_snapshot).
         const headers = { Accept: 'application/xhtml+xml, text/html', 'Accept-Language': 'fra' };
-        let exact = true;
-        const html = version ? await deps.fetch_text(cellar_url(version), headers).catch(() => { exact = false; return deps.fetch_text(cellar_url(a.celex), headers); }) : await deps.fetch_text(cellar_url(a.celex), headers);
-        const parts = act_parts(html);
-        if (!Object.keys(parts).length) throw new Error('Cellar 본문에서 조·부속서를 찾지 못함');
-        const next: FrWatchSnapshot = { source_id: a.id, checked_at: seen, version, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, deps.hash(v)])), items: [], ...(exact ? {} : { body_missing: true }) };
+        // 2026-12-13(PR #59 6차 검토 ①): 새 판 본문과 원법 본문을 모두 받지 못해도(또는 받은 본문에서 조·부속서를 찾지 못해도) 판이 바뀐 것은
+        //  목록(SPARQL)으로 이미 확인된 사실이다. 예전에는 여기서 예외로 빠져 "읽기 실패" 알림만 남고 기록은 이전 판 그대로여서,
+        //  다음 확인 전에 목록이 이전 판으로 돌아오면 그 변경은 끝내 알림으로 남지 않았다. 이제 본문 없이(body_missing, parts 비움) 판본 변경을 알리고 기록을 새 판으로 넘긴다.
+        //  알릴 변경이 없는 경우(첫 실행인데 최신 판이 대조 판과 같음)는 전처럼 읽기 실패로 두어 다음 실행이 본문을 다시 받는다.
+        let exact = true, parts: Record<string, string> | null = null, body_error: unknown = null;
+        try {
+          const html = version ? await deps.fetch_text(cellar_url(version), headers).catch(() => { exact = false; return deps.fetch_text(cellar_url(a.celex), headers); }) : await deps.fetch_text(cellar_url(a.celex), headers);
+          const got = act_parts(html);
+          if (!Object.keys(got).length) throw new Error('Cellar 본문에서 조·부속서를 찾지 못함');
+          parts = got;
+        } catch (error) { body_error = error; exact = false; }
+        const next: FrWatchSnapshot = { source_id: a.id, checked_at: seen, version, parts: parts ? Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, deps.hash(v)])) : {}, items: [], ...(exact ? {} : { body_missing: true }) };
         const found = compare_fr_snapshot(a, before ?? null, next);
+        if (!parts && !found.length) throw body_error;
         if (found.length) {
           // 이전 판: 지난 기록의 판(통합본이 없었으면 원문), 첫 실행이면 라벨 규칙 대조 판(없으면 원문)
           const old_celex = before ? (before.version ?? a.celex) : (a.baseline ?? a.celex);
-          const excerpts = exact && old_celex !== (version ?? a.celex) ? await act_excerpts(a, old_celex, parts, headers, deps).catch(() => null) : null;
+          const excerpts = exact && parts && old_celex !== (version ?? a.celex) ? await act_excerpts(a, old_celex, parts, headers, deps).catch(() => null) : null;
           for (const c of found) {
             if (excerpts?.list.length) c.excerpts = excerpts.list;
-            if (excerpts && c.kind === 'baseline_mismatch' && !c.sections.length) c.sections = excerpts.changed;
+            // 두 판 본문을 실제로 받았을 때만 바뀐 곳을 채운다(본문 없는 지난 기록과의 비교였어도 이번에 두 판을 받았으면 적는다)
+            if (excerpts) with_changed_parts(c, excerpts.changed);
           }
         }
         changes.push(...found);
