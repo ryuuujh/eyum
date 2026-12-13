@@ -8,11 +8,11 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ResponseInputContent } from "openai/resources/responses/responses";
 import { z } from "zod";
-import { align_tables_to_source, apply_frames, body_pt, break_at_source_pages, clean_text, original_font_scale, restore_table_cells, signature_label_line, unclear_mark, without_lone_table_frames, with_table_layout, type DocBlock, type TableLayout } from "./coa_document";
+import { merge_twin_lines, align_tables_to_source, apply_frames, body_pt, clean_text, original_font_scale, restore_table_cells, signature_label_line, unclear_mark, without_lone_table_frames, with_table_layout, type DocBlock, type TableLayout } from "./coa_document";
 import { language_english, source_languages } from "./coa_languages";
 
 export const ai_provider = "OpenAI";
-export const ai_model = process.env.OPENAI_MODEL?.trim() || "gpt-5.5";
+export const ai_model = process.env.OPENAI_MODEL?.trim() || "gpt-6.2-sol";
 
 export function ai_status() {
   const has_key = Boolean(process.env.OPENAI_API_KEY?.trim());
@@ -47,6 +47,7 @@ Accuracy of test data matters more than fluency. Rules:
 - Keep the order of test items and the column structure of every table (same number of columns as the original).
 - The file may bundle pages that are not a test report (self-declarations, cover pages, letters, attachments, labels). Translate EVERY page from the first page to the last, in page order. Never skip, merge or summarize a page, even if it is not a Certificate of Analysis.
 - If text is illegible, cut off or ambiguous, do not guess: keep what you can read where it is and put "${unclear_mark}" exactly where the unreadable part is, in reading order (e.g. "12${unclear_mark}" when "12" is readable and the unit after it is covered, "${unclear_mark} mg/kg" when the number before the unit is covered, "${unclear_mark}" alone when nothing is readable). This marker is a fixed Korean code: copy it exactly as "${unclear_mark}" in every language and never translate it.
+- One rule for every kind of text (words, names, numbers, addresses, codes, anything): if you can read it, read it and do not mark it, however the page looks (tilted, rotated, photographed, small). Mark only what you cannot actually read and would have to guess — there, never write the guess as if it were read: keep the part you can read and put "${unclear_mark}" in place of the rest (e.g. "Hotline: 085 ${unclear_mark}"). Never fill in a value from memory or from what such documents usually contain — copy only what is printed.
 - Write each translation only in the target language and its normal script. Never leave source-language words or Chinese characters (Hanja/Kanji) in it (e.g. Korean "판정" must not become "判定" in English); only proper nouns copied exactly from the original may keep their script.
 - For a signature / stamp / seal area, output one block of kind "signature" whose source is the label printed next to it exactly as written (e.g. "Signature & Seal:") and whose target is the translation of that label, like any other label. Do not describe or transcribe the handwriting, stamp or seal image itself.
   A signature label that is a cell of a table (e.g. a "Signature / date" cell next to "Approved by" in an authorization table) is NOT a signature block: keep it, and the blank cell after it, as ordinary cells in that table row.
@@ -199,7 +200,8 @@ export async function translate_document(input: { text: string | null; file: { b
   // 서명 줄이 표 안으로 돌아가 표 하나만 남은 상자는 뺀다
   const restored = without_lone_table_frames(align_tables_to_source(restore_table_cells(framed, input.text), input.text));
   // 원본 쪽이 바뀌는 칸에 쪽 나누기 (2026-12-11 담당자 요청 — 번역본도 원본과 같은 자리에서 쪽이 바뀌게). 쪽 번호가 있을 때(AI가 원본 PDF를 직접 읽음)만
-  return { blocks: break_at_source_pages(with_table_layout(restored, table_layout)), source_language };
+  // 두 언어로 나란히 찍힌 같은 줄(번역이 같은 이어진 두 줄)은 한 칸으로 (2026-12-12). 쪽 나누기를 붙이기 전에 — 쪽이 갈리는 칸은 합치지 않는다
+  return { blocks: merge_twin_lines(with_table_layout(restored, table_layout)), source_language };
 }
 
 /** 스캔 PDF·사진의 글자를 원문 그대로 받아 적는다 (원본 파일 전송) */
@@ -215,7 +217,7 @@ export async function ocr_document(bytes: Uint8Array, mime: string) {
           file_input(bytes, mime),
           {
             type: "input_text",
-            text: `Transcribe this laboratory Certificate of Analysis exactly as written, in its original language. Do not translate.\n- One line per printed line. For table rows, separate cells with " | ".\n- Copy numbers, units, symbols, codes and dates character for character.\n- Where text is illegible or uncertain, do not guess: keep the readable part and write "${unclear_mark}" exactly where the unreadable part is (e.g. "12${unclear_mark}" when only the end is covered).\n- For signatures or stamps write only "[Signature / Seal]".\nOutput only the transcription.`,
+            text: `Transcribe this laboratory Certificate of Analysis exactly as written, in its original language. Do not translate.\n- One line per printed line. For table rows, separate cells with " | ".\n- Copy numbers, units, symbols, codes and dates character for character.\n- Where text is illegible or uncertain, do not guess: keep the readable part and write "${unclear_mark}" exactly where the unreadable part is (e.g. "12${unclear_mark}" when only the end is covered).\n- One rule for every kind of text: if you can read it, write it and do not mark it, however the page looks (tilted, rotated, photographed, small). Mark only what you cannot actually read and would have to guess, and never fill in a value from memory.\n- For signatures or stamps write only "[Signature / Seal]".\nOutput only the transcription.`,
           },
         ],
       },
