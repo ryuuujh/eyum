@@ -5451,14 +5451,6 @@ html:has(.dialog[open]) {
   line-height: 1.4;
 }
 
-/* 번역문 수정 화면의 대조 줄도 문서 화면과 같은 높이로 (2026-12-13 담당자 요청 — 범위 안내 한 줄이 문서 화면보다 두꺼웠음):
-   범위 안내뿐이면 12px 한 줄. 고칠 곳·직접 확인·한국어 뜻 단추가 있으면 그 전 높이 그대로 */
-.notice_slim:not(:has(.source_check, .gloss_side)) {
-  padding: 0 .75rem;
-  background: var(--color_surface);
-  line-height: 12px;
-}
-
 .notice_float > .preview_note {
   width: fit-content;
   max-width: calc(100% - 1rem);

@@ -3874,7 +3874,7 @@ export function TranslationPane({
           {/* 대조 줄은 늘 보인다: 글자 원본은 초록·빨강·주황, 그림 원본은 회색 '원본 파일과 비교하지 못함' */}
           {/* 대조 줄과 펜 도구 줄을 한 묶음으로 번역본 칸 위쪽에 붙인다 (2026-12-10 담당자 요청 — 펜 도구 줄도 위에 고정, 따로 붙이면 둘이 겹침) */}
           <div className={styles.notice_stack}>
-          <div className={`${styles.notice_bar} ${styles.notice_slim}`} style={{ borderRadius: 0 }}>
+          <div className={styles.notice_bar} style={{ borderRadius: 0 }}>
             <span className={styles.check_bar}>
               {/* 같은 실수를 두 번 세지 않게: 원본 파일과 비교한 결과에 다른 곳이 있으면 그 표시('원본 파일과 다른 값')만 보여 주고,
                   원본 파일 비교가 불가능하거나(사진 원본) 거기서 다른 곳이 없을 때만 칸 단위 표시를 보여 준다. 표 안의 빨간 칸 표시는 그대로 */}
