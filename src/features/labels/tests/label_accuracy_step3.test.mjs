@@ -131,5 +131,7 @@ test('실제 부착용 미리 판정: 시트에서 자리표시로 그려질 빈
   assert.deepEqual(placeholder_rows(rows,null),['제조원','조리 방법','영양성분'],'영양표가 없으면 영양 줄 자체가 자리표시');
   assert.deepEqual(placeholder_rows(rows.filter(r=>r.key!=='manufacturer'&&r.key!=='directions'),{rows:[{ko:'열량',value:'1 kJ'}]}),[]);
   assert.ok(src('components/label_workspace.tsx').includes('placeholder_rows(export_rows,nutrition)'),'시트와 같은 줄·같은 영양 모델');
-  assert.ok(src('components/label_sheet.tsx').includes('!(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === \'allergens\' && row.status === \'candidate\' && !row.text.trim())'),'시트의 숨김 규칙과 같음');
+  // 2026-12-13: 알레르기 줄은 원재료 칸 안에 이어 붙고(빈 확인 완료 줄은 안 보임, 미확인 빈 줄은 자리표시) — placeholder_rows와 같은 규칙
+  assert.ok(src('components/label_sheet.tsx').includes("!(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && (Boolean(ingredients_row) || (row.status === 'candidate' && !row.text.trim())))"),'시트의 숨김 규칙과 같음');
+  assert.ok(src('components/label_sheet.tsx').includes("allergens_row && (allergens_row.text.trim() || allergens_row.status !== 'candidate') ? allergens_row : null"),'원재료 칸 안 자리표시 규칙');
 });

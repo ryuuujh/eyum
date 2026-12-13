@@ -18,8 +18,8 @@ import { row_untranslated } from '../services/meaning_display';
 import { untranslated_row_keys, make_guard, apply_selective_translation, sync_original_rows, should_auto_request, auto_fingerprint, type AutoState } from '../services/saved_translation';
 import { build_meaning_request, meaning_request_has_work, apply_meaning_results, merge_back, type MeaningResult } from '../services/meaning_request';
 import { reconcile_source } from '../services/source_reconcile';
-import { final_save_blockers, final_blocker_message, allergen_omission_lines, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
-import { output_checks, output_check_problems, gluten_free_claim, storage_is_conditional, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, sg_nip_duty_none_only, sg_nip_omit, type OutputCheckId } from '../services/output_checks';
+import { final_save_blockers, final_blocker_message, allergen_line_conflicts, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
+import { output_checks, output_check_problems, gluten_free_claim, has_organic, storage_is_conditional, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, sg_nip_duty_none_only, sg_nip_omit, type OutputCheckId } from '../services/output_checks';
 import { actual_print_gate, actual_print_preview, placeholder_rows, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
 import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
@@ -289,7 +289,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, manufacturer, alc
   const storage_conditional=country_code?storage_is_conditional(country_code,pack,context?.output_checks,selected?.fields.find(f=>f.key==='product.storage_condition'&&f.status==='confirmed'&&f.usable)?.raw):pack==='outer';
   const empty_conditional=conditional_row_keys(pack,storage_conditional).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
   const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks,storage_conditional):[];
-  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])}):[];
+  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),organic:selected?has_organic(selected.components):false}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
@@ -682,7 +682,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, manufacturer, alc
   // 2026-12-10(최유진): FR은 원재료 목록 강조로, SG는 알레르기 줄의 Contains 문구로 직접 함유를 확인한다.
   const gate_rows=(output?.draft??live_draft??draft)?.rows;
   // 2026-12-10(2단계): SG도 원재료 목록에 알레르기 이름이 있어야 한다(식품규정 5(4)(b)(vii)) — Contains 줄 검사와 함께 본다.
-  const allergen_omissions=selected&&country_code?(country_code==='fr'?fr_ingredient_emphasis_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g):[...allergen_omission_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='allergens')?.text,g=>allergen_ko[g]??g,'sg'),...sg_ingredient_allergen_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g)]):[];
+  /* 2026-12-13: 두 나라 모두 "Contains" 줄 없음 — 원재료 줄(FR 강조·SG 이름)을 보고, 알레르기 줄은 직접 함유를 혼입 가능·미함유로 적은 모순만 본다(allergen_line_conflicts) */
+  const allergen_omissions=selected&&country_code?[...(country_code==='fr'?fr_ingredient_emphasis_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g):sg_ingredient_allergen_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g)),...allergen_line_conflicts(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='allergens')?.text,g=>allergen_ko[g]??g,country_code)]:[];
   const untranslated_rows=country_code?((output?.draft??live_draft??draft)?.rows??[]).filter(r=>!form_rows.has(r.key)||r.key==='origin')   /* 2026-12-12: 제조원은 라벨에서 빼므로 번역 확인 대상 아님 */.filter(r=>row_untranslated(r,country_code)).map(r=>r.label_ko):[];
   const allergen_suspicions=selected&&country_code?allergen_summary(selected,country_code,ai_result).unresolved:[];
   // 2026-12-10(2단계): FR 개별포장은 영양성분표가 필수(EU 1169/2011 제9조 제1항(l)) → 수치를 낼 수 없으면 최종 저장을 막는다(부속서 V 면제는 자동 판정하지 않음).

@@ -43,8 +43,8 @@ test('2 법정 알레르기 목록 분류: 토마토·돼지고기 등 한국 �
   assert.ok(s.non_mandatory.some(x=>x.includes('토마토')&&x.includes('의무 표시 대상 아님')),s.non_mandatory.join('|'));
   assert.ok(!s.direct.some(g=>g.group==='tomato'));assert.ok(s.direct.some(g=>g.group==='soy'),'등록값은 그대로');
   const r=deterministic_allergen_row(p,c,{key:'allergens',title:'a',label_ko:'알레르기',text:'',meaning:null,status:'pending',reason:''});
-  // 2026-12-10: FR은 직접 함유를 원재료 목록 강조로만 밝혀 알레르기 줄이 비고, SG는 Contains: soybean.
-  assert.ok(r&&!/tomat/i.test(r.text)&&(c==='fr'?r.text==='':/soybean/i.test(r.text)),r?.text);
+  // 2026-12-13: 두 나라 모두 직접 함유는 원재료 목록 강조로만 밝혀 알레르기 줄이 빈다(SG Contains 줄 없음).
+  assert.ok(r&&!/tomat/i.test(r.text)&&r.text==='',r?.text);
   // 알 수 없는 이름은 계속 분류 미확인 경고
   assert.ok(allergen_summary(solo([ing('이상한것','x',['굼벵이'])]),c,null).issues.some(x=>x.includes('분류 미확인')));
  }
@@ -120,7 +120,7 @@ test('8 allergen_status 확인 완료: 모든 원재료가 confirmed·not_applic
  assert.ok(allergen_summary(part,'sg',null).issues.some(x=>x.includes('원재료별 알레르기 정보 없음')));
  const missing=one([ing('쌀','Rice',[],undefined)],cross_na);assert.equal(allergen_summary(missing,'sg',null).status_cleared,false);
  // 화면: 비운 알레르기 줄은 미리보기에 표시하지 않는다(소스 검사)
- assert.ok(src('components/label_sheet.tsx').includes("!(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())"));
+ assert.ok(src('components/label_sheet.tsx').includes("!(row.key === 'allergens' && (Boolean(ingredients_row) || (row.status === 'candidate' && !row.text.trim())))"),'2026-12-13: 알레르기 줄은 원재료 칸 안에(원재료 줄이 없을 때만 따로)');
 });
 // 2026-12-12(담당자 결정): 조리 방법은 외박스에도 개별포장과 같은 값을 채운다. 보관은 그대로 외박스 직접 입력.
 test('9 외박스 보관·조리: 보관은 개별포장 기준 값이라 외박스에 자동 적용하지 않고 이유를 안내, 조리 방법은 외박스에도 같은 값',()=>{
@@ -144,14 +144,14 @@ test('직접 함유와 겹치는 혼입 가능은 라벨에서 빼고, 한국어
  const blank={key:'allergens',title:'a',label_ko:'알레르기',text:'',meaning:null,status:'pending',reason:''};
  const only=solo([ing('간장','Soy sauce',['대두'],'confirmed')],r=>conf(r,cross_key(r),'대두, 토마토'));
  const s=allergen_summary(only,'sg',null);
- assert.equal(s.cross[0].text,null,'대두는 이미 Contains, 토마토는 SG 표시 목록 밖');
- assert.equal(deterministic_allergen_row(only,'sg',blank).text,'Contains: soybean.');
+ assert.equal(s.cross[0].text,null,'대두는 이미 직접 함유, 토마토는 SG 표시 목록 밖');
+ assert.equal(deterministic_allergen_row(only,'sg',blank).text,'','2026-12-13: Contains 줄 없음(원재료 줄 강조)');
  assert.equal(allergen_meaning_ko('sg',s),'함유: 대두');
  assert.deepEqual(duplicate_cross_groups(s),['soy'],'검토 결과 참고는 남김');
  assert.ok(s.non_mandatory.some(x=>x.includes('토마토')));
  const mixed=solo([ing('간장','Soy sauce',['대두'],'confirmed')],r=>conf(r,cross_key(r),'대두, 밀'));
  const m=allergen_summary(mixed,'sg',null),f=allergen_summary(mixed,'fr',null);
- assert.equal(deterministic_allergen_row(mixed,'sg',blank).text,'Contains: soybean.\nMay contain: wheat.');
+ assert.equal(deterministic_allergen_row(mixed,'sg',blank).text,'May contain: wheat.');
  assert.equal(f.cross[0].text,'Peut contenir : blé.','FR도 원재료에 있는 soja는 뺌');
  assert.equal(allergen_meaning_ko('sg',m),'함유: 대두 / 혼입 가능: 밀');
  assert.equal(allergen_meaning_ko('fr',f),'혼입 가능: 밀','FR 직접 함유는 원재료 줄 굵게라 알레르기 줄 뜻에 없음');

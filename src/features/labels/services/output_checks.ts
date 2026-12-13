@@ -11,7 +11,7 @@ import { conditional_row_keys } from './review_display.ts';
 // 2026-12-11(최유진, 담당자 요청): Triman·Info-tri 포장 표시(fr_triman — 포장 인쇄물이라 라벨에서 만들지 않음), 스티커가 기존 표시를 가리지 않음(sticker_no_cover — 라벨 출력에서 확인할 일 아님),
 //  가장 큰 면 80 cm² 미만(fr_small_pack — 혜윰 포장에 해당 없음, FR 글자 높이는 늘 1.2 mm)을 뺐다. 예전 저장본에 남은 이 키는 읽어도 쓰지 않는다.
 export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_nip_duty_none' | 'sg_nip_duty_yes' | 'sg_date_mark' | 'na_instructions' | 'na_storage' | 'sg_allergen_list' | 'fr_allergen_emphasis' | 'fr_primary_origin'
-  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims';
+  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims' | 'organic_terms';
 // group = 같은 묶음 안에서 하나만 고르는 항목(라디오). 필수 묶음은 하나를 골라야 통과한다.
 // note: 설명(label)을 짧게 두고 세부 예외는 근거 아래 작은 글씨로 보인다(2026-12-12, SG 넣은 물).
 // quiet = 선택 확인이지만 줄 옆 표시에서 "선택 n"으로 세지 않는다(하지 않아도 끝난 상태인 확인: SG 영양정보 패널 빼기).
@@ -21,7 +21,13 @@ export type OutputCheck = { id: OutputCheckId; title: string; label: string; bas
 // gluten_free_claim = 제품명(등록 영문·한글명, 미리보기 제품명 줄)에 글루텐 프리 표시(gluten·글루텐·"GF")가 있음 → 글루텐 프리 표시 요건 확인을 보인다.
 // sg_nip_duty_none = 담당자가 SG 영양정보 패널 "표시 의무 없음"을 골랐음 → 이때만 "영양정보 패널 빼기" 확인을 보인다.
 // storage_conditional = 개별포장 보관 방법이 조건부인지(storage_is_conditional). 외박스는 늘 조건부.
-export type OutputCheckContext = { sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean; storage_conditional?: boolean };
+export type OutputCheckContext = { sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean; storage_conditional?: boolean; organic?: boolean };
+// 2026-12-13(담당자 결정): 원재료(하위 원재료 포함)에 유기농 표기(유기농·organic·biologique 또는 유기 표시)가 있으면 유기 인증 확인을 보인다. inorganic·organic acid(유기산)는 유기농 표기가 아니므로 제외.
+type OrganicItem = { name: string; name_en?: string | null; origin?: string | null; is_organic?: boolean; children: OrganicItem[] };
+export function has_organic(components: { ingredients: OrganicItem[] }[]): boolean {
+  const hit = (i: OrganicItem): boolean => Boolean(i.is_organic) || /유기농|\borganic\b(?!\s+acids?\b)|\bbiologiques?\b/i.test(`${i.name} ${i.name_en ?? ''} ${i.origin ?? ''}`) || i.children.some(hit);
+  return components.some(c => c.ingredients.some(hit));
+}
 // 2026-12-12(담당자 질문): "GF" 같은 약어도 글루텐 프리 표시로 본다.
 export function gluten_free_claim(names: unknown[]): boolean {
   return names.some(n => typeof n === 'string' && /gluten|글루텐|\bGF\b/i.test(n));
@@ -227,11 +233,12 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 2026-12-13(담당자 요청): SG 알레르기 줄 [확인] — 식품규정 5(4)(ea) 8개 항목에 포함되는 원재료가 있으면 별도 기재.
   // 원문 확인: SSO 식품규정 5(4)(ea)·(b)(vii) · SFA 라벨 가이드(2025-11) (A)3 Table 2·"Contains" statement. 연체동물은 Table 2에 따라 (iv) 어류에 포함.
   // 2026-12-13(담당자 요청): 설명을 쉬운 말로 바꾸고 8개 항목을 접지 않고 본문에 늘 보이게 했다(note에는 표기 예만).
+  // 같은 날 담당자 결정: 별도 "Contains" 줄을 없애고 원재료 줄 안에서 굵게·밑줄로 표시한다(5(4)(ea)는 표시만 요구, 문구 형식 지정 없음).
   if (country === 'sg') out.push({ id: 'sg_allergen_list', title: '과민반응 식품 표시 확인', required: true,
     label: '원재료 중 아래 8개 항목(밀·대두·우유 등)에 해당하는 것이 있으면'
       + ' · 원재료 줄: 무엇인지 알 수 있는 이름으로 적혀 있는지 확인(예: 땅콩기름은 "vegetable oil"이 아니라 "peanut oil", 대두 추출물은 "seasoning"이 아니라 "soybean extract")'
-      + ' · Contains 줄: 그 알레르기 이름이 원재료 줄 바로 뒤에 적혀 있는지 확인(예: "Contains: soybean.")'
-      + ' · 교차오염(같은 시설 등)은 Contains가 아니라 "May contain"으로만 표시'
+      + ' · 원재료 줄에서 그 알레르기 이름이 굵게·밑줄로 강조됐는지 확인(앱이 강조한 이름이 맞는지)'
+      + ' · 교차오염(같은 시설 등)은 원재료 줄 끝의 "May contain"으로만 표시'
       + ' · (i) 글루텐 함유 곡류: 밀·호밀·보리·귀리·스펠트와 그 교배종·가공품'
       + ' · (ii) 갑각류·그 가공품: 가재·새우·바닷가재·게'
       + ' · (iii) 알류·그 가공품: 닭·오리·칠면조·메추리·거위 등의 알'
@@ -247,12 +254,20 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   if (country === 'fr') out.push({ id: 'fr_allergen_emphasis', title: '알레르기 표시 확인', required: true,
     label: [
       '아래 14종에서 나온 원재료는 원재료 줄에 부속서 II 이름과 분명히 연결되게 기재(예: "sauce soja (soja, blé)")',
-      '그 이름을 원재료 줄에서 굵게 등으로 강조(앱이 굵게 표시한 이름이 맞는지 확인)',
+      '그 이름을 원재료 줄에서 굵게·밑줄로 강조(앱이 강조한 이름이 맞는지 확인)',
       '같은 알레르기 원료에서 나온 원재료가 여럿이면 각각 표시',
       '14종: 글루텐 함유 곡류(밀·호밀·보리·귀리·스펠트 등)·갑각류·알·어류·땅콩·대두·우유(유당 포함)·견과류 8종·셀러리·겨자·참깨·아황산류(10 mg/kg 초과)·루핀·연체동물',
     ].join(' · '),
     note: '부속서 II 제외 예: 밀 원료 포도당 시럽(덱스트로스 포함)·말토덱스트린, 보리 원료 포도당 시럽, 증류주(에틸알코올 포함) 제조용 곡물, 완전 정제 대두유·대두 지방 · 견과류 8종: 아몬드·헤이즐넛·호두·캐슈·피칸·브라질너트·피스타치오·마카다미아',
     basis: 'EU 1169/2011 제21조 제1항 · 부속서 II' });
+  // 2026-12-13(담당자 결정 — 회사 전성분표에 유기농 표시 없음): 유기 인증서가 없으면 유기농 표기를 뺀다.
+  //  원문 확인: EU 2018/848 제30조 제2항·제5항(관보 원문) — 유기 규정에 맞지 않는 제품·원재료에 유기 용어 금지, 원재료 목록에만 쓰면 유기 원재료 비율 총합 표시.
+  //  싱가포르 식품규정 9(5)(SSO 현행본) — Codex GL 32-1999 6.3절에 맞는 인증 시스템의 유기 인증이 있을 때만 "organic".
+  if (ctx.organic) out.push({ id: 'organic_terms', title: '유기농 표기', required: true,
+    label: country === 'fr'
+      ? '유기농 인증서(EU 유기 규정 2018/848 기준)가 없으면 원재료 줄에서 "biologique"를 뺀다 · 인증서가 있으면 원재료 줄에 유기 원재료 비율 총합을 함께 기재'
+      : '유기농 인증서(Codex 유기 지침 GL 32-1999 6.3절 기준 인증 시스템)가 없으면 원재료 줄에서 "Organic"을 뺀다',
+    basis: country === 'fr' ? 'EU 2018/848 제30조 제2항·제5항' : '싱가포르 식품규정 9(5)' });
   // 2026-12-13(원문 확인: EU 1169/2011 제26조 제3항·제2조 제2항 (q), 시행규칙 2018/775 제2·3조): FR 원산지 줄(Origine : Corée)을 표시하므로
   // 주원료 원산지가 한국과 다르면 주원료 원산지도 밝혀야 한다. 주원료 판단(50% 초과·제품명과 연결)과 실제 원산지는 담당자가 확인한다.
   if (country === 'fr') out.push({ id: 'fr_primary_origin', title: '주원료 원산지 표시', required: true,
@@ -308,7 +323,7 @@ export const check_row_keys: Partial<Record<OutputCheckId, string>> = {
   sg_drained_weight: 'net_weight',
   compound_ingredients: 'ingredients', fr_quid: 'ingredients', additive_statements: 'ingredients', sg_added_water: 'ingredients', sg_ingredient_names: 'ingredients', fr_ingredient_names: 'ingredients',
   fr_date_ddm: 'expiry_date', fr_date_dlc: 'expiry_date', sg_date_mark: 'expiry_date',
-  sg_allergen_list: 'allergens', fr_allergen_emphasis: 'allergens', fr_primary_origin: 'origin',
+  sg_allergen_list: 'ingredients', fr_allergen_emphasis: 'ingredients', organic_terms: 'ingredients', fr_primary_origin: 'origin',   // 2026-12-13: 알레르기는 원재료 줄 안 표시
   na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition', sg_nip_duty_none: 'nutrition', sg_nip_duty_yes: 'nutrition',
 };
 export const check_fallback_row = 'product_name';

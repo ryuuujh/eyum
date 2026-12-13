@@ -13,7 +13,7 @@ test('FR 개별포장: 제품명·원재료·기한 줄 확인은 미리보기�
   const checks=output_checks('fr','unit',{sg_nutrition_held:false,frozen:true});
   const {rows,panel}=split_output_checks(checks,all_keys);
   assert.deepEqual(ids(rows.product_name),['food_name','fr_prohibited_claims','fr_quick_frozen']);
-  assert.deepEqual(ids(rows.ingredients).sort(),['additive_statements','compound_ingredients','fr_ingredient_names','fr_quid']);
+  assert.deepEqual(ids(rows.ingredients).sort(),['additive_statements','compound_ingredients','fr_allergen_emphasis','fr_ingredient_names','fr_quid'],'2026-12-13: 알레르기 확인도 원재료 줄');
   assert.deepEqual(ids(rows.expiry_date),['fr_date_ddm','fr_date_dlc']);
   assert.deepEqual(ids(panel),[]);
   assert.equal(ids(Object.values(rows).flat()).length+panel.length,checks.length,'빠지거나 겹치는 항목 없음');

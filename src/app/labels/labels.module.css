@@ -302,3 +302,6 @@
 .law_raw > summary { cursor: pointer; color: var(--color_muted); }
 .law_actions { display: flex; align-items: center; gap: var(--space_3); margin-top: var(--space_2); }
 .badge_muted { background: rgb(15 23 42 / .06); color: var(--color_muted); }
+
+/* 2026-12-13(담당자 결정): 원재료 줄 안의 알레르기 이름은 굵게 + 밑줄(인쇄·PDF에도 그대로) */
+.allergen_em { font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }

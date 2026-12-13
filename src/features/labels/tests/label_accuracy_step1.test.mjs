@@ -51,10 +51,11 @@ test('FR: 원재료 줄을 직접 고치면 강조가 사라져 최종 저장 �
  const edited=row(edit_draft(d,'ingredients','Comp: farine de blé tendre'),'ingredients');
  const lines=fr_ingredient_emphasis_lines(allergen_summary(p,'fr',null).direct,edited,g=>g);assert.equal(lines.length,1);assert.ok(lines[0].includes('blé')&&lines[0].includes('자동 문구로 복원'),lines[0]);
 });
-test('SG: Contains 문구는 구체 이름(wheat, walnut) · 원재료 강조 없음',()=>{
+// 2026-12-13(담당자 결정): SG도 Contains 줄 없이 원재료 줄 안에서 강조 → 직접 함유만 있으면 알레르기 줄은 빈다.
+test('SG: 직접 함유만 있으면 알레르기 줄은 비고(Contains 줄 없음) 원재료 줄 강조로 표시',()=>{
  const p=one([ing('밀가루','Wheat flour',['밀']),ing('호두','Walnut',['호두'])]);
  const r=deterministic_allergen_row(p,'sg',{key:'allergens',title:'a',label_ko:'알레르기',text:'',meaning:null,status:'pending',reason:''});
- assert.equal(r.text,'Contains: wheat, walnut.');
+ assert.equal(r.text,'');assert.ok(r.reason.includes('원재료 목록 안에 굵게·밑줄'),r.reason);
 });
 test('글루텐·견과를 분류 이름으로만 등록하면 알레르기 확인 필요(구체 이름 요청)',()=>{
  for(const c of ['fr','sg']){

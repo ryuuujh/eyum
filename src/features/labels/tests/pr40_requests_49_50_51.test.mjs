@@ -133,7 +133,7 @@ test('50 다른 정보 보존·AI와의 관계: 알레르기 등록값은 영문
  const p=eleven(r=>{r.components[2].ingredients[0].allergens=['대두','밀'];});const d=fresh(p,'sg');
  const q=build_ai_request(p,'sg'),ai={country:'sg',model:'mock',prompt_version:'v',schema_version:'v',problems:[],texts:q.texts.map(t=>({id:t.id,source:t.source,source_lang:t.source_lang,text:'Store in a cool dry place.',back_ko:t.source,uncertain:false,conflict:false,note:''})),components:q.components.map(x=>({ref:x.ref,source_name:x.name,name_text:'Comp-'+x.ref,name_back_ko:x.name,complete:true,cross:null,ingredients:x.ingredients.map(i=>({path:i.path,source:i.name,name_text:'AI-'+i.path,origin_text:i.origin?'Domestic':null,back_ko:'역-'+i.name,groups:[],uncertain:false,conflict:false,note:''}))}))};
  const after=apply_ai_result(p,d,ai),r=row(after,'ingredients');/*2026-12-10(2단계): SG 원재료 목록에 등록 알레르기 이름(식품규정 5(4)(b)(vii)) — Soy sauce에 soy는 이미 있고 wheat만 덧붙음*/assert.ok(r.text.includes('Soy sauce (wheat) (Domestic)')&&r.text.includes('Comp-')&&!/[가-힣]/.test(r.text),'AI가 오면 구성품명·원산지까지 영어로, 원재료는 등록 영문명 유지');assert.equal(row_untranslated(r,'sg'),false);
- const same=fresh(eleven(),'sg');assert.equal(row(d,'allergens').text,'Contains: soybean, wheat.','등록 알레르기 줄은 영문 원재료 후보와 무관하게 그대로(2026-12-10: 곡류는 구체 이름 wheat)');assert.equal(row(same,'allergens').text,'','등록이 없으면 비어 있음(후보가 알레르기를 만들어 내지 않음)');
+ const same=fresh(eleven(),'sg');assert.equal(row(d,'allergens').text,'','2026-12-13: 직접 함유 알레르기는 원재료 줄 안에서 굵게·밑줄로만 표시하고 별도 Contains 줄은 두지 않음');const ing_row=row(d,'ingredients'),em=(ing_row.emphasis??[]).map(e=>ing_row.text.slice(e.start,e.end));assert.ok(ing_row.text.includes('Soy sauce (wheat)'),'등록 알레르기 이름이 영문명에 없으면 덧붙임(상태 칸 없음 = 알레르기 요약과 같은 기준)');assert.deepEqual(em,['Soy','wheat'],'원재료 줄 안의 알레르기 이름만 굵게·밑줄');assert.equal(row(same,'allergens').text,'','등록이 없으면 비어 있음(후보가 알레르기를 만들어 내지 않음)');
 });
 
 // ───── 51: 액상 100 mL 영양표 ─────
@@ -150,7 +150,8 @@ test('51 0.5 L 완제품 / 100 mL 영양정보: 수정 전에는 머리가 "100 
   assert.equal(res.basis,'100mL');assert.equal(res.volume_ml,500);assert.equal(res.weight_g,null,'질량으로 환산하지 않음');assert.deepEqual(res.differences,[]);
   assert.equal(n.basis,'100 mL');
   // 2026-12-10: FR 에너지는 부속서 XIV로 다시 계산(37×4+17×(20−1)+17×3+8×1=530 kJ, 9×4+4×19+4×3+2×1=126 kcal). SG는 1회 제공량 자료가 없어 보류.
-  const want=c==='fr'?'530 kJ / 126 kcal':'120 kcal (502 kJ)';   // 2026-12-12: SG도 100 mL 기준 표시(Twelfth Schedule, 1회 제공량 불필요)
+  const want=c==='fr'?'530 kJ / 126 kcal':'124 kcal (522 kJ)';   // 2026-12-13: SG Codex 재계산(FR과의 차이 = 식이섬유 1 g × 2 kcal·8 kJ)
+    // 2026-12-12: SG도 100 mL 기준 표시(Twelfth Schedule, 1회 제공량 불필요)
   const energy=n.rows.find(r=>r.key==='energy').value;assert.equal(energy,want);
   assert.equal(n.rows.find(r=>r.key==='fat_g').value,c==='fr'?'4,0 g':'4.0 g');
   if(c==='fr')assert.equal(n.rows.find(r=>r.key==='carb_g').value,'19 g','Glucides = 탄수화물 − 식이섬유');else assert.ok(n.reasons.some(x=>x.includes('Nutri-Grade'))&&!n.display_ready,'100 mL(음료)는 Nutri-Grade 확인 사유로 검토용: '+n.reasons.join('|'));
@@ -181,7 +182,7 @@ test('51 기존 고형 100 g 표시·FR kJ/kcal(2026-12-10: 부속서 XIV 재계
  const complete=()=>{const p=mapped();p.components=p.components.slice(0,1);const c=p.components[0];c.amount=50;c.quantity=2;c.unit='g';c.nutrition.basis='100g';c.nutrition_source_confirmed=true;c.nutrition.values.kcal=200;c.nutrition.values.sodium_mg=400;c.nutrition.values.sugar_g=0;c.nutrition.values.fiber_g=0;p.net_content.confirmed={value:100,unit:'g'};p.source.nutrition.heldReasons=[];p.source.nutrition.total={...c.nutrition.values};p.source.nutrition.per100g={...c.nutrition.values};p.source.nutrition.totalWeightG=100;p.source.nutrition.eu={kj:837,salt_g:1};return p;};
  const r=review_nutrition(complete());assert.equal(r.basis,'100g');assert.equal(r.weight_g,100);assert.equal(r.volume_ml,null);
  assert.equal(review_nutrition_label(r,'fr','unit').basis,'100 g');// 원자료 kcal(200)·eu.kj(837=200×4.184)가 아니라 37×0.7+17×44.5+17×4.6=860.6 kJ, 9×0.7+4×44.5+4×4.6=202.7 kcal. SG는 제공량 자료가 없어 보류.
- assert.equal(review_nutrition_label(r,'fr','unit').rows.find(x=>x.key==='energy').value,'861 kJ / 203 kcal');assert.equal(review_nutrition_label(r,'sg','unit').rows.find(x=>x.key==='energy').value,'200 kcal (837 kJ)','2026-12-12: SG 100 g 기준 표시');
+ assert.equal(review_nutrition_label(r,'fr','unit').rows.find(x=>x.key==='energy').value,'861 kJ / 203 kcal');assert.equal(review_nutrition_label(r,'sg','unit').rows.find(x=>x.key==='energy').value,'203 kcal (861 kJ)','2026-12-13: SG 열량은 Codex CXG 2-1985 3.3.1 계수로 재계산(식이섬유 계수 없음)');
  // 부피 기준에서 질량 값(totalWeightG 등) 대조는 적용하지 않지만 고형은 그대로 대조한다
  const bad=complete();bad.source.nutrition.totalWeightG=90;assert.ok(review_nutrition(bad).differences.includes('totalWeightG'));
 });

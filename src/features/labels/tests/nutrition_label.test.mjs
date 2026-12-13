@@ -14,7 +14,7 @@ test('FR·SG 탄수화물은 식이섬유를 뺀 값 · 식이섬유가 없으�
 test('FR 폴리올·알코올 원재료가 있으면 EU 에너지 계산 보류',()=>{const n=review_nutrition_label({...good(),energy_unknown:['맛술(맛술)']},'fr','unit');assert.ok(n.rows.every(x=>x.value===null));assert.ok(n.reasons.some(x=>x.includes('폴리올·알코올')));});
 test('EU 반올림 경계 및 소금',()=>{assert.equal(eu_format('fat_g',10.5),'11 g');assert.equal(eu_format('sugar_g',.5),'<0,5 g');assert.equal(eu_format('sat_fat_g',.1),'<0,1 g');assert.equal(eu_format('salt_g',.0125),'<0,01 g');assert.equal(eu_format('salt_g',.125),'0,13 g');});
 // 2026-12-12: 식품규정 Twelfth Schedule — 1회 제공량·포장당 제공 횟수는 1회 제공량 기준 표시일 때만 필요 → 100 g 기준으로 표시. 값이 없는 선택 항목(콜레스테롤)은 줄을 뺀다.
-test('SG 100 g 기준 표시(1회 제공량 불필요) · 필수 4종 + 값 있는 선택 항목만 · 순서 유지',()=>{const r=review_nutrition_label({...good(),basis:'100g'},'sg','unit');assert.deepEqual(r.rows.map(x=>x.key),['energy','protein_g','fat_g','sat_fat_g','carb_g','sugar_g','fiber_g','sodium_mg']);assert.deepEqual(r.rows.map(x=>x.value),['200 kcal (837 kJ)','3.0 g','10.5 g','0.2 g','20.0 g','1.3 g','0.0 g','400 mg']);assert.ok(!r.reasons.some(x=>x.includes('1회 제공량')));assert.ok(!r.reasons.some(x=>x.includes('Nutri-Grade')),'고형(100 g)은 음료 아님');assert.equal(r.display_ready,true);assert.equal(r.grade,null);assert.equal(r.title,'NUTRITION INFORMATION');assert.equal(r.basis,'100 g');
+test('SG 100 g 기준 표시(1회 제공량 불필요) · 필수 4종 + 값 있는 선택 항목만 · 순서 유지',()=>{const r=review_nutrition_label({...good(),basis:'100g'},'sg','unit');assert.deepEqual(r.rows.map(x=>x.key),['energy','protein_g','fat_g','sat_fat_g','carb_g','sugar_g','fiber_g','sodium_mg']);assert.deepEqual(r.rows.map(x=>x.value),['187 kcal (780 kJ)','3.0 g','10.5 g','0.2 g','20.0 g','1.3 g','0.0 g','400 mg']);assert.ok(!r.reasons.some(x=>x.includes('1회 제공량')));assert.ok(!r.reasons.some(x=>x.includes('Nutri-Grade')),'고형(100 g)은 음료 아님');assert.equal(r.display_ready,true);assert.equal(r.grade,null);assert.equal(r.title,'NUTRITION INFORMATION');assert.equal(r.basis,'100 g');
  const no_protein=review_nutrition_label({...good(),per100g:{...good().per100g,protein_g:null}},'sg','unit');assert.equal(no_protein.rows.length,9,'필수 항목 값이 없으면 모든 줄을 확인 필요로');assert.ok(no_protein.reasons.includes('미확인 영양성분 존재'));assert.equal(no_protein.display_ready,false);
  const outer=review_nutrition_label({...good(),basis:'100g'},'sg','outer');assert.equal(outer.display_ready,true,'2026-12-13: 외박스는 물류용으로 정해 적용 범위 사유 없음 → 개별포장과 같이 검증 완료');});
 // 2026-12-10(최유진): 영양표 보류 이유는 검토 결과 "조치 필요"에 보이도록 label_held_reasons로 따로 나온다(표시 가능하면 빈 목록).
@@ -45,7 +45,7 @@ test('열 머리글 "Per 100 g"(SG)·"Pour 100 g"(FR)·100 mL·혼합이면 없�
   assert.equal(review_nutrition_label({...good(),basis:'100mL'},'fr','unit').column,'Pour 100 ml');
   assert.equal(review_nutrition_label({...good(),basis:'mixed'},'sg','unit').column,null,'질량·부피 혼합이면 머리글 없이 제목 옆 확인 필요');
   assert.equal(sg_kj_per_kcal,4.184);
-  assert.equal(sg.rows.find(r=>r.key==='energy').value,'200 kcal (837 kJ)');
+  assert.equal(sg.rows.find(r=>r.key==='energy').value,'187 kcal (780 kJ)','2026-12-13: Codex 3.3.1 — 4×20+4×3+9×10.5=186.5 kcal, 17×20+17×3+37×10.5=779.5 kJ(원자료 200 kcal 사용 안 함)');
   assert.equal(fr.rows.find(r=>r.key==='energy').value,'780 kJ / 187 kcal','FR은 부속서 XIV 재계산 그대로');
   for(const r of [sg,fr]) assert.deepEqual(r.rows.filter(x=>x.sub).map(x=>x.key),['sat_fat_g','sugar_g']);
 });

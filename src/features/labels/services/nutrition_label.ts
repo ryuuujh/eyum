@@ -28,7 +28,16 @@ export function eu_energy(v: { fat_g: number; carb_g: number; protein_g: number;
   const sum = (i: 0 | 1) => (Object.keys(fr_energy_factors) as (keyof typeof fr_energy_factors)[]).reduce((a, k) => a + (v[k] ?? 0) * fr_energy_factors[k][i], 0);
   return { kj: sum(0), kcal: sum(1) };
 }
-export const sg_kj_per_kcal = 4.184;
+export const sg_kj_per_kcal = 4.184;   // 예전 SG kJ 환산(2026-12-13부터 라벨 계산에 쓰지 않음 — 아래 Codex 계수)
+// 2026-12-13(담당자 결정 — SG 열량도 FR처럼 영양성분으로 다시 계산): 싱가포르 식품규정·HPB 영양표시 가이드(2024-08)에는 열량 환산계수가 없어
+//  국제 기준 Codex 영양표시 지침 CXG 2-1985(2024 개정) 3.3.1을 따른다(원문 확인): 탄수화물 4 kcal/g – 17 kJ, 단백질 4 – 17, 지방 9 – 37, 알코올(에탄올) 7 – 29, 유기산 3 – 13.
+//  Codex의 탄수화물은 식이섬유를 뺀 "available carbohydrate"(3.2.1)이고 식이섬유 계수는 없다 → 식이섬유는 열량에 넣지 않는다(EU는 2 kcal/g라 FR과 그만큼 다를 수 있음).
+//  유기산은 제품 관리 자료에 양이 없어 따로 계산하지 않는다(FR과 같음).
+export const sg_energy_factors = { carb_g: [17, 4], protein_g: [17, 4], fat_g: [37, 9], alcohol_g: [29, 7] } as const;
+export function codex_energy(v: { fat_g: number; carb_g: number; protein_g: number; alcohol_g?: number }): { kj: number; kcal: number } {
+  const sum = (i: 0 | 1) => (Object.keys(sg_energy_factors) as (keyof typeof sg_energy_factors)[]).reduce((a, k) => a + (v[k] ?? 0) * sg_energy_factors[k][i], 0);
+  return { kj: sum(0), kcal: sum(1) };
+}
 // 영양표 한 줄. sub = 바로 위 항목의 하위 항목(포화지방은 지방, 당류는 탄수화물 아래 — 들여써 표시, HPB 그림 1·EU 부속서 XV "dont").
 export type NutritionRow = { key: string; name: string; ko: string; value: string | null; sub?: boolean };
 export function review_nutrition_label(result: ReturnType<typeof review_nutrition>, country: 'fr'|'sg', pack: 'unit'|'outer') {
@@ -42,7 +51,7 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   else if (valid(v.carb_g) && v.carb_g < fiber) reasons.push('식이섬유가 탄수화물보다 큼 · 제품 관리 영양자료 확인');
   if (carb_net !== null && carb_net >= 0 && valid(v.sugar_g) && v.sugar_g > carb_net + 1e-9) reasons.push('당류가 식이섬유를 뺀 탄수화물보다 큼 · 제품 관리 영양자료 확인');
   const unknown = (result as { energy_unknown?: string[] }).energy_unknown ?? [];
-  if (fr && unknown.length) reasons.push(`폴리올·알코올 원재료 있음(${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ' 외' : ''}) · 양을 몰라 EU 에너지·탄수화물 계산 불가`);
+  if (unknown.length) reasons.push(`폴리올·알코올 원재료 있음(${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ' 외' : ''}) · 양을 몰라 ${fr ? 'EU' : 'Codex'} 에너지·탄수화물 계산 불가`);   // 2026-12-13: SG도 같은 계산이라 같은 보류
   // 12/10(실제 팀 제품 검증): 외박스도 같은 조건을 충족할 때만 같은 제품 단위 수치를 보여 준다.
   const usable = reasons.length === 0;
   // 2026-12-10(최유진): 영양표가 통째로 보류된 이유(식이섬유 없음·1회 제공량 미제공 등)를 검토 결과 "조치 필요"에 보이도록 따로 돌려준다.
@@ -52,13 +61,16 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   const ok = (x: number | null): x is number => usable && valid(x);
   const show = (key: string, x: number | null, unit = 'g') => !ok(x) ? null : fr ? eu_format(key, x) : `${fmt(x, unit === 'mg' ? 0 : 1)} ${unit}`;
   let energy_value: string | null = null;
+  const alcohol_g = (result as { alcohol_g?: number | null }).alcohol_g ?? 0;
   if (fr) {
-    const alcohol_g = (result as { alcohol_g?: number | null }).alcohol_g ?? 0;
     const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && ok(fiber) && valid(alcohol_g) ? eu_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, fiber_g: fiber, alcohol_g }) : null;
     energy_value = e ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : null;
   // 2026-12-12(담당자 요청, HPB 영양표시 가이드 2024-08 그림 1 "Energy x kcal (x kJ)"): SG 열량은 kcal 뒤 괄호에 kJ를 함께 쓴다(식품규정 Twelfth Schedule은 kcal·kJ·둘 다 허용).
-  // HPB 가이드·식품규정에 kJ 환산 계수가 따로 없어 칼로리 정의값 1 kcal = 4.184 kJ로 환산하고 정수로 반올림한다.
-  } else energy_value = ok(v.kcal) ? `${fmt(v.kcal, 0)} kcal (${fmt(v.kcal * sg_kj_per_kcal, 0)} kJ)` : null;
+  // 2026-12-13: kcal·kJ 모두 Codex 3.3.1 계수(sg_energy_factors)로 계산한다(예전: 제품 관리 kcal × 4.184).
+  } else {
+    const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && valid(alcohol_g) ? codex_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, alcohol_g }) : null;
+    energy_value = e ? `${fmt(e.kcal, 0)} kcal (${fmt(e.kj, 0)} kJ)` : null;
+  }
   const energy: NutritionRow = { key: 'energy', name: fr ? 'Énergie' : 'Energy', ko: '열량', value: energy_value };
   const rows: NutritionRow[] = fr
     ? [energy, { key: 'fat_g', name: 'Matières grasses', ko: '지방', value: show('fat_g', v.fat_g) }, { key: 'sat_fat_g', name: 'dont acides gras saturés', ko: '포화지방', value: show('sat_fat_g', v.sat_fat_g), sub: true },

@@ -94,6 +94,10 @@ export function allergen_omission_details(direct: { group: string; listed: boole
 export const registered_allergen_omissions = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string, country?: 'fr' | 'sg'): string[] => allergen_omission_details(direct, row_text, label, country).map(o => o.label);
 // 차단 사유 줄(사용자에게 보이는 문구): "어류: 직접 함유가 아니라 …"
 export const allergen_omission_lines = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string, country?: 'fr' | 'sg'): string[] => allergen_omission_details(direct, row_text, label, country).map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
+// 2026-12-13(담당자 결정): 두 나라 모두 직접 함유 알레르기를 원재료 줄 안에서만 밝힌다(별도 "Contains" 줄 없음). 알레르기 줄(혼입 가능 문구)에는
+//  직접 함유 이름이 없는 것이 정상이므로 "omitted"는 보지 않고, 직접 함유를 혼입 가능·미함유로 적은 모순(not_direct·contradiction·unclear)만 막는다.
+export const allergen_line_conflicts = (direct: Parameters<typeof allergen_omission_details>[0], row_text: string | null | undefined, label: (group: string) => string, country?: 'fr' | 'sg'): string[] =>
+  allergen_omission_details(direct, row_text, label, country).filter(o => o.reason !== 'omitted').map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
 // 2026-12-10(최유진): FR은 알레르기를 "Contient" 줄이 아니라 원재료 목록 안 강조로 밝힌다(EU 1169/2011 제21조). 그래서 FR의 누락 검사는 원재료 줄을 본다.
 // 등록·확인된 직접 함유 분류마다 원재료 줄의 굵은 글자(emphasis) 중 하나가 그 알레르기 이름(등록값의 구체 이름 또는 분류 이름)이어야 한다.
 // 원재료 줄을 직접 고치면 강조가 사라지므로(edit_draft) 막힌다 — 자동 문구로 되돌려야 한다.

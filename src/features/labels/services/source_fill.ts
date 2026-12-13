@@ -2,7 +2,7 @@ import type { MappedProduct } from '../adapters/product_api';
 import type { Ingredient } from '../adapters/product_validator';
 import type { DraftRow, LabelDraft } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { review_allergens, parse_cross_list } from './allergen_review.ts';
+import { review_allergens, parse_cross_list, allergen_status_of } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { language_guess, english_storage_text, canonical_origin, is_unknown_value, country_code_exact } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -36,12 +36,13 @@ function ingredient_text(product: MappedProduct): string | null {
 // 12/9(발견 사항 50): SG에서 모든 원재료(하위 원재료 포함)에 유효한 등록 영문명이 있고 원재료가 확인된 구성품이면, 외부 AI 없이 등록 영문명으로 원재료 후보를 만든다(AI가 꺼진 환경·공유 DB 연결 환경 포함).
 // 구성품명·원산지는 한국어 그대로라 번역 필요(보류·미번역 표시)로 남고 최종 저장도 막힌다. 한국어가 남은 후보를 번역 완료로 처리하지 않는다. 일부라도 영문명이 없거나 유효하지 않으면 후보를 만들지 않는다(기존 한국어 원문 + 번역 필요).
 // 원재료 순서·중첩·원산지·알레르기 등록값은 그대로이며, 조각별 한국어 뜻은 등록 한국어 원재료명이다("영문명과 한국어명이 같은 뜻인지는 AI로 확인된 것이 아님").
-export function english_ingredient_candidate(product: MappedProduct): { text: string; parts: { start: number; end: number; ko: string }[] } | null {
+export function english_ingredient_candidate(product: MappedProduct): { text: string; parts: { start: number; end: number; ko: string }[]; emphasis: { start: number; end: number }[] } | null {
   if (!product.components.length || product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length)) return null;
   const every = (items: Ingredient[]): boolean => items.every(i => registered_english_name(i, 'sg') !== null && every(i.children));
   if (!product.components.every(c => every(c.ingredients))) return null;
   let text = '';
   const parts: { start: number; end: number; ko: string }[] = [];
+  const emphasis: { start: number; end: number }[] = [];   // 2026-12-13: 알레르기 이름 굵게·밑줄(원재료 줄 안 표시)
   const add = (value: string, ko: string) => { const start = text.length; text += value; parts.push({ start, end: text.length, ko }); };
   component_order(product.components).map(i => product.components[i]).forEach((c, i) => {   // 2026-12-13: 구성품은 무게 많은 순서
     if (i) text += ' / ';
@@ -51,16 +52,19 @@ export function english_ingredient_candidate(product: MappedProduct): { text: st
       add(registered_english_name(item, 'sg')!, `${item.name}
 (제품 관리 등록 한국어명)`);
       // 2026-12-10(최유진, 2단계): 등록 알레르기 이름이 영문명에 없으면 덧붙인다(싱가포르 식품규정 5(4)(b)(vii)). 확인된 등록값만.
-      const name_now = registered_english_name(item, 'sg')!;
-      const allergen_names = item.allergen_status === 'confirmed' ? [...new Set(item.allergens.map(a => local_name(a, 'sg') ?? group_name.sg[allergen_term(a)?.group as AllergenGroup] ?? null).filter((x): x is string => Boolean(x)))] : [];
-      const missing = allergen_names.filter(n => !name_variants(n).some(v => find_term(name_now, v)));
-      if (missing.length) text += ` (${missing.join(', ')})`;
+      const name_now = registered_english_name(item, 'sg')!, name_at = text.length - name_now.length;
+      // 2026-12-13: 별도 Contains 줄이 없어져 원재료 줄이 유일한 표시 자리 → 알레르기 요약·저장 검사(allergen_summary)와 같은 기준(상태 확인됨 또는 상태 칸 없음)으로 맞춘다.
+      const status = allergen_status_of(item);
+      const allergen_names = status === 'confirmed' || status === null ? [...new Set(item.allergens.map(a => local_name(a, 'sg') ?? group_name.sg[allergen_term(a)?.group as AllergenGroup] ?? null).filter((x): x is string => Boolean(x)))] : [];
+      const missing: string[] = [];
+      for (const n of allergen_names) { const hit = name_variants(n).map(v => find_term(name_now, v)).find(Boolean) ?? null; if (hit) emphasis.push({ start: name_at + hit[0], end: name_at + hit[1] }); else missing.push(n); }
+      if (missing.length) { text += ' ('; missing.forEach((n, k) => { if (k) text += ', '; const a = text.length; text += n; emphasis.push({ start: a, end: text.length }); }); text += ')'; }
       if (item.origin) { text += ' ('; add(canonical_origin(item.origin, 'sg') ?? item.origin, item.origin); text += ')'; }
       if (item.children.length) { text += ' ['; render(item.children); text += ']'; }
     });
     render(c.ingredients);
   });
-  return { text, parts };
+  return { text, parts, emphasis };
 }
 // 알레르기: 등록된 직접 함유 후보와 교차접촉 등록 원문. 아무것도 없으면 "없음"으로 단정하지 않고 비워 둔다.
 function allergen_text(product: MappedProduct, country: 'fr' | 'sg'): string | null {
@@ -179,7 +183,7 @@ export function fill_from_product(product: MappedProduct, draft: LabelDraft): La
   const rows = draft.rows.map((row): DraftRow => {
     if (en_list && row.key === 'ingredients' && row.status === 'pending' && !row.text.trim()) {
       return { ...row, text: en_list.text, meaning: ingredient_text(product), status: 'pending', reason: '제품 관리 등록 영문 원재료명으로 만든 후보(AI 없이) · 구성품명·원산지는 번역 필요 · 영문명과 한국어 등록명이 같은 뜻인지는 확인되지 않음',
-        source_fill: { field: 'components.ingredients', language: 'ko', translate: true }, parts: en_list.parts, parts_for: en_list.text };
+        source_fill: { field: 'components.ingredients', language: 'ko', translate: true }, parts: en_list.parts, parts_for: en_list.text, emphasis: en_list.emphasis.length ? en_list.emphasis : undefined };
     }
     // 외박스 수치: 검증된 값만 채우고(자동 생성), 아니면 비운 채 보류하되 이유를 구체적으로 남긴다.
     if (outer && Object.hasOwn(outer, row.key) && row.status === 'pending' && !row.text.trim()) {

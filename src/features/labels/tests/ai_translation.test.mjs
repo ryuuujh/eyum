@@ -71,10 +71,11 @@ test('FR 개별포장: 번역 적용, 원재료 구조·순서 보존, 대두추
  for(const k of ['net_weight','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition'])assert.deepEqual(row(d,k),row(plain,k),k);
  assert.ok(d.rows.every(r=>!/\*\*|<|>/.test(r.text)),'HTML·Markdown 없음');
 });
-test('SG: Contains 문구(시연용)와 교차접촉 분리, 원재료는 굵게 없음, 해당 없음은 교차접촉 문장에 없음',()=>{
+// 2026-12-13(담당자 결정): SG도 "Contains" 줄 없이 원재료 줄 안에서 알레르기 이름을 굵게·밑줄로 강조한다. 알레르기 줄에는 교차접촉 문장만.
+test('SG: Contains 줄 없음 · 교차접촉 문장만 · 원재료 줄 알레르기 이름 강조 · 해당 없음은 교차접촉 문장에 없음',()=>{
  const {draft:d}=run(demo(),'sg','unit');
- assert.equal(row(d,'allergens').text,['Contains: soybean.','Manufactured in a facility that also processes wheat.'].join('\n'));
- assert.equal(row(d,'ingredients').emphasis.length,0);
+ assert.equal(row(d,'allergens').text,'Manufactured in a facility that also processes wheat.');
+ assert.ok(row(d,'ingredients').emphasis.length>0);
  assert.equal(row(d,'instructions').text.startsWith('Add 60 ml'),true,'SG 조리법은 영문 원문 그대로(번역 대상 아님)');
 });
 test('외박스: 보관 줄은 AI로 채우지 않고, 조리 방법·원재료·알레르기는 개별포장과 같은 결과(2026-12-12 조리 방법 외박스 적용)',()=>{

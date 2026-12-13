@@ -41,7 +41,8 @@ test('FR 기한 문구는 부속서 X 프랑스어판처럼 바로 뒤에 날짜
  assert.ok(dlc.label.includes('보관 방법 줄 필수'));
 });
 
-test('SG 알레르기 줄 [확인]: 5(4)(ea) 8개 항목 해당 원재료의 이름·Contains 표시 확인 · 8개 항목 늘 보임 · 필수 · 알레르기 줄 옆',()=>{
+// 2026-12-13(담당자 결정): Contains 줄 없이 원재료 줄 안 굵게·밑줄 → 확인 내용과 위치(원재료 줄)를 바꿨다.
+test('SG 과민반응 식품 [확인]: 5(4)(ea) 8개 항목 해당 원재료의 이름·강조 확인 · 8개 항목 늘 보임 · 필수 · 원재료 줄 옆',()=>{
  const checks=output_checks('sg','unit',{sg_nutrition_held:false});
  const c=checks.find(x=>x.id==='sg_allergen_list');
  assert.ok(c&&c.required,'필수 확인');
@@ -51,7 +52,8 @@ test('SG 알레르기 줄 [확인]: 5(4)(ea) 8개 항목 해당 원재료의 이
  for(const w of ['(i) 글루텐 함유 곡류','(ii) 갑각류','(iii) 알류','(iv) 어류','연체동물 포함','(v) 땅콩·대두','(vi) 우유·유제품(유당 포함)','(vii) 견과류','(viii) 아황산류','10 mg/kg'])assert.ok(c.label.includes(w),w);
  assert.equal(c.label.split(' · ').length,12,'설명 4줄 + 8개 항목');   // 2026-12-13: "모두 맞으면 체크" 줄을 뺐다(담당자 결정)
  assert.ok(c.basis.includes('5(4)(ea)'));
- assert.deepEqual(split_output_checks(checks,['product_name','ingredients','allergens']).rows.allergens.map(x=>x.id),['sg_allergen_list']);
+ assert.ok(split_output_checks(checks,['product_name','ingredients','allergens']).rows.ingredients.map(x=>x.id).includes('sg_allergen_list'));
+ assert.ok(!c.label.includes('Contains')&&c.label.includes('굵게·밑줄'),'Contains 줄 확인 없음');
  assert.ok(output_check_problems([c],undefined)[0].includes('과민반응 식품 표시 확인'),'체크 전에는 최종 저장 차단 사유');
  assert.ok(!output_checks('fr','unit',{sg_nutrition_held:false}).some(x=>x.id==='sg_allergen_list'),'FR에는 없음');
 });

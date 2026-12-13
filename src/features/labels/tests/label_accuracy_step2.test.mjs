@@ -59,11 +59,11 @@ test('글자 높이 하한: FR은 늘 1.2 mm(EU 1169/2011 제13조 제2항, 80 c
  const r=check_exact_fit(fit(1.1),min_x_height_mm('fr'));assert.equal(r.ok,false);assert.match(r.reasons.join(),/법정 하한 1.2mm.*제13조/);
  assert.equal(check_exact_fit(fit(1.1)).ok,true,'기본(기술 하한 0.9)은 그대로');
 });
-test('SG 원재료 목록에 복합 원재료의 알레르기 이름(식품규정 5(4)(b)(vii)) · 강조는 없음 · 이미 같은 이름(soy)이 있으면 덧붙이지 않음',()=>{
+test('SG 원재료 목록에 복합 원재료의 알레르기 이름(식품규정 5(4)(b)(vii)) · 2026-12-13부터 강조 · 이미 같은 이름(soy)이 있으면 덧붙이지 않음',()=>{
  const p=one([ing('밀가루','Wheat flour',['밀']),ing('고추장','Gochujang',['밀','대두']),ing('간장','Soy sauce',['대두','밀'])]);
  const d=apply_ai_result(p,fill_from_product(p,generate_draft(p,'sg','unit')),ai_for(p,'sg',{'1':'Wheat flour','2':'Gochujang','3':'Soy sauce'}));
  const i=row(d,'ingredients');assert.ok(i.text.includes('Gochujang (wheat, soybean)'),i.text);assert.ok(i.text.includes('Soy sauce (wheat)'),i.text);assert.ok(!i.text.includes('Wheat flour (wheat'),i.text);
- assert.deepEqual(bold(i),[],'SG는 강조 의무 없음');
+ assert.deepEqual(bold(i),['Wheat','wheat','soybean','Soy','wheat'],'2026-12-13(담당자 결정): SG도 알레르기 이름 굵게·밑줄(원재료 줄 안 표시)');
  assert.deepEqual(sg_ingredient_allergen_lines(allergen_summary(p,'sg',null).direct,i,g=>g),[]);
  const edited=row(edit_draft(d,'ingredients','Ingredients: Rice cake: Rice flour, Gochujang'),'ingredients');
  const lines=sg_ingredient_allergen_lines(allergen_summary(p,'sg',null).direct,edited,g=>g);assert.equal(lines.length,2,lines.join('|'));assert.ok(lines[0].includes('5(4)(b)(vii)'));

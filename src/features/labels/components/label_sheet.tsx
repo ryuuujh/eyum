@@ -35,7 +35,7 @@ function Term({ row, editing, on_open, untranslated = false, tip_id = `label_tip
   return <span className={`${styles.term} ${on_open ? styles.term_editable : ''} ${untranslated ? styles.sheet_pending : ''}`} {...(untranslated ? { 'data-label-untranslated': '' } : {})} tabIndex={0} aria-describedby={editing ? undefined : tip_id}
     data-editing={editing || undefined} role={on_open ? 'button' : undefined} aria-haspopup={on_open ? 'dialog' : undefined} aria-expanded={on_open ? editing : undefined}
     onClick={on_open} onKeyDown={on_open ? key_down : undefined}>
-    {text_segments(row.text, row.emphasis).map((seg, i) => seg.bold ? <strong key={i}>{seg.text}</strong> : <span key={i}>{seg.text}</span>)}
+    {text_segments(row.text, row.emphasis).map((seg, i) => seg.bold ? <strong key={i} className={styles.allergen_em}>{seg.text}</strong> : <span key={i}>{seg.text}</span>)}
     {!editing && <span id={tip_id} role="tooltip" lang="ko" className={styles.tip}>{row_tip(row)}</span>}
   </span>;
 }
@@ -44,7 +44,7 @@ function Term({ row, editing, on_open, untranslated = false, tip_id = `label_tip
 function PartsText({ row, editing, on_open, untranslated }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated: boolean }) {
   const parts = row_parts(row)!;
   const emph = (a: number, b: number) => (row.emphasis ?? []).filter(e => e.end > a && e.start < b).map(e => ({ start: Math.max(e.start, a) - a, end: Math.min(e.end, b) - a }));
-  const piece = (a: number, b: number, k: string) => text_segments(row.text.slice(a, b), emph(a, b)).map((seg, i) => seg.bold ? <strong key={`${k}${i}`}>{seg.text}</strong> : <span key={`${k}${i}`}>{seg.text}</span>);
+  const piece = (a: number, b: number, k: string) => text_segments(row.text.slice(a, b), emph(a, b)).map((seg, i) => seg.bold ? <strong key={`${k}${i}`} className={styles.allergen_em}>{seg.text}</strong> : <span key={`${k}${i}`}>{seg.text}</span>);
   const nodes: React.ReactNode[] = [];
   let at = 0;
   parts.forEach((p, i) => {
@@ -202,6 +202,11 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   //  CI/PL과 같은 물류 표기로 두 줄에 합쳐 보인다: "Contents: 24 × 220 g", "G.W. 6.7 kg / N.W. 5.28 kg". "packs"는 컵 제품에 틀려서 쓰지 않는다.
   //  화면 표시만 합친다(초안·저장·엑셀 데이터는 네 줄 그대로, PDF는 이 화면을 복사).
   const outer_qty = outer_quantity_rows(rows);
+  // 2026-12-13(담당자 결정): 알레르기는 별도 줄 없이 원재료 칸 안에 쓴다. 직접 함유는 원재료 이름을 굵게·밑줄로 강조하고(emphasis),
+  //  알레르기 줄에 남는 혼입 가능 문구(Peut contenir / May contain)나 미확인 자리표시는 원재료 문구 바로 뒤에 이어 붙인다(화면 표시만, 데이터는 두 줄 그대로).
+  const ingredients_row = rows.find(row => row.key === 'ingredients');
+  const allergens_row = rows.find(row => row.key === 'allergens');
+  const allergen_tail = ingredients_row && allergens_row && (allergens_row.text.trim() || allergens_row.status !== 'candidate') ? allergens_row : null;
   // 팝업 위치: 누른 문구 바로 아래, 시트 안쪽 기준. 시트 너비를 넘지 않게 왼쪽 위치를 맞춘다.
   const opener_for = (row: DraftRow) => edit?.editable.has(row.key) ? (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     const target = event.currentTarget, box = wrap.current;
@@ -239,7 +244,7 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
       {name && <p className={styles.sheet_name}>{view(name)}{badge('product_name')}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
-    {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(outer_qty && (row.key === 'unit_quantity' || row.key === 'net_weight')) && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
+    {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(outer_qty && (row.key === 'unit_quantity' || row.key === 'net_weight')) && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && (Boolean(ingredients_row) || (row.status === 'candidate' && !row.text.trim())))).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
         <p>{heading(nutrition.title, false, nutrition_title_tip)} {!nutrition.column && <span className={styles.sheet_basis}>{nutrition.basis}</span>}{!nutrition.display_ready && <> <span className={styles.sheet_review_tag} lang="ko" title={nutrition.reasons.join(' · ')}>검토용</span></>}{badge('nutrition')}</p>
         <table>{nutrition.column && <thead><tr><td /><th scope="col">{nutrition.column}</th></tr></thead>}<tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row" className={n.sub ? styles.nut_sub : undefined}><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
       </div> : outer_qty && row.key === 'count' ? <p key="outer_contents" className={styles.sheet_line}>
@@ -248,6 +253,7 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
         {heading('G.W.', false, heading_tip(row.label_ko))} {view(row)} / {heading('N.W.', false, heading_tip(outer_qty.net.label_ko))} {view(outer_qty.net)}{badge('gross')}{badge('net_weight')}
       </p> : <p key={row.key} className={styles.sheet_line}>
         {self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading(`${row.title} / ${operator.title}`, true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.title, true, heading_tip(row.label_ko))} </>}{view(row)}{badge(row.key)}
+        {row.key === 'ingredients' && allergen_tail && <> {view(allergen_tail)}{badge('allergens')}</>}
       </p>)}
     </div>
     {check && checks?.rows[check.key] && <CheckPopup open={check} checks={checks.rows[check.key]} state={checks.state} on_pick={checks.on_pick} on_close={close_check}

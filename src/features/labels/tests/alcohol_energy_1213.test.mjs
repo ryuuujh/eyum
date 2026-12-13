@@ -60,12 +60,16 @@ test('FR 열량 = 부속서 XIV(지방 37·탄수화물 17·단백질 17·식이
   assert.ok(held.reasons.some(x => x.includes('폴리올·알코올')) && held.rows.every(x => x.value === null), '설정 없으면 지금처럼 보류');
 });
 
-test('SG 열량은 바뀌지 않는다(식품규정·HPB 가이드에 환산계수 없음 · 제품 관리 kcal 그대로)', () => {
-  const a = review_nutrition_label({ ...clean(review_nutrition(sample(), { 주정: 2 })), basis: '100g' }, 'sg', 'unit');
-  const b = review_nutrition_label({ ...clean(review_nutrition(sample())), basis: '100g' }, 'sg', 'unit');
-  assert.equal(a.rows[0].value, b.rows[0].value);
+// 2026-12-13(담당자 결정): SG도 같은 방식 — Codex CXG 2-1985 3.3.1(탄수화물·단백질 4 kcal/17 kJ, 지방 9/37, 알코올 7/29, 식이섬유 계수 없음).
+test('SG 열량도 영양성분 + 에탄올로 계산(Codex 3.3.1) · 함량 설정이 없으면 SG도 보류', () => {
+  const base = clean(review_nutrition(sample(), { 주정: 2 })), v = base.per100g, carb = v.carb_g - v.fiber_g;
+  const sg = review_nutrition_label({ ...base, basis: '100g' }, 'sg', 'unit');
+  const kcal = 4 * carb + 4 * v.protein_g + 9 * v.fat_g + 7 * 1.8182, kj = 17 * carb + 17 * v.protein_g + 37 * v.fat_g + 29 * 1.8182;
+  assert.equal(sg.rows[0].value, `${Math.round(kcal)} kcal (${Math.round(kj)} kJ)`);
+  assert.equal(sg.display_ready, true);
+  const held = review_nutrition_label({ ...clean(review_nutrition(sample())), basis: '100g' }, 'sg', 'unit');
+  assert.ok(held.reasons.some(x => x.includes('Codex')) && held.rows.every(x => x.value === null));
 });
-
 test('화면 연결: 함량은 서버 환경변수에서만 · 저장소 코드에 값 없음', () => {
   const page = readFileSync(new URL('../../../app/labels/page.tsx', import.meta.url), 'utf8');
   const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');

@@ -30,15 +30,16 @@ test('FR 원재료 확인: 꼭 필요한 4줄만, 혜윰 제품에 해당 없는
   assert.equal(fr_ing().basis, 'EU 1169/2011 제18조 · 부속서 VII Part A·B·C · DGCCRF 표시 안내');
 });
 
-test('FR 알레르기 표시 확인: 알레르기 줄에 붙고, 제21조·부속서 II 조건과 14종을 보인다', () => {
+// 2026-12-13(담당자 결정): 알레르기는 원재료 칸 안에 표시 → 확인도 원재료 줄 [확인]에 붙는다.
+test('FR 알레르기 표시 확인: 원재료 줄에 붙고, 제21조·부속서 II 조건과 14종을 보인다', () => {
   const c = fr().find(x => x.id === 'fr_allergen_emphasis');
   assert.ok(c && c.required);
   assert.equal(c.title, '알레르기 표시 확인');
-  assert.equal(check_row_keys.fr_allergen_emphasis, 'allergens');
-  assert.deepEqual(split_output_checks(fr(), ['product_name', 'ingredients', 'allergens']).rows.allergens.map(x => x.id), ['fr_allergen_emphasis']);
+  assert.equal(check_row_keys.fr_allergen_emphasis, 'ingredients');
+  assert.ok(split_output_checks(fr(), ['product_name', 'ingredients', 'allergens']).rows.ingredients.map(x => x.id).includes('fr_allergen_emphasis'));
   const lines = c.label.split(' · ');
   assert.match(lines[0], /부속서 II 이름과 분명히 연결.*"sauce soja \(soja, blé\)"/);
-  assert.match(lines[1], /굵게.*앱이 굵게 표시한 이름이 맞는지 확인/);
+  assert.match(lines[1], /굵게·밑줄.*앱이 강조한 이름이 맞는지 확인/);
   assert.match(lines[2], /여럿이면 각각 표시/);
   for (const w of ['글루텐 함유 곡류', '갑각류', '알', '어류', '땅콩', '대두', '우유(유당 포함)', '견과류 8종', '셀러리', '겨자', '참깨', '아황산류(10 mg/kg 초과)', '루핀', '연체동물']) assert.ok(lines[3].includes(w), w);
   assert.match(c.note, /증류주\(에틸알코올 포함\) 제조용 곡물/);
