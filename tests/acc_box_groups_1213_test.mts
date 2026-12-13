@@ -9,7 +9,7 @@ import type { SourceAccessory } from "../src/features/export_documents/types.ts"
 
 const acc = (id: string): SourceAccessory => ({
   option_id: id, name_ko: `부속 ${id}`, option_name: "", name_en: `ACC ${id}`, hs6: "491110", hsk10: "4911100000", hs_pending: null,
-  units_per_ctn: 100, ctn_net_kg: 10, ctn_gross_kg: 11, ctn_size_cm: null,
+  unit_net_g: 110,   // 2026-12-13: 부속물품 중량은 개당 순중량만 (예전 CTN 11kg ÷ 100개와 같은 개당 110g)
 });
 const A = acc("A"), B = acc("B"), C = acc("C");
 const shape = (gs: ReturnType<typeof acc_box_groups>) => gs.map((g) => [g.ctn, g.items.map((x) => x.r.id)]);
@@ -54,7 +54,7 @@ test("빈 박스 무게 1.2kg: PL에서 박스 칸이 있는 줄의 G.W.에 박�
     acc_cartons: [{ ctn: "1", id: "A", qty: 50 }, { ctn: "1", id: "B", qty: 20 }, { ctn: "2-3", id: "A", qty: 100 }],
   });
   const la = accessory_lines([A, B], doc);
-  // 물품 G.W.는 내용물만 (CTN G.W. 11kg ÷ 100개 × 수량)
+  // 물품 G.W.는 내용물만 (2026-12-13: 개당 순중량 110g × 수량 = N.W.)
   assert.deepEqual(la.map((l) => l.gw), [16.5, 2.2]);
   const d = form_data(doc, "sg", [], la);
   const pl = d.pl.filter((x) => x.acc);

@@ -83,23 +83,20 @@ function pallet_of(p: SharedProduct): Pick<SourceProduct, "pallet_ctn" | "pallet
 }
 
 /**
- * 부속물품 (12/07 제품 관리 담당 합의): 영문 품명·HS·CTN 입수·CTN 순중량·총중량(박스 1개 kg)·CTN 크기를 제품 관리에서 가져오고,
- * 확인된 값(usable)만 쓴다. 단가·통화는 서류 탭에서 직접 입력하므로 제품 관리 값은 읽지 않는다
+ * 부속물품 (12/07 제품 관리 담당 합의): 영문 품명·HS·원산지를 제품 관리에서 가져오고, 확인된 값(usable)만 쓴다.
+ * 단가·통화는 서류 탭에서 직접 입력하므로 제품 관리 값은 읽지 않는다.
+ * 2026-12-13(제품 관리 결정): 중량은 개당 순중량(g)만 받는다. 통로 packs.unit.gross_g(doc_key unit_gross_g, DB 칸 unit_weight_g)에 오며
+ * 이름은 gross지만 부속물품은 순중량 값이다. CTN 입수·CTN 순중량·총중량·크기는 더 이상 읽지 않는다(예전에 저장된 값이 통로에 남아 있어도 쓰지 않음)
  */
 export function to_source_accessory(a: SharedAccessory): SourceAccessory {
-  const outer = a.packs?.outer;
   const unit_g = field_of(a.fields, "unit_gross_g");
   return {
     option_id: a.option_id, name_ko: a.name_ko, option_name: a.option_name ?? "",
-    pending_fields: Object.entries({ name_en: "영문 품명", units_per_ctn: "CTN 입수", ctn_net_kg: "CTN 순중량", ctn_gross_kg: "CTN 총중량", ctn_size: "CTN 크기" })
+    pending_fields: Object.entries({ name_en: "영문 품명", unit_gross_g: "개당 순중량" })
       .filter(([key]) => pick(a.fields, key) != null && !confirmed(a.fields, key)).map(([, label]) => label),
     name_en: confirmed(a.fields, "name_en") ? text(pick(a.fields, "name_en")) : null,
     ...hs_of(a.fields),
-    units_per_ctn: confirmed(a.fields, "units_per_ctn") ? number(outer?.units_per_ctn ?? pick(a.fields, "units_per_ctn")) : null,
-    ctn_net_kg: confirmed(a.fields, "ctn_net_kg") ? number(outer?.net_kg ?? pick(a.fields, "ctn_net_kg")) : null,
-    ctn_gross_kg: confirmed(a.fields, "ctn_gross_kg") ? number(outer?.gross_kg ?? pick(a.fields, "ctn_gross_kg")) : null,
-    ctn_size_cm: confirmed(a.fields, "ctn_size") ? outer?.size_cm ?? null : null,
-    unit_gross_g: unit_g?.usable === true ? number(a.packs?.unit.gross_g ?? unit_g.raw) : null,
+    unit_net_g: unit_g?.usable === true ? number(a.packs?.unit.gross_g ?? unit_g.raw) : null,
     ...origin_of(a.fields),
   };
 }

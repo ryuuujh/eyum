@@ -45,11 +45,9 @@ export type SourceAccessory = {
   hs6: string | null;
   hsk10: string | null;
   hs_pending: string | null;
-  units_per_ctn: number | null;
-  ctn_net_kg: number | null;     // 박스 1개 기준 kg
-  ctn_gross_kg: number | null;   // 박스 1개 기준 kg
-  ctn_size_cm: { l: number | null; w: number | null; h: number | null } | null;
-  unit_gross_g?: number | null;  // 개당 포장 포함 중량(g). 덜 찬 박스 총중량 계산용 (제품과 같은 방식)
+  // 2026-12-13(제품 관리 결정): 부속물품은 CTN 입수·CTN 순중량·총중량·크기를 받지 않고 개당 순중량(g)과 원산지만 받는다.
+  // 통로의 packs.unit.gross_g(칸 unit_weight_g)로 오며, 이름은 gross지만 부속물품은 순중량 값이다. N.W = 개당 순중량 × 수량
+  unit_net_g: number | null;
   origin_country?: string | null; // 제품 관리 부속물품 원산지 (원문 그대로). 확인된 값만. FTA 원산지신고 문안에만 쓴다 (12/08)
   origin_pending?: string | null; // 값은 있지만 확인 전이면 상태 이름
 };
@@ -75,7 +73,7 @@ export type BankAccount = Bank & { id: string; label: string };
 // price null = 제품 관리 기본 단가 · pi_price_check: PI로 수량은 채웠지만 PI 단가는 반영하지 못함 → 담당자가 단가를 넣을 때까지 저장 막음
 // pack: 개 수(EA)로 넣었고 박스당 입수로 나누어떨어지지 않을 때만 둔다 → 가득 찬 박스 + 덜 찬 박스 1개 (ctn = 올림한 박스 수, 12/04 요청)
 export type ItemEntry = { ctn: number; price: number | null; pi_price_check?: boolean; pack?: number };
-// 부속물품: 개 수(PCS)와 CI 통화 단가만 입력. 박스 수·N.W·G.W·CBM은 제품 관리 CTN 값으로 계산 (12/07, 예전 박스 번호·중량 직접 입력은 없앰)
+// 부속물품: 개 수(PCS)와 CI 통화 단가만 입력. N.W·G.W는 제품 관리 개당 순중량으로, 박스 수·CBM은 부속물품 박스(45×30×30cm)로 계산 (12/07 · 12/13 개당 순중량 기준으로 바뀜)
 export type AccessoryEntry = { qty: number; price: number | null };   // qty: 부속물품 표 줄(acc_cartons) 수량의 합 (12/12)
 /** 부속물품 표 한 줄 (12/12): 박스 번호("13", "1-12") · 물품(option_id) · 그 박스(들)에 든 개 수. 같은 번호 여러 줄 = 혼합 박스 */
 export type AccCarton = { ctn: string; id: string; qty: number };

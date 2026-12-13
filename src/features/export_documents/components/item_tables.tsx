@@ -1,8 +1,8 @@
 "use client";
 // 수출 제품 표 · 부속물품 표 (Claude, 11/30 · 12/07 박스(Case) 표는 없앰 · 12/12 부속물품은 박스 번호(CTN No.)별 줄)
 import { Fragment, useContext, useState } from "react";
-import { ACC_BOX_KG, acc_box_groups, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
-import type { AccCarton, CiplDoc, SourceAccessory } from "../types";
+import { ACC_BOX_KG, acc_box_groups, acc_cartons_keep_hidden, acc_row_kg, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, line_amount, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccCartonRow, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
+import type { AccCarton, CiplDoc, SourceProduct } from "../types";
 import { MarkMissing, NumField } from "./fields";
 import s from "../cipl.module.css";
 
@@ -26,7 +26,7 @@ function useMissClass() {
   return { miss: mark ? s.sub_name_fail : s.sub_name, miss_badge: mark ? s.badge_fail : s.badge_muted };
 }
 
-type BoxSource = Pick<SourceAccessory, "units_per_ctn" | "ctn_net_kg" | "ctn_gross_kg">;
+type BoxSource = Pick<SourceProduct, "units_per_ctn" | "ctn_net_kg" | "ctn_gross_kg">;
 /** 박스 종류별 줄: 입수만큼 든 박스 N개 + 남은 개 수가 든 박스 1개 (PL 두 줄과 같은 값, 제품) */
 function box_rows(x: BoxSource, l: BoxSplit) {
   const upc = Number(x.units_per_ctn) || 0, net = Number(x.ctn_net_kg) || 0, gross = Number(x.ctn_gross_kg) || 0;
@@ -206,9 +206,10 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
   const placed = new Set(groups.flatMap((g) => g.items.map((x) => x.r.id)));
   const unplaced = lines.filter((l) => !placed.has(l.a.option_id));
   // 줄을 고치면 저장된 줄 목록(acc_cartons)으로 바꾸고, 물품별 수량(CI)을 줄 수량의 합으로 맞춘다. 박스에 넣지 않은 빈 줄은 저장하지 않는다
+  // 지금 목록에 없는 물품(서류 포함 해제·제품 관리에서 안 보임)의 저장 줄은 그대로 둔다. 다시 포함하면 박스 번호·박스별 수량이 돌아온다 (PR #64 재검토 ②)
   const edit = (fn: (list: AccCarton[]) => AccCarton[], what: string) => update((d) => {
     const list = fn(rows.map((r) => ({ ctn: r.ctn, id: r.id, qty: r.qty }))).filter((r) => r.qty > 0 || r.ctn.trim());
-    d.acc_cartons = list;
+    d.acc_cartons = acc_cartons_keep_hidden(list, d.acc_cartons, lines.map((l) => l.a.option_id));
     for (const l of lines) {
       const id = l.a.option_id, prev = d.accessories[id] ?? { qty: 0, price: null };
       d.accessories[id] = { ...prev, qty: list.filter((r) => r.id === id).reduce((a, r) => a + r.qty, 0) };
@@ -244,11 +245,12 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
   const has_empty = groups.some((g) => !g.items.length);
   const add_box = () => { if (!has_empty) set_empty((e) => [...e, String(next_no())]); };
   const sum = (k: "qty" | "amt" | "nw" | "gw") => lines.reduce((a, l) => a + l[k], 0);
-  // 줄 중량 = 물품 중량 × 줄 수량 / 물품 수량 (물품 중량은 제품 관리 CTN 중량 ÷ CTN 입수)
-  const row_kg = (l: AccessoryLine, k: "nw" | "gw", qty: number) => (l.qty ? l[k] * qty / l.qty : 0);
-  // 중량 계산에 쓰는 제품 관리 값 (CTN 중량 ÷ CTN 입수). 없으면 "미등록"
-  const weight_missing = (l: AccessoryLine, kind: "nw" | "gw") =>
-    !l.a.units_per_ctn ? "CTN 입수 미등록" : kind === "nw" ? (l.a.ctn_net_kg == null ? "CTN 중량 미등록" : "") : (l.a.ctn_gross_kg == null && !l.a.unit_gross_g ? "CTN 중량 미등록" : "");
+  // 줄 중량 = 물품 중량을 줄 수량 비율로 나눈 값 (2026-12-13: 물품 중량 = 제품 관리 개당 순중량 × 수량, G.W = N.W).
+  // PL과 같은 함수(acc_row_kg)로 나눠, 줄 값의 합이 물품 합계와 같다 (PR #64 재검토 ①)
+  const kg_of = acc_row_kg(lines, rows);
+  const row_kg = (r: AccCartonRow, k: "nw" | "gw") => kg_of.get(r.key)?.[k] ?? 0;
+  // 중량 계산에 쓰는 제품 관리 값 (개당 순중량). 없으면 "미등록"
+  const weight_missing = (l: AccessoryLine) => (l.a.unit_net_g ? "" : "개당 순중량 미등록");
   const COLS = 9;
 
   return (
@@ -286,7 +288,7 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                 const show_add = choices.length > 0 && !!g.ctn.trim();
                 const n_box = g.nos?.length ?? 0;
                 // 박스 G.W. = 물품 G.W. 합 + 빈 박스 무게 × 박스 수 (12/13, PL과 같은 값)
-                const box_gw = g.items.reduce((a, { r }) => a + row_kg(by_id.get(r.id)!, "gw", r.qty), 0) + acc_box_tare(g.items.some((x) => x.r.qty > 0) ? n_box : 0);   // 수량 0만 든 박스는 박스 수(TOTAL CTN)에 안 들어가므로 빈 박스 무게도 빼고
+                const box_gw = g.items.reduce((a, { r }) => a + row_kg(r, "gw"), 0) + acc_box_tare(g.items.some((x) => x.r.qty > 0) ? n_box : 0);   // 수량 0만 든 박스는 박스 수(TOTAL CTN)에 안 들어가므로 빈 박스 무게도 빼고
                 const label = g.ctn || `${gi + 1}번째 박스`;
                 // 12/13 요청: 박스는 맨 왼쪽 칸 하나로 (그 박스의 물품 줄을 세로로 합침). 물품 추가도 그 칸 안의 [+]로 (줄을 따로 쓰지 않음)
                 const span = Math.max(1, g.items.length);
@@ -330,9 +332,9 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                           </td>
                           <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(amt, c.code)}</td>
                           {(["nw", "gw"] as const).map((k) => {
-                            const m = weight_missing(l, k);
-                            const how = k === "nw" ? `CTN N.W ${l.a.ctn_net_kg ?? "?"}kg × ${r.qty}/${l.a.units_per_ctn ?? "?"}` : l.a.unit_gross_g ? `${r.qty}개 × ${l.a.unit_gross_g}g` : `CTN G.W ${l.a.ctn_gross_kg ?? "?"}kg × ${r.qty}/${l.a.units_per_ctn ?? "?"}`;
-                            return <td key={k} className={`${s.num} ${s.num_wide}`} title={m ? undefined : `계산값: ${how} — 실측과 다르면 확인${k === "gw" ? " (빈 박스 무게는 박스 칸 G.W.에)" : ""}`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(row_kg(l, k, r.qty))} kg`}</td>;
+                            const m = weight_missing(l);
+                            const how = k === "nw" ? `개당 순중량 ${l.a.unit_net_g}g × ${r.qty}개` : "순중량과 같음";
+                            return <td key={k} className={`${s.num} ${s.num_wide}`} title={m ? undefined : `계산값: ${how} — 실측과 다르면 확인${k === "gw" ? " (빈 박스 무게는 박스 칸 G.W.에)" : ""}`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(row_kg(r, k))} kg`}</td>;
                           })}
                           <td>
                             <button type="button" className={`${s.row_btn} ${s.row_btn_del}`} aria-label={`박스 ${label}에서 ${accessory_label(l.a)} 빼기`} title="이 박스에서 빼기"
