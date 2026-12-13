@@ -10,7 +10,7 @@
 //     (마이그레이션 20261207000300). 본인 계정만 읽고 올린다. 원래 파일명은 화면 표시용으로만 남기고 저장 경로에는 쓰지 않는다.
 import type { Country } from "@/lib/workspace_navigation";
 
-export type EvidenceRef = { id: string; name: string };
+export type EvidenceRef = { id: string; name: string; archive?: true };
 export type EvidenceFile = {
   detached?: boolean;
   id: string; product_code: string; country: Country["code"];

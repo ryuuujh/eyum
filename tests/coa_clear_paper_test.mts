@@ -158,3 +158,168 @@ test("서명만 남기기: 작은 티는 가까이 있을 때만 남긴다 (글�
   assert.equal(alpha(rgba, width, 257, 71), 255);
   assert.equal(alpha(rgba, width, 127, 101), 0);
 });
+
+test("서명만 남기기: 문서에서 오려 온 그림은 인쇄 글자 줄과 밑줄을 지우고 서명과 색 있는 직인을 남긴다", () => {
+  const width = 400;
+  const height = 200;
+  const letters = Array.from({ length: 8 }, (_, index) => ({ x0: 60 + index * 10, y0: 20, x1: 65 + index * 10, y1: 28 })); // 인쇄 글자 한 줄 (높이 9점짜리 8자)
+  const rgba = inked(width, height, [
+    { x0: 60, y0: 70, x1: 160, y1: 130 }, // 서명
+    { x0: 30, y0: 150, x1: 370, y1: 151 }, // 서명 아래 밑줄 (길고 얇은 가로선)
+    ...letters,
+  ]);
+  // 빨간 직인 (속이 빈 네모 테두리, 굵기 4점)
+  for (let y = 60; y <= 130; y += 1) {
+    for (let x = 250; x <= 320; x += 1) {
+      if (x < 254 || x > 316 || y < 64 || y > 126) rgba.set([200, 30, 30, 255], (y * width + x) * 4);
+    }
+  }
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 60, y0: 60, x1: 320, y1: 130 });
+  assert.equal(alpha(rgba, width, 100, 100), 255); // 서명
+  assert.deepEqual([...rgba.slice((62 * width + 280) * 4, (62 * width + 280) * 4 + 4)], [200, 30, 30, 255]); // 직인은 색 그대로
+  for (const letter of letters) assert.equal(alpha(rgba, width, letter.x0 + 2, 24), 0);
+  assert.equal(alpha(rgba, width, 200, 150), 0); // 밑줄
+});
+
+test("서명만 남기기: 밑줄을 가로지르는 서명 획은 밑줄과 함께 지워지지 않는다", () => {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [
+    { x0: 100, y0: 60, x1: 220, y1: 110 }, // 서명
+    { x0: 150, y0: 110, x1: 158, y1: 150 }, // 밑줄 아래로 내려온 획 (굵기 9점)
+    { x0: 30, y0: 130, x1: 370, y1: 131 }, // 밑줄
+  ]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 100, y0: 60, x1: 220, y1: 150 });
+  assert.equal(alpha(rgba, width, 154, 130), 255); // 밑줄과 겹친 자리의 획
+  assert.equal(alpha(rgba, width, 154, 145), 255);
+  assert.equal(alpha(rgba, width, 60, 130), 0);
+  assert.equal(alpha(rgba, width, 300, 131), 0);
+});
+
+// 2026-12-12 합성 그림 50장으로 다시 짠 규칙들
+/** 네모를 주어진 색·투명도로 칠한다 */
+function paint(rgba: Uint8ClampedArray, width: number, rect: { x0: number; y0: number; x1: number; y1: number }, color: [number, number, number, number]) {
+  for (let y = rect.y0; y <= rect.y1; y += 1) for (let x = rect.x0; x <= rect.x1; x += 1) rgba.set(color, (y * width + x) * 4);
+}
+
+test("서명만 남기기: 기울어진 밑줄도 지우고, 밑줄을 가로지르는 획은 남긴다", () => {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [
+    { x0: 120, y0: 80, x1: 200, y1: 110 }, // 서명
+    { x0: 150, y0: 100, x1: 154, y1: 175 }, // 밑줄 아래까지 내려간 획
+  ]);
+  // 20칸에 한 줄씩 내려가는 밑줄 (약 3도)
+  for (let x = 40; x <= 360; x += 1) paint(rgba, width, { x0: x, y0: 150 + Math.floor((x - 40) / 20), x1: x, y1: 151 + Math.floor((x - 40) / 20) }, [20, 20, 30, 255]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 120, y0: 80, x1: 200, y1: 175 });
+  assert.equal(alpha(rgba, width, 60, 151), 0);
+  assert.equal(alpha(rgba, width, 340, 165), 0);
+  assert.equal(alpha(rgba, width, 152, 170), 255);
+});
+
+test("서명만 남기기: 긴 세로줄(표 선)도 지운다", () => {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [
+    { x0: 120, y0: 80, x1: 200, y1: 110 }, // 서명
+    { x0: 200, y0: 94, x1: 330, y1: 98 }, // 표 선을 가로질러 뻗은 획
+    { x0: 300, y0: 20, x1: 301, y1: 180 }, // 세로 표 선
+  ]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 120, y0: 80, x1: 330, y1: 110 });
+  assert.equal(alpha(rgba, width, 300, 40), 0);
+  assert.equal(alpha(rgba, width, 300, 170), 0);
+  assert.equal(alpha(rgba, width, 320, 96), 255);
+});
+
+test("서명만 남기기: 옅기만 한 얼룩은 서명 가까이 있어도 지운다", () => {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [{ x0: 120, y0: 80, x1: 200, y1: 110 }]);
+  paint(rgba, width, { x0: 210, y0: 60, x1: 290, y1: 130 }, [150, 100, 50, 90]); // 커피 얼룩 (옅은 갈색)
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 120, y0: 80, x1: 200, y1: 110 });
+  assert.equal(alpha(rgba, width, 250, 95), 0);
+  assert.equal(alpha(rgba, width, 160, 95), 255);
+});
+
+test("서명만 남기기: 멀리 떨어져 있어도 큰 묶음(서명과 직인)은 둘 다 남긴다", () => {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [
+    { x0: 40, y0: 80, x1: 140, y1: 110 }, // 서명
+    { x0: 300, y0: 70, x1: 350, y1: 120 }, // 검은 직인 (틈 160점)
+    { x0: 220, y0: 30, x1: 226, y1: 36 }, // 떨어진 작은 것
+  ]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 40, y0: 70, x1: 350, y1: 120 });
+  assert.equal(alpha(rgba, width, 325, 95), 255);
+  assert.equal(alpha(rgba, width, 223, 33), 0);
+});
+
+test("서명만 남기기: 티끌이 많은 종이에서는 서명 바로 옆의 티끌도 지운다", () => {
+  const width = 400;
+  const height = 200;
+  const specks = Array.from({ length: 20 }, (_, i) => ({ x0: 20 + i * 18, y0: 20 + (i % 3) * 5, x1: 21 + i * 18, y1: 21 + (i % 3) * 5 }));
+  const rgba = inked(width, height, [{ x0: 150, y0: 80, x1: 250, y1: 120 }, { x0: 256, y0: 70, x1: 257, y1: 71 }, ...specks]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 150, y0: 80, x1: 250, y1: 120 });
+  assert.equal(alpha(rgba, width, 256, 70), 0);
+});
+
+/** 비스듬히 내려오는 서명 획 (곧은 세로줄로 보이지 않게 계단 모양): x 180~229, y 40~160 */
+const slanted = Array.from({ length: 12 }, (_, k) => ({ x0: 180 + k * 4, y0: 40 + k * 10, x1: 185 + k * 4, y1: 50 + k * 10 }));
+
+test("서명만 남기기: 검은 획에 맞닿은 인쇄 글자는 지우고, 글자 줄을 지나가는 획은 남긴다", () => {
+  const width = 400;
+  const height = 200;
+  const glyph = (x0: number) => ({ x0, y0: 94, x1: x0 + 7, y1: 105 });
+  const rgba = inked(width, height, [
+    ...slanted,
+    ...[120, 134, 148, 162, 176, 230, 244, 258].map(glyph), // 떨어져 있는 글자
+    glyph(210), // 획에 맞닿은 글자
+  ]);
+  const box = keep_main_ink(rgba, width, height);
+  assert.ok(box && box.x0 === 180 && box.y0 === 40 && box.y1 === 160 && box.x1 === 229, JSON.stringify(box));
+  assert.equal(alpha(rgba, width, 216, 97), 0);
+  assert.equal(alpha(rgba, width, 150, 100), 0);
+  assert.equal(alpha(rgba, width, 202, 95), 255);
+  assert.equal(alpha(rgba, width, 206, 105), 255);
+  assert.equal(alpha(rgba, width, 182, 45), 255);
+});
+
+test("서명만 남기기: 글자 줄이 없으면 획에서 뻗은 곁가지(서명의 가로 획)는 그대로 둔다", () => {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [...slanted, { x0: 210, y0: 94, x1: 217, y1: 105 }]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 180, y0: 40, x1: 229, y1: 160 });
+  assert.equal(alpha(rgba, width, 216, 97), 255);
+});
+
+/** 붉은 네모 직인 테두리(굵기 4점, x 250~320, y 60~130, 작은 스캔처럼 위쪽이 끊김)와 그 안의 작은 글자 다섯 개(x 262~, y 90~98),
+ * 직인 왼쪽 같은 줄의 검은 인쇄 글자 네 개(x 200~)를 그린다 — 주소 줄이 직인까지 이어진 문서 조각 */
+function stamp_with_glyphs(glyph_rgb: [number, number, number]) {
+  const width = 400;
+  const height = 200;
+  const rgba = inked(width, height, [
+    { x0: 60, y0: 20, x1: 160, y1: 70 }, // 서명
+    ...[200, 210, 220, 230].map((x0) => ({ x0, y0: 90, x1: x0 + 5, y1: 98 })), // 직인 밖의 인쇄 글자
+  ]);
+  for (let y = 60; y <= 130; y += 1) {
+    for (let x = 250; x <= 320; x += 1) {
+      if ((x < 254 || x > 316 || y < 64 || y > 126) && !(y < 64 && x >= 280 && x <= 290)) rgba.set([190, 90, 110, 255], (y * width + x) * 4);
+    }
+  }
+  for (let k = 0; k < 5; k += 1) paint(rgba, width, { x0: 262 + k * 10, y0: 90, x1: 267 + k * 10, y1: 98 }, [...glyph_rgb, 255]);
+  return { rgba, width, height };
+}
+
+test("서명만 남기기: 직인 안의 글자가 붉은 기 도는 회색으로 찍혀도 직인의 글자로 남긴다", () => {
+  const { rgba, width, height } = stamp_with_glyphs([125, 100, 104]);
+  assert.deepEqual(keep_main_ink(rgba, width, height), { x0: 60, y0: 20, x1: 320, y1: 130 });
+  for (let k = 0; k < 5; k += 1) assert.equal(alpha(rgba, width, 264 + k * 10, 94), 255);
+  assert.equal(alpha(rgba, width, 212, 94), 0); // 직인 밖의 인쇄 글자는 지운다
+});
+
+test("서명만 남기기: 직인 안에 있어도 색 기운이 없는 검은 인쇄 글자는 지운다", () => {
+  const { rgba, width, height } = stamp_with_glyphs([20, 20, 30]);
+  keep_main_ink(rgba, width, height);
+  for (let k = 0; k < 5; k += 1) assert.equal(alpha(rgba, width, 264 + k * 10, 94), 0);
+  assert.equal(alpha(rgba, width, 252, 95), 255); // 직인 테두리
+});

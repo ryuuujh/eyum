@@ -257,7 +257,10 @@
   color: #1f5d8f; font: inherit; font-weight: 620; text-align: left; text-decoration: underline; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .row_evidence .evidence_file { max-width: 100%; }
-.evidence_buttons { display: inline-flex; gap: 3px; }
+.evidence_selected { display: grid; min-width: 0; max-width: 100%; gap: 2px; }
+.evidence_selected b { color: var(--reg_green); }
+.evidence_selected span { overflow-wrap: anywhere; }
+.evidence_buttons { display: inline-flex; flex-wrap: wrap; gap: 3px; }
 .evidence_buttons > .evidence_pick, .evidence_buttons > .evidence_action { padding-inline: .28rem; white-space: nowrap; }
 .evidence_pick, .evidence_action {
   position: relative; display: inline-flex; align-items: center; min-height: 24px; padding: 0 .45rem;

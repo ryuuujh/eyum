@@ -1,5 +1,5 @@
 // 내 검토 이력 한 건 삭제의 판단(2026-12-10, 보완). 화면(review_history.tsx)과 회귀 시험(tests/regulations_history_delete_test.mts)이 같은 함수를 쓴다.
-//   1. 지운다(storage.ts delete_result). 1건이면 ‘삭제함’, 0건이면 ‘이미 없음’(이미 삭제됐거나 이 계정의 결과가 아님).
+//   1. 확인한 버전만 삭제한다. 변경된 이력은 다시 열어 확인받는다. 0건이면 이미 삭제됐거나 현재 계정에 삭제 권한이 없다.
 //   2. 삭제 요청이 실패하면(응답만 잃었을 수도 있다) 그 ID를 다시 조회한다.
 //      없으면 지워진 것(‘삭제함’), 아직 있으면 ‘그대로’(상세에서 다시 시도), 조회까지 실패하면 ‘확인 못함’.
 //   3. 지워졌으면 서버에서 최신 목록을 다시 읽는다(최근 200건, 다른 창에서 그사이 저장한 이력 포함). 목록 조회가 실패하면 items는 null.
@@ -9,19 +9,22 @@ import { AccountChangedError, type ResultSummary, type ReviewStore } from "./sto
 export type DeleteOutcome =
   | { status: "deleted"; already: boolean; items: ResultSummary[] | null; seq?: number }
   | { status: "kept" }
+  | { status: "changed" }
   | { status: "unknown" };
 
 export const delete_texts = {
   button: "이력 삭제",
   confirm: (title: string) => `이력 ‘${title}’을 삭제할까요?`,
-  scope: "저장한 검토 결과 이 한 건만 지워요. 진행 중인 검토·준비 완료 체크·증빙 파일은 그대로예요.",
+  scope: "팀 보관함에서 이력 한 건만 지워요. 이 이력의 변경 기록도 함께 삭제돼요. 진행 중인 검토와 증빙 파일은 그대로예요.",
   deleting: "삭제하는 중이에요.",
+  changed: "다른 사용자가 이력을 변경해 삭제하지 않았어요. 최신 내용을 확인한 뒤 다시 삭제해 주세요.",
+  no_version: "이력 버전을 확인할 수 없어 삭제할 수 없어요. 이력을 다시 열어 주세요.",
   failed: "이력을 삭제하지 못했어요. 이력은 그대로 있어요.",
   unknown: "삭제 결과를 확인하지 못했어요. 다시 시도하면 삭제 여부를 다시 확인해요.",
   done: (title: string) => `이력 ‘${title}’을 삭제했어요.`,
   // 이미 없음: 목록을 다시 읽었을 때만 ‘새로 불러왔어요’. 다시 읽지 못했으면 앞 문장만(목록 칸에 ‘목록을 불러오지 못했어요’·‘다시 시도’).
-  gone: "이 이력은 이미 삭제됐거나 이 계정의 이력이 아니에요. 목록을 새로 불러왔어요.",
-  gone_unloaded: "이 이력은 이미 삭제됐거나 이 계정의 이력이 아니에요.",
+  gone: "이 이력은 이미 삭제됐거나 삭제 권한이 없어요. 목록을 새로 불러왔어요.",
+  gone_unloaded: "이 이력은 이미 삭제됐거나 삭제 권한이 없어요.",
   list_failed: "목록을 불러오지 못했어요.",
 };
 
@@ -36,14 +39,16 @@ export function delete_view(outcome: Extract<DeleteOutcome, { status: "deleted" 
 const passthrough = (error: unknown) => { if (error instanceof AccountChangedError) throw error; };
 
 // begin_read: 목록 조회를 시작하기 직전(삭제가 끝난 뒤)에 순번을 받는다(list_sync). 결과의 seq로 응답 순서를 맞춘다.
-export async function delete_and_reload(store: ReviewStore, id: string, begin_read?: () => number): Promise<DeleteOutcome> {
+export async function delete_and_reload(store: ReviewStore, id: string, expected_version: string, begin_read?: () => number): Promise<DeleteOutcome> {
   let already: boolean;
   try {
-    already = !(await store.delete_result(id));
+    already = !(await store.delete_result(id, expected_version));
   } catch (error) {
     passthrough(error);
+    if ((error as { code?: string })?.code === "40001") return { status: "changed" };
     try {
-      if (await store.get_result(id)) return { status: "kept" };
+      const latest = await store.get_result(id);
+      if (latest) return { status: latest.archive_version === expected_version ? "kept" : "changed" };
       already = false;
     } catch (check) {
       passthrough(check);
@@ -84,10 +89,13 @@ export function list_sync() {
       pending += 1;
       return ticket;
     },
-    end_delete(ticket: DeleteTicket): "apply" | "filter" | "refresh" {
+    end_delete(ticket: DeleteTicket, refresh: () => void): "apply" | "filter" | "refresh" {
       pending -= 1;
       if (ticket.alone && ticket.epoch === epoch) return "apply";
-      return pending === 0 ? "refresh" : "filter";
+      if (pending > 0) return "filter";
+      // 마지막 요청이 충돌·실패여도 앞선 삭제로 줄어든 목록을 채운다.
+      refresh();
+      return "refresh";
     },
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 // HOME 팝업. 브라우저 기본 <dialog>를 써서 Esc 닫기, 바깥 클릭 닫기, 닫은 뒤 원래 버튼으로 초점 복귀를 처리한다.
+import { CloseGlyph } from "./glyph_icons";
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import styles from "../../app/home.module.css";
 
@@ -97,7 +98,7 @@ export function HomeDialog({
         <h2 id={heading_id}>{title}</h2>
         {!hide_close && (
           <button type="button" className={styles.icon_button} onClick={() => close_ref.current()} aria-label="닫기">
-            ×
+            <CloseGlyph size={14} />
           </button>
         )}
       </div>

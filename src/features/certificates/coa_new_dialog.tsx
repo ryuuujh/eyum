@@ -207,7 +207,7 @@ export function NewCoaDialog({
           {file ? (
             <>
               <span className={styles.picked_text}>
-                <strong title={file.name}>{file.name}</strong>
+                <strong>{file.name}</strong>
                 <span>
                   {format_bytes(file.size)} · <span className={styles.picked_change}>변경</span>
                 </span>

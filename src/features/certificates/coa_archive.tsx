@@ -5,9 +5,8 @@
 // 원본은 국가와 무관하게 한 번만 등록하고, 국가는 번역본을 어디에 쓰는지 기록하는 값이다 (그 나라 기준에 맞는다는 뜻이 아님).
 import { useEffect, useState, type ReactNode } from "react";
 import { CoaDialog } from "./coa_dialog";
-import { download_original, export_data, format_time } from "./coa_export";
+import { download_original, export_data } from "./coa_export";
 import { useExportName } from "./coa_export_dialog";
-import { format_bytes } from "./coa_files";
 import { language_label } from "./coa_languages";
 import { useLanguageList } from "./coa_target_select";
 import { status_labels, type CoaOriginal, type CoaTranslation } from "./coa_storage";
@@ -41,9 +40,10 @@ function NoteIcon() {
 }
 
 // 아이콘 버튼 (마우스를 올리면 이름이 보인다)
-function IconAction({ label, danger = false, onClick, children }: { label: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
+// tip: 마우스를 올리면 뜨는 짧은 이름 (2026-12-13 담당자 요청 — 풍선 도움말은 모두 뺐고, 그림뿐인 이 세 단추만 '다운로드'·'수정'·'삭제'를 남긴다)
+function IconAction({ label, tip, danger = false, onClick, children }: { label: string; tip: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" className={styles.icon_action} data-danger={danger || undefined} title={label} aria-label={label} onClick={onClick}>
+    <button type="button" className={styles.icon_action} data-danger={danger || undefined} title={tip} aria-label={label} onClick={onClick}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {children}
       </svg>
@@ -141,7 +141,7 @@ export function CoaArchive({
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
-          <input className={styles.input} type="search" data-autofocus="" value={filter.query} placeholder="검색" title="성적서 이름·파일 이름·LOT로 찾습니다" aria-label="보관함 검색" onChange={(event) => on_filter({ ...filter, query: event.target.value })} />
+          <input className={styles.input} type="search" data-autofocus="" value={filter.query} placeholder="검색" aria-label="보관함 검색" onChange={(event) => on_filter({ ...filter, query: event.target.value })} />
         </label>
         <select className={styles.select} value={filter.product} aria-label="제품으로 찾기" onChange={(event) => on_filter({ ...filter, product: event.target.value })}>
           <option value="">모든 제품</option>
@@ -149,7 +149,7 @@ export function CoaArchive({
             <option key={code} value={code}>{name}</option>
           ))}
         </select>
-        <select className={styles.select} value={filter.lang} aria-label="언어로 찾기" title="원본 언어 또는 번역 언어로 찾습니다" onChange={(event) => on_filter({ ...filter, lang: event.target.value })}>
+        <select className={styles.select} value={filter.lang} aria-label="언어로 찾기" onChange={(event) => on_filter({ ...filter, lang: event.target.value })}>
           <option value="">모든 언어</option>
           {lang_options.map((code) => (
             <option key={code} value={code}>{language_label(code)}</option>
@@ -191,33 +191,33 @@ export function CoaArchive({
               <div key={original.id} className={styles.tb_group} data-current={original.id === current_id || undefined} data-open={open || undefined}>
                 <div className={styles.tb_row} role="row">
                   <span role="cell">
-                    <button type="button" className={styles.tb_pin} aria-pressed={original.pinned} title={original.pinned ? "고정 해제" : "맨 위에 고정"} aria-label={original.pinned ? "고정 해제" : "맨 위에 고정"} onClick={() => on_pin(original)}>
+                    <button type="button" className={styles.tb_pin} aria-pressed={original.pinned} aria-label={original.pinned ? "고정 해제" : "맨 위에 고정"} onClick={() => on_pin(original)}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill={original.pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
                         <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />
                       </svg>
                     </button>
                   </span>
-                  <span role="cell" className={styles.tb_name} title={`${original.file_name} (${format_bytes(original.size)})${original.lot ? ` · LOT ${original.lot}` : ""}`}>
+                  <span role="cell" className={styles.tb_name}>
                     {/* 이름이 길면 이름만 … 로 줄이고 '작업 중'은 늘 보이게 */}
                     <strong>
                       <span className={styles.tb_title_text}>{original.title}</span>
                       {original.id === current_id && <em className={styles.tb_current}>작업 중</em>}
                     </strong>
                     {original.note && (
-                      <small className={styles.tb_note} title={original.note}>
+                      <small className={styles.tb_note}>
                         <NoteIcon />
                         {original.note}
                       </small>
                     )}
                   </span>
-                  <span role="cell" className={styles.tb_text} title={original.product_name}>{original.product_name}</span>
+                  <span role="cell" className={styles.tb_text}>{original.product_name}</span>
                   <span role="cell">
                     <span className={styles.tb_lang}>{language_label(original.source_lang)}</span>
                   </span>
-                  <span role="cell" className={styles.tb_date} title={format_time(original.created_at)}>{short_time(original.created_at)}</span>
+                  <span role="cell" className={styles.tb_date}>{short_time(original.created_at)}</span>
                   <span role="cell">
                     {items.length > 0 ? (
-                      <button type="button" className={styles.tb_count} aria-expanded={open} onClick={() => toggle(original.id)} title={open ? "번역본 접기" : "번역본 펼치기"}>
+                      <button type="button" className={styles.tb_count} aria-expanded={open} onClick={() => toggle(original.id)}>
                         {items.length}건
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                           <path d="m6 9 6 6 6-6" />
@@ -228,15 +228,15 @@ export function CoaArchive({
                     )}
                   </span>
                   <span role="cell" className={styles.tb_actions}>
-                    <button type="button" className={styles.tb_open} onClick={() => on_open(original.id, null)} title="원본만 열기 (번역본은 아래 번역본 줄의 [열기])">열기</button>
-                    <IconAction label="원본 다운로드" onClick={() => void download_original(original).catch((failure) => window.alert(failure instanceof Error ? failure.message : "원본 파일을 받지 못했습니다."))}>
+                    <button type="button" className={styles.tb_open} onClick={() => on_open(original.id, null)}>열기</button>
+                    <IconAction label="원본 다운로드" tip="다운로드" onClick={() => void download_original(original).catch((failure) => window.alert(failure instanceof Error ? failure.message : "원본 파일을 받지 못했습니다."))}>
                       <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
                     </IconAction>
-                    <IconAction label="편집 (성적서 이름·비고)" onClick={() => set_editing(original)}>
+                    <IconAction label="편집 (성적서 이름·비고)" tip="수정" onClick={() => set_editing(original)}>
                       <path d="M4 20h4L19 9l-4-4L4 16z" />
                       <path d="m13.5 6.5 4 4" />
                     </IconAction>
-                    <IconAction label="원본 삭제 (번역본 포함)" danger onClick={() => on_delete_original(original)}>
+                    <IconAction label="원본 삭제 (번역본 포함)" tip="삭제" danger onClick={() => on_delete_original(original)}>
                       <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
                     </IconAction>
                   </span>
@@ -250,7 +250,7 @@ export function CoaArchive({
                       <span role="cell" className={styles.tb_sub_panel}>
                         <span className={styles.tb_lang_code}>{translation.target_lang.toUpperCase()}</span>
                         {/* 담당자가 정한 번역본 이름이 있으면 그 이름을 제목으로(원본 줄의 성적서 이름과 같은 규칙), 언어 이름은 뒤에 흐리게 (2026-12-05 담당자 요청) */}
-                        <strong className={styles.tb_sub_name} title={`${language_label(translation.target_lang)} 번역본${translation.label ? ` · ${translation.label}` : ""}`}>
+                        <strong className={styles.tb_sub_name}>
                           {translation.label ? (
                             <>
                               {translation.label}
@@ -261,14 +261,13 @@ export function CoaArchive({
                           )}
                         </strong>
                         <span className={styles.badge} data-status={translation.status}>{status_labels[translation.status]}</span>
-                        {/* 처음 저장한 그대로면 '수정'을 보이지 않고, 저장 뒤 내용을 고쳐 저장했을 때만 마지막 수정 시각 */}
-                        {translation.edited_at && (
-                          <span className={styles.tb_sub_meta} title={`수정 ${format_time(translation.edited_at)}`}>
-                            수정 {short_time(translation.edited_at)}
-                          </span>
-                        )}
+                        {/* 배지 옆에 마지막으로 저장한 시각: 검수 완료는 검수 완료로 저장한 시각, 그 밖(임시 저장)은 마지막 저장 시각.
+                            '수정' 낱말은 쓰지 않는다 (2026-12-13 담당자 요청) */}
+                        <span className={styles.tb_sub_meta}>
+                          {short_time(translation.status === "approved" ? (translation.approved_at ?? translation.updated_at) : translation.updated_at)}
+                        </span>
                         {translation.note && (
-                          <small className={styles.tb_note} title={translation.note}>
+                          <small className={styles.tb_note}>
                             <NoteIcon />
                             {translation.note}
                           </small>
@@ -280,7 +279,7 @@ export function CoaArchive({
                           <button
                             type="button"
                             className={styles.icon_action}
-                            title="다운로드 (Word·PDF)"
+                            title="다운로드"
                             aria-label="번역본 다운로드"
                             aria-expanded={download_menu === translation.id}
                             onClick={() => set_download_menu((current) => (current === translation.id ? null : translation.id))}
@@ -314,11 +313,11 @@ export function CoaArchive({
                             </span>
                           )}
                         </span>
-                        <IconAction label="편집 (번역본 이름·비고)" onClick={() => set_editing_translation({ original, translation })}>
+                        <IconAction label="편집 (번역본 이름·비고)" tip="수정" onClick={() => set_editing_translation({ original, translation })}>
                           <path d="M4 20h4L19 9l-4-4L4 16z" />
                           <path d="m13.5 6.5 4 4" />
                         </IconAction>
-                        <IconAction label="번역본 삭제" danger onClick={() => on_delete_translation(translation)}>
+                        <IconAction label="번역본 삭제" tip="삭제" danger onClick={() => on_delete_translation(translation)}>
                           <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
                         </IconAction>
                       </span>

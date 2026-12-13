@@ -212,7 +212,7 @@ export function LanguageSelect({
             {language.label}
             {/* 고른 줄·목록 밖 언어(번역본이 있어 남긴 언어)에는 ×가 없다. 언어는 하나는 남긴다 */}
             {can_remove && language.code !== value && shown_codes.includes(language.code) && shown_codes.length > 1 && (
-              <span className={styles.option_remove} data-remove={language.code} title="목록에서 빼기 (저장된 원본·번역본은 지워지지 않습니다)" aria-hidden="true">
+              <span className={styles.option_remove} data-remove={language.code} aria-hidden="true">
                 ×
               </span>
             )}
@@ -243,13 +243,13 @@ export function LanguageSelect({
             {typed && (
               <div className={styles.lang_results} role="list">
                 {results.map((language) => (
-                  <button key={language.code} type="button" role="listitem" className={styles.lang_add_option} onClick={() => add(language.code)} title={language.english}>
+                  <button key={language.code} type="button" role="listitem" className={styles.lang_add_option} onClick={() => add(language.code)}>
                     <span className={styles.lang_code}>{language.code.toUpperCase()}</span>
                     <span className={styles.lang_name}>{language.label}</span>
                   </button>
                 ))}
                 {can_add_typed && (
-                  <button type="button" role="listitem" className={`${styles.lang_add_option} ${styles.lang_add_typed}`} onClick={() => add(typed_code)} title="목록에 없는 언어 — 적은 이름 그대로 AI에 전합니다">
+                  <button type="button" role="listitem" className={`${styles.lang_add_option} ${styles.lang_add_typed}`} onClick={() => add(typed_code)}>
                     <span className={styles.lang_code}>+</span>
                     <span className={styles.lang_name}>‘{typed}’ 직접 추가</span>
                   </button>
@@ -288,7 +288,6 @@ export function LanguageSelect({
                         onClick={() => remove(language.code)}
                         disabled={shown_codes.length <= 1}
                         aria-label={`${language.label} 목록에서 빼기`}
-                        title={shown_codes.length <= 1 ? "언어가 하나는 있어야 합니다" : "목록에서 빼기 (저장된 원본·번역본은 지워지지 않습니다)"}
                       >
                         ✕
                       </button>
