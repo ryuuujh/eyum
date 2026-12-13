@@ -270,3 +270,44 @@
 .evidence_delete { color: #a5372b; border-color: #d6a6a0; }
 .evidence_delete:hover, .evidence_delete:focus-visible { background: #fff3f1; border-color: #a5372b; }
 .evidence_delete:focus-visible { outline-color: #a5372b; }
+
+/* ================= 서비스 UI 규격 (2026-12-13, 채주현) =================
+   '탭별 모든 창 UI 맞추기' 캔버스의 체크리스트 판 모양. 위 규칙은 그대로 두고 여기서 덮어쓴다. 글자는 5단계(18 · 16 · 14 · 13 · 12). */
+.layout h2, .list_head h2 { font-size: 16px; }
+.count { font-size: 13px; }
+.owner { font-size: 12px; }
+.tasks strong { font-size: 14px; }
+.basis h3 { font-size: 14px; }
+.basis dl { font-size: 13px; }
+.basis .basis_actions button { font-size: 13px; }
+.filters button { font-size: 12px; }
+.group h3 { font-size: 13px; }
+.group h3 span { font-size: 12px; }
+.col_head { font-size: 12px; }
+.ready_cell small { font-size: 12px; }
+.ready { font-size: 12px; }
+.ready_saved { font-size: 12px; }
+.ready_box { font-size: 12px; }
+.ready_none, .ready_unrecorded { font-size: 12px; }
+.row_name { font-size: 14px; }
+.row_owner, .row_detail { font-size: 13px; }
+.status { font-size: 12px; }
+.documents h4 { font-size: 13px; }
+.documents small { font-size: 12px; }
+.prep_state { font-size: 12px; }
+.row_marks { font-size: 12px; }
+.row_marks .status { font-size: 12px; }
+.evidence { font-size: 12px; }
+.evidence small { font-size: 12px; }
+.evidence_pick, .evidence_action { font-size: 12px; }
+
+.layout h2, .list_head h2 { font-size: 18px; font-weight: 800; letter-spacing: -.2px; }
+.basis { border: 0; border-radius: 14px; background: #f1f2f1; padding: 16px 18px; }
+.basis h3 { font-size: 14px; font-weight: 800; }
+.basis .basis_actions button { display: inline-flex; align-items: center; justify-content: center; height: 34px; min-height: 34px; border-radius: 999px; padding: 0 14px; font-size: 12px; font-weight: 700; line-height: 1; }
+.filters { gap: 6px; }
+.filters button { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-height: 32px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; padding: 0 12px; font-weight: 600; line-height: 1; color: #1c211f; }
+.filters button[aria-pressed="true"] { border-color: #c9dccb; background: #e6efe7; color: #2f5b3a; font-weight: 700; }
+.question_link { border-color: #eceeed; border-radius: 10px; padding: 8px 12px; }
+.row > summary { min-height: 48px; }
+.layout p, .list_head p, .list_head + p, .row p, .row li { max-width: none; }

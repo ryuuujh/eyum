@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
+import { createPortal } from "react-dom";
 import { workspace_href, type Country } from "@/lib/workspace_navigation";
 import { RegulationReview, type ReadySession, type StepCommand, type StepReport } from "./regulation_review";
 import { useSelectedScreening } from "./use_selected_screening";
@@ -207,7 +208,8 @@ export function RegulationsWorkspace({ list, retry, country, account, references
   return <div className={styles.workspace}>
     <header className={styles.header}>
       <h1>식품 규제</h1>
-      <div className={styles.context}>
+      {/* 12/13 UI 규격: 검토 제품 · 보관함은 공통 제목 줄 오른쪽(수출국 옆)에 놓는다. 자리가 없으면(공통 틀 밖) 여기 그대로 */}
+      <TopTools><div className={styles.context}>
         <label className={styles.context_item}>
           <span>검토 제품</span>
           <select id="review_product" value={opened_code} disabled={!products.length}
@@ -217,10 +219,23 @@ export function RegulationsWorkspace({ list, retry, country, account, references
           </select>
         </label>
         <ReviewHistory account={account} country={country} />
-      </div>
+      </div></TopTools>
     </header>
     {body()}
   </div>;
+}
+
+/** 공통 제목 줄의 도구 자리(components/dashboard_frame.tsx #top_bar_tools)에 내용을 끼워 넣는다.
+ *  자리를 찾기 전(서버에서 그릴 때 포함)과 자리가 없을 때는 제자리에 그린다 */
+function TopTools({ children }: { children: React.ReactNode }) {
+  const [host, set_host] = useState<HTMLElement | null>(null);
+  const marker = useCallback((node: HTMLSpanElement | null) => {
+    if (node) set_host(document.getElementById("top_bar_tools"));
+  }, []);
+  return <>
+    <span ref={marker} hidden />
+    {host ? createPortal(children, host) : children}
+  </>;
 }
 
 export function SelectedProducts({ country, references }: { country?: Country; references?: ReviewReferences | null }) {

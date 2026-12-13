@@ -1707,7 +1707,7 @@ textarea.input {
 @media (min-width: 0) {
   .dashboard {
     margin-block: calc(var(--space_3) - clamp(1rem, 3vw, 2.5rem) / var(--home_zoom, 1)); /* 줄여서 볼 때(--home_zoom)는 바깥 여백이 줄지 않으므로 그만큼 보정 */
-    min-height: calc((100dvh - 3.5rem - 1px) / var(--home_zoom, 1) - 2 * var(--space_3)); /* 3.5rem = HOME에서 낮춘 상단바 (top_bar_slot.tsx의 home_top_bar_height, 2026-12-09) */
+    min-height: calc(100dvh / var(--home_zoom, 1) - 2 * var(--space_3)); /* 12/13: HOME은 위 줄이 없다 (종이 사이드바로 감, globals.css .top_bar[data-empty]). 전에는 낮춘 상단바 3.5rem + 선 1px을 뺐음 */
     grid-template-rows: auto 1fr auto;
     gap: var(--space_3);
   }
@@ -7063,7 +7063,7 @@ span.day_number:hover {
 }
 
 /* ================= 사이드바를 접어도 HOME 화면 비율 유지 (2026-12-10 담당자 요청) =================
-   사이드바를 접으면 본문이 10rem(펼침 14rem − 접힘 4rem) 넓어져 캘린더·카드가 옆으로 늘어났다.
+   사이드바를 접으면 본문이 9rem(펼침 14.75rem − 접힘 5.75rem, 12/13 공통 틀 변경 전에는 14rem − 4rem) 넓어져 캘린더·카드가 옆으로 늘어났다.
    캘린더와 아래 두 카드는 펼쳤을 때와 같은 크기로 두고, 접어서 더 생긴 폭(--home_side_extra, home_dashboard.tsx의 useFitZoom이 계산)은
    오른쪽 '다가오는 일정' 열에만 준다. 좌우에 빈 여백이 생기지 않는다. 공통 틀(globals.css)은 건드리지 않음 */
 /* 더 생긴 폭을 오른쪽 열에 모두 주면 다가오는 일정 카드만 지나치게 넓어 보여, 절반은 캘린더 쪽에 나눔 (2026-12-10 담당자 요청: 비율 조절) */
@@ -10401,4 +10401,69 @@ li:last-child > .work_link {
 
 .notice_dialog_item.notice_dialog_item {
   grid-template-columns: minmax(0, 1fr) 4.5rem;
+}
+
+/* ================= 알림 종: 공통 사이드바 계정 줄 (2026-12-13 담당자 요청) =================
+   종은 components/dashboard_frame.tsx의 .sidebar_account_row 안에 놓여 모든 탭에서 보인다 (전에는 HOME 상단바 오른쪽).
+   작은 목록은 사이드바 카드 오른쪽 옆, 아래 끝을 맞춰 연다. HOME 대시보드 밖이라 규격 색을 여기서 직접 적는다 */
+.bell_wrap {
+  position: static;
+  flex: 0 0 auto;
+  font-family: "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+}
+
+.bell_button.bell_button.bell_button {
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f2f1;
+  color: #1c211f;
+}
+
+.bell_button.bell_button.bell_button:hover, .bell_button.bell_button.bell_button[aria-expanded="true"] {
+  background: #e6efe7;
+}
+
+.bell_button svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.bell_badge {
+  top: -.125rem;
+  right: -.125rem;
+  border-color: #fff;
+  background: #c96f5e;
+}
+
+.bell_panel.bell_panel.bell_panel {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: calc(100% + .5rem);
+  border: 0;
+  border-radius: 1.25rem;
+  color: #1c211f;
+  --color_primary: #38643f;
+  --color_primary_tint: #e6efe7;
+  --color_text: #1c211f;
+  --color_muted: #5d6461;
+  --color_border: #eceeed;
+}
+
+/* 좁은 화면(메뉴가 위에 펼쳐지는 배치): 화면 아래쪽에 붙여 연다 */
+@media (max-width: 800px) {
+  .bell_panel.bell_panel.bell_panel {
+    position: fixed;
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    width: auto;
+  }
+}
+
+/* 12/13 담당자 요청: 캘린더 높이를 줄이고 아래 줄(이어서 할 작업 · 메모)을 키워 한눈에 들어오게. 전에는 아래 줄 고정 11.5rem(낮은 화면 8.75rem), 이제 남는 높이를 캘린더 1.9 : 아래 줄 1로 나눔 */
+.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row {
+  grid-template-rows: minmax(0, 1.9fr) minmax(8.75rem, 1fr);
 }

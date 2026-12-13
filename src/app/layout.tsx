@@ -5,6 +5,8 @@ import { TabNoteButton } from "../features/home/tab_note_button";
 import { AccountProvider } from "../features/login_management/account_session";
 import { LoginGate } from "../features/login_management/login_gate";
 import "./globals.css";
+// 공통 틀(사이드바·제목 줄)도 Noto Sans KR을 쓴다 (12/13, 글꼴 파일은 저장소 안 public/fonts/noto_sans_kr)
+import "./home_fonts.css";
 
 export const metadata: Metadata = {
   title: { default: "E:YUM | 혜윰 수출 대시보드", template: "%s | E:YUM" },

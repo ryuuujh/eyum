@@ -71,7 +71,7 @@
   align-items: baseline;
   gap: .3125rem;
   min-width: 0;
-  font-size: .875rem;
+  font-size: .9375rem;   /* 12/13: 틀 글씨 1px씩 키움 (전 14px) */
 }
 
 .name_line > strong {
@@ -82,13 +82,13 @@
 .position {
   flex: 0 0 auto;
   color: var(--color_muted);
-  font-size: .75rem;
+  font-size: .8125rem;
   font-weight: 500;
 }
 
 .detail {
   color: var(--color_muted);
-  font-size: .75rem;
+  font-size: .8125rem;
   font-weight: 500;
 }
 

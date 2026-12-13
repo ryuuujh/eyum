@@ -738,3 +738,203 @@
   .hs_panel_actions { display: contents; }
   .hs_panel_actions button { grid-area: 1 / 2 / 3 / 3; }
 }
+
+/* ================= 서비스 UI 규격 입히기 (2026-12-13, 채주현 · 기능 완료 뒤 적용) =================
+   'E:YUM 화면 규격 (UI 통일 가이드)'와 '탭별 모든 창 UI 맞추기' 캔버스에서 정한 모양. 위 규칙은 그대로 두고 여기서 덮어쓴다 (되돌리려면 이 구역만 지우면 됨).
+   규격 값 그대로: 구역 제목 16 · 본문 14 · 표 13 · 작은 글씨 12, 카드 모서리 24 · 안쪽 칸 14 · 입력 10, 버튼 · 입력 높이 38, 강조 #38643f. */
+
+/* --- 글자 크기: 위에서 정한 30여 가지 크기를 5단계(18 · 16 · 14 · 13 · 12)로 모음 (같은 선택자에 크기만 다시 적음) --- */
+.workspace { font-size: 14px; }
+.workspace { font-size: 13px; }
+.header h1 { font-size: 18px; }
+.context_item { font-size: 13px; }
+.context_item select { font-size: 14px; }
+.step_no { font-size: 12px; }
+.step_title { font-size: 14px; }
+.step_detail { font-size: 12px; }
+.section_head > b { font-size: 12px; }
+.section_head h2 { font-size: 16px; }
+.section_head p { font-size: 13px; }
+.unanswered_tag { font-size: 12px; }
+.next_hint { font-size: 13px; }
+.pending_list small { font-size: 12px; }
+.pending_list span { font-size: 13px; }
+.card :where(h2), .card .card_title, .message h3 { font-size: 16px; }
+.card :where(h3, h4) { font-size: 14px; }
+.kicker { font-size: 12px; }
+.wording_notice { font-size: 13px; }
+.note { font-size: 13px; }
+.answer_evidence > strong { font-size: 13px; }
+.evidence_toggle { font-size: 13px; }
+.evidence_toggle span { font-size: 12px; }
+.evidence_panel { font-size: 13px; }
+.evidence_head h4 { font-size: 14px; }
+.evidence_head button { font-size: 13px; }
+.evidence_rule h5 { font-size: 14px; }
+.evidence_picked { font-size: 12px; }
+.verdict { font-size: 12px; }
+.evidence_rule h6 { font-size: 12px; }
+.evidence_panel .evidence_condition { font-size: 12px; }
+.evidence_docs strong { font-size: 13px; }
+.evidence_docs small { font-size: 12px; }
+.evidence_source_block > h5 { font-size: 13px; }
+.evidence_source a { font-size: 13px; }
+.evidence_panel .evidence_source p { font-size: 12px; }
+.source_tags span { font-size: 12px; }
+.aside a, .evidence a { font-size: 13px; }
+.hs_record small { font-size: 12px; }
+.hs_record p { font-size: 13px; }
+.hs_value { font-size: 16px; }
+.badge_confirmed, .badge_pending, .demo_tag, .official_tag, .sg_hs_tag { font-size: 12px; }
+.actions button, .actions a { font-size: 13px; }
+.question legend { font-size: 12px; }
+.options label { font-size: 14px; }
+.evidence summary { font-size: 13px; }
+.facts { font-size: 13px; }
+.parts li span, .parts li p { font-size: 13px; }
+.candidates li strong { font-size: 14px; }
+.candidates li span { font-size: 12px; }
+.sg_hs_title { font-size: 14px; }
+.sg_hs_list li > span:not(.sg_hs_tag) { font-size: 13px; }
+.sg_hs_source { font-size: 12px; }
+.sg_hs_table thead th { font-size: 12px; }
+.sg_hs_ko { font-size: 13px; }
+@container sg_hs_table (max-width: 720px) {
+  .sg_hs_table .sg_hs_desc { font-size: 13px; }
+}
+.sg_hs_ko_note { font-size: 12px; }
+.text_input span { font-size: 13px; }
+.text_input small { font-size: 12px; }
+@container reg_workspace (max-width: 550px) {
+  .step_title { font-size: 13px; }
+}
+@container (max-width: 550px) {
+  .header h1 { font-size: 18px; }
+  .card :where(h2), .card .card_title, .message h3 { font-size: 16px; }
+}
+.flow_need { font-size: 12px; }
+.basic_docs li p { font-size: 13px; }
+.basic_docs li a { font-size: 12px; }
+.basic_docs_meta { font-size: 12px; }
+.flow_guide { font-size: 13px; }
+.save_line { font-size: 12px; }
+.save_note { font-size: 12px; }
+.draft_heading h2 { font-size: 18px; }
+.draft_product strong { font-size: 16px; }
+.draft_product span { font-size: 14px; }
+.draft_meta { font-size: 13px; }
+.draft_warning { font-size: 14px; }
+.draft_actions button { font-size: 14px; }
+@media (max-width: 440px) {
+  .draft_heading h2 { font-size: 16px; }
+}
+.account_note { font-size: 12px; }
+.title_form label { font-size: 13px; }
+.title_form input { font-size: 14px; }
+.title_form small { font-size: 12px; }
+.history_button { font-size: 13px; }
+.history_head h2 { font-size: 16px; }
+.history_title { font-size: 14px; }
+.history_meta { font-size: 14px; }
+.history_print { font-size: 13px; }
+.history_delete { font-size: 13px; }
+.history_confirm p { font-size: 14px; }
+.history_confirm p + p { font-size: 13px; }
+.history_confirm .actions button { font-size: 13px; }
+.history_notice { font-size: 13px; }
+.box_input, .box_select { font-size: 14px; }
+.box_count { font-size: 13px; }
+.box_empty p { font-size: 14px; }
+.box_empty button { font-size: 13px; }
+.box_head { font-size: 12px; }
+.box_title strong { font-size: 14px; }
+.box_text { font-size: 13px; }
+.box_date { font-size: 13px; }
+.box_open > span { font-size: 12px; }
+@media (max-width: 550px) {
+  .box_input, .box_select { font-size: 16px; }
+  .box_row > .box_text, .box_row > .box_date { font-size: 13px; }
+  .box_open > span { font-size: 13px; }
+}
+.recheck_back { font-size: 13px; }
+.recheck_meta { font-size: 14px; }
+.recheck_checked { font-size: 12px; }
+.hs_trigger > span, .hs_panel_actions > span { font-size: 13px; }
+.hs_buttons button { font-size: 13px; }
+.hs_buttons [data-hs-view="all"] span { font-size: 12px; }
+@media (max-width: 720px) {
+  .hs_buttons button { font-size: 13px; }
+}
+.hs_result_head h4 { font-size: 16px; }
+.hs_result_head p { font-size: 13px; }
+.hs_columns { font-size: 14px; }
+.hs_identity > span { font-size: 14px; }
+.hs_condition_quote { font-size: 13px; }
+.hs_source summary { font-size: 13px; }
+@container hs_compare (max-width: 720px) {
+  .hs_cell_label { font-size: 14px; }
+}
+
+.workspace{--reg_ink:#1c211f;--reg_muted:#5d6461;--reg_green:#38643f;--reg_line:#e1e3e1;--reg_soft:#f1f2f1;max-width:none;gap:18px;font-family:"eyum_noto_sans_kr","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;line-height:1.55}
+/* 문장 줄바꿈: 낱말 가운데서 끊지 않고, 문장 폭을 좁게 묶어 두던 제한(62ch 등)을 풀어 칸 폭대로 흐르게 한다 */
+.workspace, .history { word-break: keep-all; overflow-wrap: break-word; }
+.workspace :is(p, li, dd, strong, summary), .history :is(p, li, dd) { text-wrap: pretty; }
+.wording_notice, .note, .flow_guide, .hs_source dd, .workspace p, .workspace .muted { max-width: none; }
+/* 드롭다운: 공통 국가 선택(globals.css .country_picker select)과 같은 모양 */
+.context select, .box_select{appearance:none;-webkit-appearance:none;height:38px;min-height:38px;border:1px solid #dcdedc;border-radius:10px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235d6461' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 12px center;padding:0 34px 0 14px;font-family:inherit;font-size:13px;font-weight:600;line-height:36px;color:#1c211f;cursor:pointer}
+.context select{min-width:13rem}
+.context select:hover,.context select:focus-visible,.box_select:hover{border-color:#38643f}
+.history_button{display:inline-flex;align-items:center;justify-content:center;height:38px;min-height:38px;border:1px solid #dcdedc;border-radius:999px;background:#fff;color:#1c211f;font-size:13px;font-weight:700;line-height:1;padding:0 16px}
+.step_bar{margin:0;padding:6px 20px 0;background:#fff;border-radius:24px 24px 0 0;border-bottom:1px solid #eceeed}
+.step_tab{height:48px;border-radius:0;display:flex;align-items:center;justify-content:center}
+.step_tab[aria-selected="true"]{background:transparent;box-shadow:inset 0 -2px #38643f}
+.step_no{display:inline-grid;place-items:center;width:22px;height:22px;font-size:12px;line-height:1}
+.step_bar + .product_review{margin-top:-18px}
+.product_review{background:#fff;border:0;border-radius:0 0 24px 24px;padding:18px 20px 20px;gap:16px}
+.section_head h2{font-size:16px;font-weight:800}
+.section_head > b{display:none}
+.review_section > .card{border:0;box-shadow:none;border-radius:0;padding:0;background:transparent}
+.card .card_title{font-size:16px;font-weight:800}
+.kicker{color:#38643f;font-size:12px;font-weight:700}
+.hs_record{background:#f1f2f1;border:0;border-radius:14px;padding:12px 14px}
+.aside{background:#f1f2f1;border:0;border-radius:14px;padding:16px 18px}
+.next_hint{background:#e8eef6;color:#3b5a85;border-radius:10px;padding:9px 12px}
+.badge_pending{background:#f6ead0;color:#7a5a12;font-weight:700}
+/* 상자 속 글자는 세로 가운데 */
+.workspace :is(.badge, .badge_pending, [class*="badge"], [class*="chip"]){display:inline-flex;align-items:center;line-height:1.2}
+.flow_actions :is(button,a), .actions :is(button,a){height:38px;min-height:38px;border-radius:999px;padding:0 16px;font-size:13px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border:1px solid #dcdedc;background:#fff;color:#1c211f}
+.flow_actions .primary, .actions button.primary{background:#38643f;border-color:#38643f;color:#fff}
+.evidence summary{color:#38643f;font-weight:700}
+/* 탭 이름은 공통 제목 줄에 있으므로 화면 안 제목은 읽기 도구용으로만 남긴다. 검토 제품 · 보관함은 제목 줄로 옮겨 가 머리 줄은 높이가 없다 */
+.header > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.header:not(:has(> :not(h1, [hidden]))) { display: contents; }
+.context { gap: 8px; }
+.context_item span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* --- 검토 결과 보관함 창 (캔버스 '검토 결과 보관함 창' 판): 흰 창 모서리 24 무테, 제목 18 굵게, 닫기는 흰 알약, 목록은 회색 머리 줄 + 가로선 --- */
+.history{border:0;border-radius:24px;background:#fff;color:#1c211f;box-shadow:0 24px 64px rgba(28,33,31,.18);font-family:"eyum_noto_sans_kr","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;font-size:14px;line-height:1.55}
+.history::backdrop{background:rgba(28,33,31,.32)}
+.history_head{padding:20px 24px 16px;border-bottom:1px solid #eceeed;background:#fff}
+.history_head h2{font-size:18px;font-weight:800;letter-spacing:-.2px}
+.history_body{gap:16px;padding:18px 24px 24px}
+.history :is(.history_print,.history_delete,.box_empty button,.history_confirm .actions button){display:inline-flex;align-items:center;justify-content:center;height:38px;min-height:38px;border:1px solid #dcdedc;border-radius:999px;background:#fff;padding:0 16px;font-size:13px;font-weight:700;line-height:1}
+.history .history_print{color:#38643f}
+.history .history_delete{color:#a3382c}
+.history_confirm .actions .history_delete_go{border-color:#a3382c;background:#a3382c;color:#fff}
+.history_confirm{border:0;border-radius:14px;background:#fcecec}
+.history_notice{border-radius:10px;background:#f1f2f1}
+.history_title{font-size:16px;font-weight:800}
+.box_input{height:38px;min-height:38px;border:1px solid #dcdedc;border-radius:10px;padding:0 14px;font-size:13px}
+.box_input:focus-visible,.box_select:focus-visible{outline:0;border-color:#38643f;box-shadow:0 0 0 3px #e6efe7}
+.box_empty{border:0;border-radius:14px;background:#f1f2f1;padding:36px 12px}
+.box_table{border:0;border-radius:0;background:transparent}
+.box_row{min-height:56px;padding:6px 14px}
+.box_head{min-height:38px;border:0;border-radius:10px;background:#f1f2f1;font-size:12px;font-weight:700;color:#5d6461}
+.box_group + .box_group{border-top:1px solid #eceeed}
+.box_group > .box_row:hover{background:#f7f8f7}
+.box_title strong{font-size:14px;font-weight:700}
+.box_text,.box_date{font-size:13px}
+.box_open > span{min-height:32px;border:1px solid #dcdedc;border-radius:999px;background:#fff;color:#1c211f;font-size:12px;font-weight:700}
+.box_open:hover:not(:disabled) > span{border-color:#38643f;background:#38643f;color:#fff}
+@media (min-width: 551px) { .box_view > .box_scroll { margin: 0 -24px; padding: 0 24px 24px; } }
+@media (max-width: 550px) { .history { border-radius: 0; } }

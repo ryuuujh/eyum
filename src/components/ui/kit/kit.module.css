@@ -12,7 +12,7 @@
   --kit_inner_bg: #f1f2f1;
   --kit_danger: #a3382c;
   --kit_danger_hover: #8e3b31;
-  font-family: "Noto Sans KR", var(--font_body, system-ui), sans-serif;
+  font-family: "eyum_noto_sans_kr", "Noto Sans KR", var(--font_body, system-ui), sans-serif;
   color: var(--kit_text);
 }
 
@@ -70,7 +70,7 @@ select.input { appearance: none; padding-right: 32px; cursor: pointer;
 /* ---- 목록 상자 (드롭다운 · 내려받기 · ⋯ 공통) ---- */
 .menu_wrap { position: relative; display: inline-flex; }
 .menu {
-  position: absolute; z-index: 70; top: calc(100% + 6px); right: 0; min-width: 200px; font-family: "Noto Sans KR", var(--font_body, system-ui), sans-serif;
+  position: absolute; z-index: 70; top: calc(100% + 6px); right: 0; min-width: 200px; font-family: "eyum_noto_sans_kr", "Noto Sans KR", var(--font_body, system-ui), sans-serif;
   background: #fff; border-radius: 14px; padding: 6px; box-shadow: 0 8px 24px rgba(28,33,31,.14), 0 0 0 1px rgba(28,33,31,.05);
   display: flex; flex-direction: column; gap: 2px;
 }
