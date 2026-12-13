@@ -55,6 +55,22 @@ export function placeholder_rows(rows: { key: string; text: string; status?: str
   }
   return out;
 }
+// 2026-12-13(PR #59 리뷰 ①): 출력 확인 체크(문구 대조·분리 부착)는 체크한 순간의 라벨 내용에 대한 확인이다.
+//  체크한 뒤 LOT·수입자명 등 라벨에 찍히는 내용이 바뀌면 그 체크를 쓰지 않는다(다시 확인해야 출력) — 예전에는 체크가 남아 바뀐 내용이 그대로 출력됐다.
+//  print_content_key = 라벨 시트에 찍히는 내용(나라·포장·출력 단위·줄 문구·영양표)의 지문. 부착 면적은 내용이 아니라 넣지 않는다(실규격은 출력 때 다시 잰다).
+export type ActualChecks = { content: boolean; same_pack: boolean; covers_all: boolean; same_view: boolean };
+export const empty_actual_checks = (): ActualChecks => ({ content: false, same_pack: false, covers_all: false, same_view: false });
+export function print_content_key(input: { country: string | null | undefined; pack: string; part: string; rows: { key: string; text: string }[] | undefined; nutrition: unknown }): string {
+  return JSON.stringify([input.country ?? '', input.pack, input.part, (input.rows ?? []).map(r => [r.key, r.text]), input.nutrition ?? null]);
+}
+// checked_key = 마지막으로 체크를 바꾼 순간의 지문. 지금 지문과 다르면 모든 체크를 푼 것으로 본다.
+export function actual_checks_for(checks: ActualChecks, checked_key: string | null, current_key: string): ActualChecks {
+  return checked_key === current_key ? checks : empty_actual_checks();
+}
+// 내용이 바뀌어 풀린 체크가 있는지(화면 안내용).
+export function actual_checks_reset(checks: ActualChecks, checked_key: string | null, current_key: string): boolean {
+  return checked_key !== null && checked_key !== current_key && (checks.content || checks.same_pack || checks.covers_all || checks.same_view);
+}
 // 2026-12-10(최유진, 3단계): 화면(label_workspace)에서 실제로 부른다. content_blockers는 최종 저장 차단 사유와 같다.
 // 측정 전 미리보기(출력 창에서 막힘 사유를 먼저 보여 줌)는 actual_print_preview로 본다 — 측정·담당자 확인 항목은 출력 시점에 다시 판정한다.
 export function actual_print_preview(input: Omit<ActualPrintInput, 'fit_ok' | 'min_x_height_mm' | 'reviewer' | 'legal_check_confirmed' | 'split'>): string[] {

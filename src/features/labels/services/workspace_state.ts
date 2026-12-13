@@ -27,6 +27,16 @@ export function initial_production(product:MappedProduct,country:LabelCountry,pa
 // 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크를 없앴다.
 // 표시 여부(manufactured_enabled·lot_enabled)는 값으로 정한다 — 값이 있으면 라벨에 표시, 비워 두면 표시하지 않음(로트는 생략 조건 확인, label_output.lot_omission_problem).
 // 예전 저장본의 "체크 켬 + 빈 값"·"체크 끔 + 값 남음"도 화면에 보이는 값 기준으로 맞춘다(화면에 없는 값이 인쇄되거나, 끌 수 없는 빈 필수 칸이 남지 않게).
+// 2026-12-13(PR #59 리뷰 ③): SG "포장에 LOT 식별 표시가 이미 인쇄되어 있음" 확인(output_checks.sg_lot_printed)은 그 생산분의 포장에 대한 확인이다.
+//  확인한 뒤 로트 번호를 넣었거나(넣었다 지운 경우 포함) 제조일·기한을 바꾸면 다른 생산분일 수 있으므로 확인을 푼다 —
+//  예전에는 확인이 남아, 새 LOT 입력 → 제조일 변경 → LOT 삭제 뒤에 다시 묻지 않고 LOT 줄 없이 출력됐다.
+//  방금 체크한 경우(앞 상태에서 체크가 꺼져 있었음)는 그대로 둔다.
+export function reset_lot_omission(prev:ProductionInput,next:ProductionInput):ProductionInput {
+ if(next.output_checks?.sg_lot_printed!==true||prev.output_checks?.sg_lot_printed!==true)return next;
+ const lot_touched=prev.lot.value.trim()!==''||next.lot.value.trim()!=='';
+ const dates_changed=prev.manufactured_at.value!==next.manufactured_at.value||prev.expiry_at.value!==next.expiry_at.value;
+ return lot_touched||dates_changed?{...next,output_checks:{...next.output_checks,sg_lot_printed:false}}:next;
+}
 export function with_entry_flags(input:ProductionInput):ProductionInput {
  const manufactured_enabled=input.manufactured_at.value.trim()!=='',lot_enabled=input.lot.value.trim()!=='';
  return input.manufactured_enabled===manufactured_enabled&&input.lot_enabled===lot_enabled?input:{...input,manufactured_enabled,lot_enabled};

@@ -1,5 +1,5 @@
 // 2026-12-12 최유진: 라벨 근거 자료 자동 확인 결과·변경 알림을 팀 DB에 읽고 쓴다(서버 전용).
-// 표: label_law_watch_snapshots · label_law_notices(supabase/migrations/20261213000300_label_law_watch.sql). 두 표 모두 서버 키(service_role)로만 열린다.
+// 표: label_law_watch_snapshots · label_law_notices(supabase/migrations/20261213000600_label_law_watch.sql). 두 표 모두 서버 키(service_role)로만 열린다.
 // 서버 키는 다른 탭과 같은 PRODUCT_WRITE_SERVICE_KEY(식품 규제 기준자료·부속물품과 같은 방식). 브라우저로 내보내지 않는다.
 // 마이그레이션이 아직 적용되지 않은 DB(표 없음)에서는 "연결 전"으로 본다.
 import 'server-only';

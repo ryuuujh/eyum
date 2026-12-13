@@ -18,14 +18,14 @@ import { row_untranslated } from '../services/meaning_display';
 import { untranslated_row_keys, make_guard, apply_selective_translation, sync_original_rows, should_auto_request, auto_fingerprint, type AutoState } from '../services/saved_translation';
 import { build_meaning_request, meaning_request_has_work, apply_meaning_results, merge_back, type MeaningResult } from '../services/meaning_request';
 import { reconcile_source } from '../services/source_reconcile';
-import { final_save_blockers, final_blocker_message, allergen_omission_lines, allergen_line_conflicts, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
-import { output_checks, output_check_problems, gluten_free_claim, has_organic, storage_is_conditional, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, pack_specific_checks, sg_nip_duty_none_only, sg_nip_omit, type OutputCheckId } from '../services/output_checks';
-import { actual_print_gate, actual_print_preview, placeholder_rows, type ActualPrintInput } from '../services/actual_print_gate';
+import { final_save_blockers, sg_nutrition_required_basis, final_blocker_message, allergen_omission_lines, allergen_line_conflicts, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
+import { output_checks, output_check_problems, gluten_free_claim, has_organic, storage_is_conditional, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, pack_specific_checks, sg_nip_duty_none_only, sg_nip_omit, sg_nip_required_reasons, type OutputCheckId } from '../services/output_checks';
+import { actual_print_gate, actual_print_preview, placeholder_rows, print_content_key, actual_checks_for, actual_checks_reset, empty_actual_checks, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
 import { run_save, run_delete, run_open, run_open_temp, run_list_refresh, links_after_delete, link_of, shared_link_of, bump_edit_version, edit_version_of, drifted_since_save, type EditVersions, type OpenSelection, type SavePayload, type SavedFingerprints } from '../services/save_session';
 import { store_view, store_gate, store_notice, classify_store_error, work_store_objects, type StoreKind } from '../services/store_readiness';
 import { useLabelAccount, account_notice, type LabelAccount } from './use_label_account';
-import { restored_area, initial_production, ensure_ids, with_product_terms, with_entry_flags, with_auto_expiry, carry_production, snapshot_on_switch, area_key_of, required_missing, expiry_on_date_change, exporter_entered as is_exporter_entered, refill_expiry } from '../services/workspace_state';
+import { restored_area, initial_production, ensure_ids, with_product_terms, with_entry_flags, with_auto_expiry, carry_production, snapshot_on_switch, area_key_of, required_missing, expiry_on_date_change, exporter_entered as is_exporter_entered, refill_expiry, reset_lot_omission } from '../services/workspace_state';
 import { fill_from_product } from '../services/source_fill';
 import { build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, allergen_ko, ai_issues, saved_ai_issues, ai_result_for, ai_entry_key, ai_should_request, build_note_request, type AiResult, type AiEntry } from '../services/ai_translation';
 import { note_needs_translation, note_source_text, note_entry_key, note_issue_text, note_can_retry, apply_note_to_drafts, edit_note_final, edit_note_typed, reclassify_saved_note, type NoteEntry } from '../services/precaution_note';
@@ -95,7 +95,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 2026-12-10 최유진(3단계): 실제 부착용 PDF 출력 확인 칸(출력 대상 키에 묶어, 제품·수출국·포장이 바뀌면 보이지 않는다).
   const [actual_open,set_actual_open]=useState<{part:LabelPart;key:string}|null>(null);
   const [actual_by,set_actual_by]=useState('');
-  const [actual_checks,set_actual_checks]=useState({content:false,same_pack:false,covers_all:false,same_view:false});
+  const [actual_checks,set_actual_checks]=useState(empty_actual_checks());
+  // 2026-12-13(PR #59 리뷰 ①): 출력 확인을 체크한 순간의 라벨 내용 지문. 지금 내용과 다르면 체크를 쓰지 않는다(actual_print_gate.actual_checks_for).
+  const [actual_checked_key,set_actual_checked_key]=useState<string|null>(null);
   const [actual_problem,set_actual_problem]=useState<string[]>([]);
   // 2026-12-11(최유진, 담당자 요청): 법령 확인 기록의 불러오기·기록·화면·출력 조건을 뺐다. 기록 서비스(law_confirm.ts·supabase_law_confirm_repository.ts)와 DB 이관 파일은 다시 켤 때를 위해 남긴다.
   const [messages,set_messages]=useState<Record<string,string>>({});
@@ -686,8 +688,10 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const untranslated_rows=country_code?((output?.draft??live_draft??draft)?.rows??[]).filter(r=>!form_rows.has(r.key)||r.key==='origin')   /* 2026-12-12: 제조원은 라벨에서 빼므로 번역 확인 대상 아님 */.filter(r=>row_untranslated(r,country_code)).map(r=>r.label_ko):[];
   const allergen_suspicions=selected&&country_code?allergen_summary(selected,country_code,ai_result).unresolved:[];
   // 2026-12-10(2단계): FR 개별포장은 영양성분표가 필수(EU 1169/2011 제9조 제1항(l)) → 수치를 낼 수 없으면 최종 저장을 막는다(부속서 V 면제는 자동 판정하지 않음).
-  const nutrition_required=country_code==='fr'&&pack==='unit'?nutrition?.label_held_reasons??[]:[];
-  const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required});
+  // 2026-12-13(PR #59 리뷰 ②): SG는 담당자가 "표시 의무 있음"을 골랐으면 영양정보 패널이 필수 → 수치를 낼 수 없으면(패널 전체가 확인 필요) 최종 저장도 막는다.
+  const sg_nutrition_required=country_code==='sg'?sg_nip_required_reasons(context?.output_checks,nutrition?.label_held_reasons):[];
+  const nutrition_required=country_code==='fr'&&pack==='unit'?nutrition?.label_held_reasons??[]:sg_nutrition_required;
+  const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required,nutrition_required_basis:country_code==='sg'?sg_nutrition_required_basis:undefined});
   const final_blocked=save_blocked||final_gate.length>0;
   // 2026-12-10 최유진(3단계): 실제 부착용 PDF 판정 입력. 내용 사유는 최종 저장 차단 사유와 같고(임시저장 가능 여부와 무관), 치수는 그 출력 단위(A+B·A·B)의 부착 면적이다.
   // 2026-12-11(최유진, 담당자 판단): 최대 면 80cm² 미만 확인(fr_small_pack)을 뺐다 — 혜윰 포장에 해당 없음. FR은 늘 일반 기준 1.2mm(largest_surface_cm2 = null).
@@ -695,10 +699,14 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const part_area_ok=(part:LabelPart)=>{const v=part==='all'?area_input:area_input?.parts?.[part];return Boolean(v&&validate_exact_area(v.w,v.h).ok);};
   const actual_base=(part:LabelPart):Omit<ActualPrintInput,'fit_ok'|'min_x_height_mm'|'reviewer'|'legal_check_confirmed'|'split'>|null=>country_code?{country:country_code,signed_in:account.mode==='db'||account.mode==='mock',content_blockers,dimensions_confirmed:part_area_ok(part),largest_surface_cm2:null,part}:null;
   const actual_preview=(part:LabelPart)=>{const b=actual_base(part);return b?actual_print_preview(b):['수출국 선택 필요'];};
+  // 2026-12-13(PR #59 리뷰 ①): 지금 라벨 내용의 지문과, 그 내용에 대해 아직 유효한 출력 확인 체크.
+  const print_key=(part:LabelPart)=>print_content_key({country:country_code,pack,part,rows:export_rows,nutrition:sg_nip_omitted?null:nutrition});
+  const live_checks=(part:LabelPart)=>actual_checks_for(actual_checks,actual_checked_key,print_key(part));
+  const set_checks=(part:LabelPart,next:typeof actual_checks)=>{set_actual_checks(next);set_actual_checked_key(print_key(part));};
   function print_actual(part:LabelPart){
     const base=actual_base(part);
     if(!base)return;
-    const by=actual_by.trim(),c=actual_checks;
+    const by=actual_by.trim(),c=live_checks(part);   // 체크한 뒤 내용이 바뀌었으면 체크가 풀린 것으로 판정한다
     const request:ActualRequest={evaluate:measured=>actual_print_gate({...base,fit_ok:measured.fit_ok,min_x_height_mm:measured.min_x_height_mm,reviewer:by,legal_check_confirmed:c.content,split:part==='all'?null:{same_pack:c.same_pack,covers_all_mandatory:c.covers_all,name_and_quantity_same_view:c.same_view}})};
     void export_pdf_exact(part,{request,by});
   }
@@ -712,7 +720,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 2026-12-13(담당자 결정): FR 원산지 줄은 미리보기에서 직접 고칠 수 있다 — 주원료 원산지(EU 1169/2011 제26조 제3항)를 담당자가 덧붙인다(자동으로 붙이지 않음).
   const preview_edit_keys=new Set([...phrase_rows.map(r=>r.key).filter(k=>!product_value_keys.includes(k)),...(country_code==='fr'?['origin']:[])]);
   // 2026-12-11(최유진, 담당자 요청): 나눈 목록(split_checks, 위)을 폼·미리보기에 연결. 체크 값·차단 사유(check_problems)는 그대로.
-  const change_production=(value:ProductionInput)=>{if(!context||!key)return;try{const changed=expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key])),next=changed.input;set_contexts(old=>({...old,[key]:next}));mark_dirty();}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}};
+  const change_production=(value:ProductionInput)=>{if(!context||!key)return;try{const changed=expiry_on_date_change(context,ensure_ids(value),selected?.date_period,Boolean(pinned[key])),next=reset_lot_omission(context,changed.input);   /* 2026-12-13(PR #59 리뷰 ③): 로트·제조일·기한이 바뀌면 SG LOT 생략 확인을 푼다 */set_contexts(old=>({...old,[key]:next}));mark_dirty();}catch(cause){report(cause instanceof Error?cause.message:'생산분 입력 실패');}};
   // 2026-12-13(담당자 결정): 같은 제품·수출국의 다른 포장(개별포장↔외박스)에 입력이 있으면 같은 [확인]을 그쪽에도 같게 반영한다(포장별 확인 pack_specific_checks 제외).
   //  다른 포장에 아직 입력이 없으면 처음 포장을 바꿀 때 carry_production이 공유 확인을 함께 복사한다.
   const pick_sheet_check=(id:OutputCheckId,on:boolean)=>{
@@ -736,7 +744,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     <div className={styles.top_row}>
       {!single_product&&<ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
         on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>}
-      <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked&&!source_conflicts.length} on_pdf_actual={part=>{if(!key)return;set_actual_open({part,key});set_actual_checks({content:false,same_pack:false,covers_all:false,same_view:false});set_actual_problem([]);}}/>
+      <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked&&!source_conflicts.length} on_pdf_actual={part=>{if(!key)return;set_actual_open({part,key});set_actual_checks(empty_actual_checks());set_actual_checked_key(null);set_actual_problem([]);}}/>
     </div>
     {!country_code&&<p className={styles.notice}>상단에서 수출국을 선택해 주세요.</p>}
     {/* 2026-12-13(feature_spec §124): 근거 자료 변경 알림 상세 — 처리 안 된 알림이 있을 때만 한 줄로 보인다. */}
@@ -816,16 +824,17 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           <button type="button" className={styles.btn_fill} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked} title={!can_save?(works_view?.notice||'로그인 시 계정에 저장 가능'):missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:final_gate.length?final_blocker_message(final_gate):undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
         </div>}
         {reviewer_open&&output&&!stale&&!final_blocked&&<ReviewerDialog value={reviewer} on_change={set_reviewer} on_submit={()=>void save_work('final')} on_close={()=>set_reviewer_open(false)}/>}
-        {actual_open&&actual_open.key===key&&country_code&&(()=>{const part=actual_open.part,pre=actual_preview(part),c=actual_checks,split=part!=='all';
+        {actual_open&&actual_open.key===key&&country_code&&(()=>{const part=actual_open.part,pre=actual_preview(part),c=live_checks(part),split=part!=='all',rechecking=actual_checks_reset(actual_checks,actual_checked_key,print_key(part));
           const ready=!pre.length&&Boolean(actual_by.trim())&&c.content&&(!split||(c.same_pack&&c.covers_all&&(country_code!=='fr'||c.same_view)));
           return <form className={styles.actual_form} aria-label="PDF 출력 확인" onSubmit={e=>{e.preventDefault();if(ready)print_actual(part);}}>
             <strong>PDF {part_titles[part]} 출력 확인</strong>
             {pre.length>0?<><span className={styles.warn}>출력 불가 사유 {pre.length}건</span><ul role="alert" className={styles.warn}>{pre.map(b=><li key={b}>{b}</li>)}</ul></>:<span className={styles.muted}>출력 직전 실규격·글자 크기(x-height) 다시 측정</span>}
             <label>확인 담당자<input className={styles.reviewer_input} value={actual_by} placeholder="이름" onChange={e=>set_actual_by(e.target.value)}/></label>
-            <label className={styles.check_line}><input type="checkbox" checked={c.content} onChange={e=>set_actual_checks({...c,content:e.target.checked})}/>출력 문구 전체를 제품 관리 원자료·미리보기 [확인] 항목과 대조해 확인</label>
-            {split&&<label className={styles.check_line}><input type="checkbox" checked={c.same_pack} onChange={e=>set_actual_checks({...c,same_pack:e.target.checked})}/>{part==='info'?'영양 정보':'제품 정보'} 라벨과 같은 포장에 함께 부착</label>}
-            {split&&<label className={styles.check_line}><input type="checkbox" checked={c.covers_all} onChange={e=>set_actual_checks({...c,covers_all:e.target.checked})}/>기존 포장 표시를 포함해 필수 표시사항이 모두 있음</label>}
-            {split&&country_code==='fr'&&<label className={styles.check_line}><input type="checkbox" checked={c.same_view} onChange={e=>set_actual_checks({...c,same_view:e.target.checked})}/>식품명·순내용량이 같은 시야에 보임(EU 1169/2011 제13조 제5항)</label>}
+            <label className={styles.check_line}><input type="checkbox" checked={c.content} onChange={e=>set_checks(part,{...c,content:e.target.checked})}/>출력 문구 전체를 제품 관리 원자료·미리보기 [확인] 항목과 대조해 확인</label>
+            {split&&<label className={styles.check_line}><input type="checkbox" checked={c.same_pack} onChange={e=>set_checks(part,{...c,same_pack:e.target.checked})}/>{part==='info'?'영양 정보':'제품 정보'} 라벨과 같은 포장에 함께 부착</label>}
+            {split&&<label className={styles.check_line}><input type="checkbox" checked={c.covers_all} onChange={e=>set_checks(part,{...c,covers_all:e.target.checked})}/>기존 포장 표시를 포함해 필수 표시사항이 모두 있음</label>}
+            {split&&country_code==='fr'&&<label className={styles.check_line}><input type="checkbox" checked={c.same_view} onChange={e=>set_checks(part,{...c,same_view:e.target.checked})}/>식품명·순내용량이 같은 시야에 보임(EU 1169/2011 제13조 제5항)</label>}
+            {rechecking&&<span role="alert" className={styles.warn}>라벨 내용이 바뀌어 확인이 풀림 · 바뀐 내용으로 다시 확인 필요</span>}
             {actual_problem.length>0&&<ul role="alert" className={styles.warn}>{actual_problem.map(b=><li key={b}>{b}</li>)}</ul>}
             <div className={styles.actual_actions}>
               <button type="submit" className={styles.btn_fill} disabled={!ready}>출력</button>

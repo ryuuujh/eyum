@@ -226,6 +226,6 @@ test('서버·주소·화면: AI는 서버에서 store:false · 제품 자료 �
   assert.match(panel, /라벨 규칙은 자동으로 바뀌지 않음/);
   assert.match(panel, /확인 완료/);
   assert.match(read('src/features/labels/components/label_workspace.tsx'), /<LawNoticePanel country=\{country_code\}\/>/);
-  const sql = read('supabase/migrations/20261213000300_label_law_watch.sql');
+  const sql = read('supabase/migrations/20261213000600_label_law_watch.sql');
   assert.match(sql, /review\s+jsonb null/);
 });

@@ -2,6 +2,7 @@
 -- 2026-12-13 유정현 검토 반영: 파일 번호를 20261212000100(규제 탭 20261212000100_regulation_archive_delete와 겹침)에서 20261213000300으로 바꿨다
 --   (20261213000100·000200은 제품 관리 브랜치에서 이미 씀). 비교 기준과 알림을 한 번에 저장하는 함수(label_law_watch_save)를 더했고,
 --   service_role 권한은 먼저 모두 회수한 뒤 필요한 것만 다시 준다.
+-- 2026-12-13 유정현 확정: 20261213000300이 제품 관리 쪽 번호와 겹쳐 파일 번호를 20261213000600으로 다시 바꿨다(내용은 그대로).
 -- 이 파일은 작성만 했고 어떤 환경에도 적용하지 않았다(팀 개발 DB 포함). 적용 절차는 docs/db_rules.md를 따른다.
 -- 앱 코드: src/features/labels/server/law_watch_store.ts · law_watch_job.ts, src/app/api/labels/law_watch/route.ts, src/app/api/labels/notices/route.ts
 -- 명세: src/features/labels/feature_spec.md §104

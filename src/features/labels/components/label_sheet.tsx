@@ -5,7 +5,7 @@
 // 팝업은 시트 위에 겹쳐 띄워(absolute) 라벨 배치·크기를 바꾸지 않는다. 적용·복원은 workspace의 기존 편집 처리(edit_draft·restore_row)로 넘긴다.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { DraftRow } from '../services/label_generator';
-import { output_check_problems, type OutputCheck, type OutputCheckId } from '../services/output_checks';
+import { output_checks_left, type OutputCheck, type OutputCheckId } from '../services/output_checks';
 import type { review_nutrition_label } from '../services/nutrition_label';
 import type { SourceReference } from '../services/source_reference';
 import { optional_row_keys, local_rows_merged } from '../services/review_display';
@@ -110,7 +110,8 @@ function Heading({ title, colon = true, hint }: { title: string; colon?: boolean
 // 줄 옆 확인 표시: 남은 필수 확인 수(묶음은 하나로 셈). 모두 확인하면 [확인됨].
 function CheckBadge({ checks, state, active, on_open }: { checks: OutputCheck[]; state: SheetChecks['state']; active: boolean; on_open: (event: MouseEvent<HTMLElement>) => void }) {
   // 2026-12-11: 왼쪽 "출력 전 확인" 상자를 없애 선택 확인("해당 없음" 등)도 여기 붙는다. 체크하지 않은 선택 확인만 남으면 "확인됨"이 아니라 "선택 n".
-  const left = output_check_problems(checks, state).length, optional = checks.filter(c => !c.required && !c.quiet && state?.[c.id] !== true).length;   // 2026-12-12: quiet(SG 패널 빼기)는 하지 않아도 끝난 상태라 세지 않는다
+  // 2026-12-13(PR #59 리뷰 ③): 남은 필수 확인은 output_checks_left로 센다 — SG LOT 생략 확인처럼 차단 사유를 다른 곳에서 내는 확인도 체크 전에는 [확인 n].
+  const left = output_checks_left(checks, state), optional = checks.filter(c => !c.required && !c.quiet && state?.[c.id] !== true).length;   // 2026-12-12: quiet(SG 패널 빼기)는 하지 않아도 끝난 상태라 세지 않는다
   return <button type="button" lang="ko" data-check-trigger="" className={`${styles.check_badge} ${left ? styles.check_badge_todo : optional ? styles.check_badge_optional : styles.check_badge_done}`}
     aria-haspopup="dialog" aria-expanded={active} title={checks.map(c => c.title).filter((t, i, a) => a.indexOf(t) === i).join(' · ')} onClick={on_open}>{left ? `확인 ${left}` : optional ? `선택 ${optional}` : '확인됨'}</button>;
 }

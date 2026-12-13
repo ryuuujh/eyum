@@ -126,7 +126,7 @@ test('실행: 한 나라 전체가 실패해도 다른 나라는 저장 · 실�
 });
 
 test('마이그레이션: 표 2개 · RLS · 공개 키·로그인 계정 권한 없음(서버 키만) · 같은 변경은 한 번 · 적용 안 함 표기', () => {
-  const sql = read('supabase/migrations/20261213000300_label_law_watch.sql');
+  const sql = read('supabase/migrations/20261213000600_label_law_watch.sql');
   assert.match(sql, /create table if not exists public\.label_law_watch_snapshots/);
   assert.match(sql, /create table if not exists public\.label_law_notices/);
   assert.match(sql, /unique \(source_id, kind, change_key\)/);
@@ -167,11 +167,12 @@ test('DB 연결: server-only · 서버 키(PRODUCT_WRITE_SERVICE_KEY) · 표가 
 });
 
 // ───── 2026-12-13 유정현 검토 반영(①~⑤) ─────
-test('① 마이그레이션 번호: 20261213000300(규제 탭 20261212000100·제품 관리 20261213000100·000200과 겹치지 않음) · 예전 번호 파일 없음', () => {
+test('① 마이그레이션 번호: 20261213000600(2026-12-13 유정현 확정 — 000300은 제품 관리 쪽과 겹침) · 예전 번호 파일 없음', () => {
   const files = readdirSync(new URL('supabase/migrations/', root));
-  assert.ok(files.includes('20261213000300_label_law_watch.sql'));
+  assert.ok(files.includes('20261213000600_label_law_watch.sql'));
   assert.ok(!files.includes('20261212000100_label_law_watch.sql'));
-  assert.equal(files.filter(f => f.startsWith('20261213000300_')).length, 1, '같은 번호 파일 하나');
+  assert.ok(!files.includes('20261213000300_label_law_watch.sql'), '예전 번호(000300) 파일 없음');
+  assert.equal(files.filter(f => f.startsWith('20261213000600_')).length, 1, '같은 번호 파일 하나');
 });
 
 test('② 비교 기준과 알림은 save_run 한 번으로 함께 저장 · 저장이 실패하면 다음 실행이 같은 변경을 다시 찾음', async () => {
@@ -187,7 +188,7 @@ test('② 비교 기준과 알림은 save_run 한 번으로 함께 저장 · 저
   const again = fake_deps({ states: stored, fr });
   await run_law_watch_job(again.deps);
   assert.equal(again.log.notices.length, 1, '다음 실행에서 같은 변경 알림');
-  const sql = read('supabase/migrations/20261213000300_label_law_watch.sql');
+  const sql = read('supabase/migrations/20261213000600_label_law_watch.sql');
   assert.match(sql, /create or replace function public\.label_law_watch_save\(p_states jsonb, p_notices jsonb\)/);
   assert.match(sql, /on conflict \(source_id, kind, change_key\) do nothing/);
   assert.match(sql, /on conflict \(source_id\) do update/);
@@ -221,7 +222,7 @@ test('③ 같은 쪽·조항이 연속으로 바뀌어도 바뀐 뒤 내용이 �
 });
 
 test('④ 두 표 모두 service_role 권한을 먼저 회수한 뒤 조회·추가·수정만 부여 · 저장 함수 실행은 service_role만', () => {
-  const sql = read('supabase/migrations/20261213000300_label_law_watch.sql');
+  const sql = read('supabase/migrations/20261213000600_label_law_watch.sql');
   for (const t of ['label_law_watch_snapshots', 'label_law_notices']) {
     const revoke = sql.indexOf(`revoke all on public.${t} from public, anon, authenticated, service_role;`);
     const grant = sql.indexOf(`grant select, insert, update on public.${t} to service_role;`);

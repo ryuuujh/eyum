@@ -137,7 +137,9 @@ export function final_reasons_for(snapshot: { key: string | null; reasons: strin
 // untranslated_rows: 미리보기·PDF 표식과 같은 판정(row_untranslated)으로 미번역인 줄의 항목명. 검토 결과의 "현지어 번역 필요"에 이미 있는 줄은 중복하지 않고, 번역 표시가 사라진 한국어 잔존·목표 언어가 아닌 문구 등 나머지를 같이 막는다(12/8 번역 2차).
 // allergen_suspicions: 원재료명에 알레르기 단서가 있는데 제품 관리에 등록(원재료 확인된 구성품의 같은 분류)되지 않은 의심(allergen_summary().unresolved). 12/9(발견 사항 49) 수정 요청으로 최종 저장을 막는다 — 라벨 문구, AI 후보, 교차접촉 등록으로는 풀리지 않는다.
 // nutrition_required(2026-12-10 최유진): FR 개별포장 영양성분표 필수인데 수치를 낼 수 없는 이유(nutrition_label.label_held_reasons). 비어 있으면 막지 않는다.
-export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[]; untranslated_rows?: string[]; allergen_suspicions?: string[]; source_conflicts?: string[]; nutrition_required?: string[] }): FinalBlocker[] {
+// nutrition_required_basis(2026-12-13, PR #59 리뷰 ②): 영양표가 필수인 근거 문구. 주지 않으면 FR(EU 1169/2011 제9조 제1항(l)). SG는 "표시 의무 있음" 선택(output_checks.sg_nip_required_reasons).
+export const sg_nutrition_required_basis = '싱가포르 영양정보 패널 표시 의무 있음 선택 · 식품규정 8A';
+export function final_save_blockers(input: { missing_inputs: string[]; result: Result | null; allergen_omissions?: string[]; untranslated_rows?: string[]; allergen_suspicions?: string[]; source_conflicts?: string[]; nutrition_required?: string[]; nutrition_required_basis?: string }): FinalBlocker[] {
   const out: FinalBlocker[] = [];
   if (input.missing_inputs.length) out.push({ id: 'required_inputs', title: `라벨 필수 사항 미입력 ${input.missing_inputs.length}개`, lines: input.missing_inputs });
   if (!input.result) { out.push({ id: 'not_ready', title: '라벨 검토 결과 생성 불가', lines: [] }); return out; }
@@ -150,7 +152,7 @@ export function final_save_blockers(input: { missing_inputs: string[]; result: R
   // 12/9(발견 사항 52): 제품 관리 원자료가 바뀌었는데 직접 고친 문구를 아직 다시 확인하지 않은 줄 — 바뀐 원자료와 맞는지 확인(고치거나 원본으로 되돌리기)하기 전에는 최종 저장하지 않는다.
   if (input.source_conflicts?.length) out.push({ id: 'source_conflict', title: `제품 관리 값 변경 줄에 직접 수정 문구 있음(${input.source_conflicts.length}줄) — 새 값과 일치 여부 재확인 필요`, lines: input.source_conflicts });
   if (input.allergen_suspicions?.length) out.push({ id: 'allergen_suspected', title: `원재료 알레르기 확인 필요 ${input.allergen_suspicions.length}건 — 제품 관리에서 해당 원재료의 알레르기 등록 또는 "해당 없음" 확인 후 최종 저장 가능`, lines: input.allergen_suspicions });
-  if (input.nutrition_required?.length) out.push({ id: 'nutrition_required', title: '영양성분표 필수(EU 1169/2011 제9조 제1항(l)) — 수치 보류 이유 해결 필요', lines: input.nutrition_required });
+  if (input.nutrition_required?.length) out.push({ id: 'nutrition_required', title: `영양성분표 필수(${input.nutrition_required_basis ?? 'EU 1169/2011 제9조 제1항(l)'}) — 수치 보류 이유 해결 필요`, lines: input.nutrition_required });
   if (input.allergen_omissions?.length) out.push({ id: 'allergen_omitted', title: `등록된 직접 함유 알레르기가 라벨에 직접 함유로 표시되지 않음 ${input.allergen_omissions.length}개`, lines: input.allergen_omissions });
   return out;
 }

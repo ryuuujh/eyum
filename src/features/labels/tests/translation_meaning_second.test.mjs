@@ -199,7 +199,7 @@ test('4 직접 수정 문구의 미번역 판정과 상태 이름이 같다 / �
  for(const [c,d,k,expected] of wrong){const r=row(d,k);assert.equal(row_untranslated(r,c),expected,`${c} ${k} ${r.text}`);}
  const leftover=full(p,'sg',a=>{a.texts.find(t=>t.id==='storage').text='서늘한 곳 Store dry.';});const ls=row(leftover,'storage');assert.equal(row_untranslated(ls,'sg'),true,'AI 줄이어도 한국어 잔존은 미번역');
  const names=final_save_blockers({missing_inputs:[],result:label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:[],held_reasons:[]}),untranslated_rows:['보관 방법']});assert.ok(names.some(b=>b.id==='untranslated'&&b.lines.includes('보관 방법')),'최종 저장 차단');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('filter(r=>row_untranslated(r,country_code))')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required})'),'차단 조건이 미리보기와 같은 판정');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('filter(r=>row_untranslated(r,country_code))')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required,nutrition_required_basis:country_code===\'sg\'?sg_nutrition_required_basis:undefined})'),'차단 조건이 미리보기와 같은 판정');
 });
 test('4 승인 해시 영향: 기존 번역 요청(build_ai_request)의 구조는 그대로이고, 신규 역번역 요청만 별도 승인 대상이다',()=>{
  const p=product(),req=build_ai_request(p,'sg');assert.deepEqual(Object.keys(req).sort(),['components','country','target_lang','texts']);assert.ok(!JSON.stringify(req).includes('meaning'));

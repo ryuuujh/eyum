@@ -159,7 +159,7 @@ test('35 검토용 출력 정책은 그대로: 미완성 라벨도 출력 모델
 });
 test('35 화면 연결(소스 검사): 최종 저장 버튼·확인 창·저장 함수·저장 세션이 모두 같은 차단 사유를 쓰고, 임시저장 버튼에는 쓰지 않으며, 차단되면 HOME 완료 목록을 갱신하지 않는다',()=>{
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required})')/*2026-12-10(2단계): FR 영양성분표 필수 사유 추가*/&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
+ assert.ok(ws.includes('const final_gate=final_save_blockers({missing_inputs:missing,result:review_result,allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required,nutrition_required_basis:country_code===\'sg\'?sg_nutrition_required_basis:undefined})')/*2026-12-10(2단계): FR 영양성분표 필수 사유 추가*/&&ws.includes('const final_blocked=save_blocked||final_gate.length>0'));
  assert.ok(ws.includes('disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked}'),'[저장] 버튼');
  assert.ok(ws.includes("{reviewer_open&&output&&!stale&&!final_blocked&&<ReviewerDialog value={reviewer} on_change={set_reviewer} on_submit={()=>void save_work('final')}"),'확인 담당자 입력 창(2026-12-11 모달 창)');
  const save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));

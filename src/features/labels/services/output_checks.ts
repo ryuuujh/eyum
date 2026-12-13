@@ -297,8 +297,16 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
 // 2026-12-13: 차단 사유를 다른 곳에서 내는 필수 확인(SG LOT — label_output.lot_omission_problem)은 여기서 사유를 또 만들지 않는다.
 const problem_elsewhere: OutputCheckId[] = ['sg_lot_printed'];
 export function output_check_problems(checks: OutputCheck[], state: Partial<Record<OutputCheckId, boolean>> | undefined): string[] {
+  return pending_required(checks.filter(c => !problem_elsewhere.includes(c.id)), state);
+}
+// 2026-12-13(PR #59 리뷰 ③): 줄 옆 [확인 n] 표시에 쓰는 남은 필수 확인 수. 차단 사유 문장을 다른 곳에서 내는 확인(SG LOT)도 센다 —
+//  output_check_problems로 세면 SG LOT 줄은 체크하기 전에도 0건이라 [확인됨]으로 보였다.
+export function output_checks_left(checks: OutputCheck[], state: Partial<Record<OutputCheckId, boolean>> | undefined): number {
+  return pending_required(checks, state).length;
+}
+function pending_required(checks: OutputCheck[], state: Partial<Record<OutputCheckId, boolean>> | undefined): string[] {
   const out: string[] = [], seen = new Set<string>();
-  for (const c of checks.filter(c => c.required && !problem_elsewhere.includes(c.id))) {
+  for (const c of checks.filter(c => c.required)) {
     if (c.group) {
       if (seen.has(c.group)) continue; seen.add(c.group);
       const on = checks.filter(o => o.group === c.group && state?.[o.id] === true).length;
@@ -312,6 +320,10 @@ export function output_check_problems(checks: OutputCheck[], state: Partial<Reco
 // 모순 상태(둘 다 선택)는 의무 없음이 아니다 → 빼기 확인을 보이지 않고 패널을 유지한다(사유는 output_check_problems).
 export const sg_nip_duty_none_only = (state: CheckState): boolean => state?.sg_nip_duty_none === true && state?.sg_nip_duty_yes !== true;
 export const sg_nip_omit = (state: CheckState): boolean => sg_nip_duty_none_only(state) && state?.sg_nip_not_required === true;
+// 2026-12-13(PR #59 리뷰 ②): SG에서 "표시 의무 있음"을 골랐으면 영양정보 패널이 필수다(뺄 수 없음). 수치를 낼 수 없어 패널이 확인 필요 자리표시로만 나오면
+//  그 보류 이유를 최종 저장 차단 사유로 돌려준다(final_save_gate nutrition_required). "의무 없음"·고르기 전·둘 다 고른 모순 상태는 다른 확인이 막는다.
+export const sg_nip_required_reasons = (state: CheckState, held_reasons: string[] | undefined): string[] =>
+  state?.sg_nip_duty_yes === true && state?.sg_nip_duty_none !== true ? [...(held_reasons ?? [])] : [];
 // 묶음에서 하나를 고르면 같은 묶음의 다른 항목은 끈다(화면 라디오).
 // 2026-12-12(최유진, PR #59 재검토 유정현):
 // 묶음 선택이 바뀌면 그 선택에 딸린 확인을 지운다 → 다시 "의무 없음"을 골라도 [빼기]는 새로 체크해야 패널이 빠진다.

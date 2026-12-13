@@ -1,6 +1,6 @@
 // 2026-12-12 최유진(담당자 요청: 월 1회 자동 확인 결과와 변경 알림을 팀 DB에 저장하고 HOME 알림에 연결 — "그래 그렇게 해"):
 // 자동 확인 결과(SG law_watch.ts · FR law_watch_fr.ts)를 DB 행으로 바꾸고, DB 알림을 HOME 알림 모양으로 바꾸는 순수 계산만 한다.
-// DB 읽기·쓰기는 server/law_watch_store.ts, 실행 순서는 server/law_watch_job.ts. 표 정의는 supabase/migrations/20261213000300_label_law_watch.sql.
+// DB 읽기·쓰기는 server/law_watch_store.ts, 실행 순서는 server/law_watch_job.ts. 표 정의는 supabase/migrations/20261213000600_label_law_watch.sql.
 import type { LawWatchChange, LawWatchSourceId } from './law_watch';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { law_watch_interval_days, law_watch_sources } from './law_watch.ts';
