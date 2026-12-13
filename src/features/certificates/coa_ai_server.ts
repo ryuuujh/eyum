@@ -58,7 +58,7 @@ const layout_guide = `Return the whole document as blocks in reading order:
 - "title": the document title.
 - "heading": section headings only — a short line that opens a section and is visibly set apart in the original (bold, larger or underlined). A subtitle, product description or any other plain line under the title (e.g. "Ready-to-cook rice cake with spicy sauce" under "Certificate of Analysis") is a "paragraph", not a heading.
 - "paragraph": any other line, including "Label: value" lines (keep label and value in the same block). When the label and the value are printed in two aligned columns (e.g. "Product name    Seasoned Laver" with the values of several lines starting at the same x), put one TAB character between label and value in both "source" and "target" instead of spaces.
-- "bullet": bullet list items (without the bullet symbol).
+- "bullet": list items marked with a symbol such as "•", "-", "*" (without the symbol). Lines that start with a number or letter marker ("1.", "2)", "(3)", "①", "a)") are NOT bullets: make them "paragraph" and keep the marker, exactly as printed, at the start of both "source" and "target".
 - "table": a table; put every row in "rows", mark header rows with header=true, one cell per column. For non-table blocks "rows" must be [].
   In the extracted text, table cells are separated by TAB characters; two TABs in a row mean an EMPTY cell. Keep every empty cell as its own cell with source "" and target "" so that every row has the same number of cells as the original and no value moves into another column.
   Merged cells: keep the full grid (every row has one cell per column of the table). When a cell of the original spans several columns and/or rows, put its text in the top-left cell of the span, and give every other cell it covers source "", target "" and "merge": "left" if it is in the first row of the span (covered by the cell to its left), "up" if it is in a lower row of the span (covered by the cell above). Every other cell has "merge": "none". An ordinary empty cell is "none", not merged.
@@ -68,6 +68,7 @@ For every non-table block set "right_part" to true if the line is split into a l
 For every block set "line_above" to true if a horizontal divider line (a rule running across the page or column) is printed directly above this block in the original, otherwise false. Table cell borders and underscores of a blank to sign on are not divider lines.
 For every "table" block set "borders" to the lines the original table prints: "all" (every cell boxed), "horizontal" (only horizontal lines between rows and/or at top and bottom, no vertical lines), "outer" (only a box around the whole table, no lines inside), "none" (no cell borders and no shaded header cells, like the label-over-value fields above, maybe with only a thin line under each value). For non-table blocks set "borders" to "all".
 For every "table" block set "col_widths" to the width of each column as a percentage of the whole table width, one number per column, summing to 100, measured from the original (e.g. [40, 15, 25, 20]). For non-table blocks set "col_widths" to [].
+For every "table" block set "label_columns" to the 1-based numbers of the columns whose cells are field labels rather than values, in a form-like table that pairs labels with values side by side (e.g. "Report No. | GA-2026-0412 | Date of issue | 2026-11-20" has label columns [1, 3]). List a column when the original prints its label cells differently from the value cells next to them: a shaded background (often a very light gray — look closely, it is easy to miss on scans and photos), bold text, or both. Only when label cells and value cells are printed exactly alike (same background, same weight) set []. A table with a header row on top and data rows below has no label columns: set []. Judge only from what you see in the original; if you only got extracted text, and for non-table blocks, set [].
 For every "table" block set "align" to how the text inside its cells is horizontally aligned in the original (look at most body and header cells): "center" if centered in the cells, "right" if right-aligned, otherwise "left"; and set "col_align" to the alignment of the body (non-header) cells of each column, one value per column (e.g. names "left", numbers "right"). For non-table blocks set "col_align" to [] and set "align" to how the line sits on the page: "center" if centered between the margins, "right" if it ends at the right margin, otherwise "left".
 For every non-table block set "bold" to "all" if the whole line is printed in bold, "label" if only its label part (the words before the value, e.g. "Product name" in "Product name    Seasoned Laver") is bold, otherwise "none". For table blocks set "bold" to "none". Bold means the strokes are clearly thicker and darker than the normal body text of the same document — compare each line with the plain lines right above and below it. A line ending with a colon, a signature or approval line, or a line next to a bold line is not bold for that reason alone. Scans and photos look darker or blurrier in places: if you are not sure, set "none".
 For every block set "font_pt" to the printed font size of its text in points as measured on the page (for a table, the size of its body cell text), e.g. 9, 10, 14. What matters most is the size compared with the normal body text of the same document, so measure every block the same way. Judge only from what you see in the original; if you only got extracted text, set 0.
@@ -91,6 +92,8 @@ const document_schema = z.object({
       // 열 넓이(%)·열마다 정렬 (2026-12-10 담당자 요청)
       col_widths: z.array(z.number()),
       col_align: z.array(z.enum(["left", "center", "right"])),
+      // 이름표 열 번호 (1부터, 2026-12-13 담당자 요청 — 원본의 회색 이름표 칸을 번역문도 같게)
+      label_columns: z.array(z.number()),
       // 글 굵기·크기 (2026-12-10 담당자 요청 — 원본 맨 위 기관명처럼 굵고 큰 줄을 번역문도 같게). 크기는 pt로 받아 본문과의 비율로 옮긴다
       bold: z.enum(["none", "all", "label"]),
       font_pt: z.number(),
@@ -158,7 +161,7 @@ export async function translate_document(input: { text: string | null; file: { b
       const plain = saw_layout && block.borders === "none";
       if (saw_layout) {
         const columns = Math.max(1, ...block.rows.map((row) => row.cells.length));
-        table_layout.set(id, { columns, row_count: block.rows.length, widths: block.col_widths.length === columns && block.col_widths.every((value) => Number.isFinite(value) && value > 0) ? block.col_widths : [], col_align: block.col_align.length === columns ? block.col_align : [], merges: block.rows.map((row) => row.cells.map((cell) => cell.merge)) });
+        table_layout.set(id, { columns, row_count: block.rows.length, widths: block.col_widths.length === columns && block.col_widths.every((value) => Number.isFinite(value) && value > 0) ? block.col_widths : [], col_align: block.col_align.length === columns ? block.col_align : [], merges: block.rows.map((row) => row.cells.map((cell) => cell.merge)), label_cols: Array.from({ length: columns }, (_, c) => block.label_columns.includes(c + 1)) });
       }
       return {
         id,
@@ -184,9 +187,10 @@ export async function translate_document(input: { text: string | null; file: { b
     // 오른쪽 끝으로 미는 줄: 파일을 봤고 문단이며 글에 탭이 있을 때만
     const to_right = saw_layout && block.right_part && kind === "paragraph" && block.target.includes("\t");
     const right = to_right ? { tab_right: true } : {};
-    // 줄 정렬·크기 (서명 칸은 밑줄 자리를 재므로 그대로). 기본(제목 가운데·다른 줄 왼쪽)과 다를 때만 남긴다
+    // 줄 정렬·크기. 기본(제목 가운데·다른 줄 왼쪽)과 다를 때만 남긴다. 서명 줄도 정렬을 남긴다 (2026-12-13 담당자 지적 — 원본은 오른쪽 끝의 서명 줄이
+    // 번역문에서 왼쪽에 나옴): 서명 칸은 화면에서 받을 때 보통 문단이 되어(without_signature_kind) 다른 줄처럼 정렬된다
     const usual_align = kind === "title" ? "center" : "left";
-    const align = saw_layout && kind !== "signature" && !to_right && block.align !== usual_align ? { align: block.align } : {};
+    const align = saw_layout && !to_right && block.align !== usual_align ? { align: block.align } : {};
     const size = kind === "signature" ? {} : pt_of(block.font_pt, kind === "title" ? 15 : kind === "heading" ? 11.5 : body_pt);
     return { id, kind, source: clean_text(block.source), target: keep_mark(block.source, clean_text(block.target)), ...page, ...look, ...rule, ...right, ...align, ...size };
   });
@@ -201,7 +205,16 @@ export async function translate_document(input: { text: string | null; file: { b
   const restored = without_lone_table_frames(align_tables_to_source(restore_table_cells(framed, input.text), input.text));
   // 원본 쪽이 바뀌는 칸에 쪽 나누기 (2026-12-11 담당자 요청 — 번역본도 원본과 같은 자리에서 쪽이 바뀌게). 쪽 번호가 있을 때(AI가 원본 PDF를 직접 읽음)만
   // 두 언어로 나란히 찍힌 같은 줄(번역이 같은 이어진 두 줄)은 한 칸으로 (2026-12-12). 쪽 나누기를 붙이기 전에 — 쪽이 갈리는 칸은 합치지 않는다
-  return { blocks: merge_twin_lines(with_table_layout(restored, table_layout)), source_language };
+  const laid = with_table_layout(restored, table_layout);
+  // 개발 중 확인용 (2026-12-13): AI가 준 이름표 열 번호와 표에 실제로 들어갔는지. 문서 내용은 찍지 않는다
+  if (process.env.NODE_ENV !== "production") {
+    parsed.data.blocks.forEach((block, index) => {
+      if (block.kind !== "table") return;
+      const kept = laid.find((item) => item.id === `b${index + 1}`);
+      console.info(`[coa] 표 b${index + 1}: AI 이름표 열 [${block.label_columns.join(", ")}], 원본 봄 ${saw_layout}, 표에 넣음 ${Boolean(kept && kept.kind === "table" && kept.label_cols)}`);
+    });
+  }
+  return { blocks: merge_twin_lines(laid), source_language };
 }
 
 /** 스캔 PDF·사진의 글자를 원문 그대로 받아 적는다 (원본 파일 전송) */

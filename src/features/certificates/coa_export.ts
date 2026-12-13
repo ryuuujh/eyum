@@ -5,7 +5,7 @@
 // - PDF: 같은 내용을 인쇄용 화면으로 열고 브라우저 인쇄의 'PDF로 저장'을 쓴다
 // 번역본 화면에 나온 내용만 같은 순서·양식으로 넣는다. 제목·정보 표·주의 문구·쪽 아래 한 줄(번역본 표시·검수 전·남은 곳)과
 // 브라우저 인쇄 머리글·바닥글(날짜·파일 이름·주소·쪽 번호)도 넣지 않는다 (2026-12-03 담당자 요청)
-import { opened_blocks, with_break_image_room, block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
+import { opened_blocks, with_break_image_room, block_image_of, block_ink_of, body_pt, frame_runs, text_scale_of, bold_label_split, shown_bold, breaks_before, col_widths_of, label_cols_of, font_pt_of, table_spans, text_align_of, text_size_scale, cell_align_of, image_offset, ink_at, table_align_of, image_place, ink_bounds, ink_path, ink_unit_mm, signature_image_mm, signature_line_drop_mm, signature_room_mm, signature_text, space_lines, split_signature_blank, type DocBlock, type InkStroke, type SignatureImage, type TableSpans } from "./coa_document";
 import { original_file, type CoaOriginal, type CoaTranslation } from "./coa_storage";
 import { write_zip } from "./coa_zip";
 import { label_tab_stops, text_em } from "./coa_label_tabs";
@@ -153,7 +153,7 @@ export function auto_col_pct(rows: { header?: boolean; cells: string[] }[], colu
 /**
  * Word 표. widths_pct: 열 넓이(%), spans: 합친 칸(가로는 gridSpan, 세로는 vMerge — 2026-12-10 담당자 요청), size: 본문 칸 글자 크기(반 pt)
  */
-function table_xml(rows: { header?: boolean; cells: string[] }[], options: { widths_pct?: number[] | null; align?: "center" | "right"; cell_tail?: (row: number, column: number) => string; cell_align?: (row: number, column: number) => "center" | "right" | undefined; look?: TableLook; spans?: TableSpans; size?: number } = {}) {
+function table_xml(rows: { header?: boolean; cells: string[] }[], options: { widths_pct?: number[] | null; align?: "center" | "right"; cell_tail?: (row: number, column: number) => string; cell_align?: (row: number, column: number) => "center" | "right" | undefined; look?: TableLook; spans?: TableSpans; size?: number; label_cols?: boolean[] | null } = {}) {
   // 행이 없는 표는 넣지 않는다 (w:tr 없는 w:tbl은 Word가 손상 파일로 볼 수 있음, 2026-12-11 무작위 시험)
   if (!rows.length) return "";
   const { align, cell_tail, cell_align, spans } = options;
@@ -174,23 +174,26 @@ function table_xml(rows: { header?: boolean; cells: string[] }[], options: { wid
   // 선 없는 표: 머리 칸 바탕 없이 값 행 아래에만 옅은 선 (원본의 '이름 위·값 아래' 항목 칸). 이름 칸은 PDF처럼 아래 여백 없이
   const cell_props = (width: number, cols: number) =>
     `<w:tcW w:w="${width}" w:type="dxa"/>${cols > 1 ? `<w:gridSpan w:val="${cols}"/>` : ""}`;
-  const cell_look = (header: boolean | undefined) => (plain ? (header ? '<w:tcMar><w:bottom w:w="0" w:type="dxa"/></w:tcMar>' : `<w:tcBorders><w:bottom w:val="single" w:sz="6" w:color="E3E7ED"/></w:tcBorders><w:tcMar><w:bottom w:w="${word_scaled(60) + 15}" w:type="dxa"/></w:tcMar>`) : header && look !== "none" ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : "");
+  // 이름표 열의 칸(label)은 머리 행과 같은 바탕·굵기 (2026-12-13 담당자 요청)
+  const labels = plain || look === "none" ? null : options.label_cols;
+  const cell_look = (header: boolean | undefined, label = false) => (plain ? (header ? '<w:tcMar><w:bottom w:w="0" w:type="dxa"/></w:tcMar>' : `<w:tcBorders><w:bottom w:val="single" w:sz="6" w:color="E3E7ED"/></w:tcBorders><w:tcMar><w:bottom w:w="${word_scaled(60) + 15}" w:type="dxa"/></w:tcMar>`) : (header || label) && look !== "none" ? '<w:shd w:val="clear" w:color="auto" w:fill="EEF2F7"/>' : "");
   const body = rows
     .map((row, r) => {
       let cells = "";
       for (let c = 0; c < columns; c += 1) {
         const key = `${r}:${c}`;
+        const label = !row.header && Boolean(labels?.[c]);
         if (spans?.hidden.has(key)) {
           // 세로로 합친 칸의 아래쪽 행: 합친 칸 맨 왼쪽 열에만 '이어짐' 칸 (가로 폭은 합친 칸과 같게)
           const [r0, c0] = spans.origin.get(key) ?? [r, c];
           const span = spans.spans.get(`${r0}:${c0}`);
-          if (r0 < r && c0 === c && span) cells += `<w:tc><w:tcPr>${cell_props(span_width(c, span.cols), span.cols)}<w:vMerge/>${cell_look(row.header)}</w:tcPr><w:p/></w:tc>`;
+          if (r0 < r && c0 === c && span) cells += `<w:tc><w:tcPr>${cell_props(span_width(c, span.cols), span.cols)}<w:vMerge/>${cell_look(row.header, label)}</w:tcPr><w:p/></w:tc>`;
           continue;
         }
         const span = spans?.spans.get(key);
         const cols = span?.cols ?? 1;
         const merge_down = span && span.rows > 1 ? '<w:vMerge w:val="restart"/>' : "";
-        cells += `<w:tc><w:tcPr>${cell_props(span_width(c, cols), cols)}${merge_down}${cell_look(row.header)}</w:tcPr>${paragraph_xml(row.cells[c] ?? "", { bold: row.header, size: row.header ? head_size : body_size, space: 0, align: cell_align ? cell_align(r, c) : align }, cell_tail?.(r, c) ?? "")}</w:tc>`;
+        cells += `<w:tc><w:tcPr>${cell_props(span_width(c, cols), cols)}${merge_down}${cell_look(row.header, label)}</w:tcPr>${paragraph_xml(row.cells[c] ?? "", { bold: row.header || label, size: row.header ? head_size : body_size, space: 0, align: cell_align ? cell_align(r, c) : align }, cell_tail?.(r, c) ?? "")}</w:tc>`;
       }
       // 머리 행을 다음 쪽에 되풀이하지 않는다 (2026-12-12 — PDF·미리보기는 되풀이하지 않아, 표가 쪽을 넘으면 Word만 한 행씩 밀렸음)
       return `<w:tr>${cells}</w:tr>`;
@@ -443,7 +446,7 @@ export function blocks_xml(stored: DocBlock[], lang: string, media: WordMedia[])
         return (cell ? cell_align_of(block, cell) : table_align_of(block)) ?? undefined;
       };
       const pt = font_pt_of(block);
-      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), { widths_pct: col_widths_of(block), align: table_align_of(block) ?? undefined, cell_tail, cell_align, look: table_look_of(block), spans: table_spans(block), ...(pt ? { size: word_size(pt) } : {}) });
+      return table_xml(block.rows.map((row) => ({ header: row.header, cells: row.cells.map((cell) => cell.target) })), { widths_pct: col_widths_of(block), label_cols: label_cols_of(block), align: table_align_of(block) ?? undefined, cell_tail, cell_align, look: table_look_of(block), spans: table_spans(block), ...(pt ? { size: word_size(pt) } : {}) });
     }
     // 원본 줄 정렬·글자 크기 (2026-12-10 담당자 요청)
     const align = text_align_of(block);
@@ -720,6 +723,7 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
       // 선 모양·열 넓이·합친 칸·글자 크기 (원본 모양, 2026-12-10 담당자 요청)
       const look = table_look_of(block);
       const widths = col_widths_of(block);
+      const labels = label_cols_of(block);
       const spans = table_spans(block);
       const pt = font_pt_of(block);
       const classes = [...(align ? [`align_${align}`] : []), ...(look === "plain" ? ["plain"] : look === "all" ? [] : [`lines_${look}`]), ...(widths ? ["fixed"] : []), ...(pt ? ["sized"] : [])].join(" ");
@@ -728,12 +732,13 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
         .map((row, r) => `<tr>${Array.from({ length: columns }, (_, i) => {
           if (spans.hidden.has(`${r}:${i}`)) return "";
           const tag = row.header ? "th" : "td";
+          const label = !row.header && labels?.[i] ? ' class="label"' : "";
           // 이 칸만 정렬을 바꾼 경우 (앞 여백을 Backspace로 지워 왼쪽 정렬이 된 칸, 원본에서 열마다 정렬이 다른 칸 등)
           const cell = row.cells[i];
           const own = cell?.align ? ` style="text-align:${cell_align_of(block, cell) ?? "left"}"` : "";
           const span = spans.spans.get(`${r}:${i}`);
           const merged = span ? `${span.cols > 1 ? ` colspan="${span.cols}"` : ""}${span.rows > 1 ? ` rowspan="${span.rows}"` : ""}` : "";
-          return `<${tag}${merged}${own}>${cell_html(r, i)}</${tag}>`;
+          return `<${tag}${label}${merged}${own}>${cell_html(r, i)}</${tag}>`;
         }).join("")}</tr>`)
         .join("")}</table>`;
     }
@@ -866,10 +871,13 @@ th, td { border: 0.6pt solid #a3afc0; padding: calc(3pt * var(--s)) 5pt; text-al
 table:not(.page) :is(th, td) { white-space: pre-wrap; }
 table.align_center th, table.align_center td { text-align: center; }
 table.align_right th, table.align_right td { text-align: right; }
-th { background: #eef2f7; }
+th { background: #eef2f7; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+td.label { background: #eef2f7; font-weight: 700; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 h1 { text-align: center; font-size: calc(15pt * var(--s)); margin: calc(6pt * var(--s)) 0 calc(8pt * var(--s)); }
 h2 { font-size: calc(11.5pt * var(--s)); margin: calc(8pt * var(--s)) 0 calc(4pt * var(--s)); }
-p { margin: 0 0 calc(4pt * var(--s)); white-space: normal; }
+/* 편집 칸에서 앞에 넣은 빈칸(문장을 가운데·오른쪽으로 민 것)이 미리보기·PDF에서도 그대로 보이게 — 편집 칸(.doc_para)·Word와 같게 (2026-12-13 담당자 화면) */
+p { margin: 0 0 calc(4pt * var(--s)); white-space: pre-wrap; }
+h1, h2 { white-space: pre-wrap; }
 .bullet { padding-left: 10pt; }
 .signature { color: #53647a; white-space: pre-wrap; tab-size: 4; }
 .signature_image { display: block; margin: 2pt 0 10pt; page-break-inside: avoid; }

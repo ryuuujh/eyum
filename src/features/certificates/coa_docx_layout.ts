@@ -337,7 +337,12 @@ export function apply_docx_layout(blocks: DocBlock[], layout: DocxLayout): DocBl
     const item = layout.items[found] as DocxParagraph;
     const next = { ...block };
     if (item.rule_before && index > 0) next.rule_above = true;
-    if (block.kind === "signature") return item.bold ? { ...next, bold: item.bold, bold_exact: true } : next;
+    // 서명 줄: 굵기와 줄 정렬만 (2026-12-13 담당자 지적 — 원본은 오른쪽 끝의 서명 줄이 번역문에서 왼쪽에 나옴. 서명 칸은 화면에서 보통 문단이 되어 다른 줄처럼 정렬된다)
+    if (block.kind === "signature") {
+      if (item.align === "center" || item.align === "right") next.align = item.align;
+      else delete next.align;
+      return item.bold ? { ...next, bold: item.bold, bold_exact: true } : next;
+    }
     // 원본에서 굵지도 크지도 않은 소제목은 보통 문단으로 (AI가 글만 보고 소제목으로 정한 줄)
     const larger = item.pt !== null && body !== null && item.pt >= body * 1.15;
     const kind = block.kind === "heading" && !item.bold && !larger ? "paragraph" : block.kind;

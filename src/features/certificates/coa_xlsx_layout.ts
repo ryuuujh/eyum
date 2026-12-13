@@ -239,7 +239,12 @@ export function apply_xlsx_layout(blocks: DocBlock[], layout: XlsxLayout): DocBl
     const cells = text_cells(row);
     const next = { ...block };
     const bold = cells.length && cells.every((cell) => cell.bold) ? "all" : cells.length > 1 && cells[0].bold && cells.slice(1).every((cell) => !cell.bold) ? "label" : null;
-    if (block.kind === "signature") return bold ? { ...next, bold, bold_exact: true } : next;
+    // 서명 줄: 굵기와, 여러 칸에 걸쳐 합친 칸 하나에 적힌 줄이면 그 칸 정렬만 (2026-12-13 담당자 지적 — 원본은 오른쪽 끝의 서명 줄이 번역문에서 왼쪽에 나옴)
+    if (block.kind === "signature") {
+      const wide = cells.length === 1 ? layout.sheets[row.sheet].merges.find((range) => range.r0 === row.r && range.c0 === cells[0].col && range.c1 > range.c0) : undefined;
+      if (wide && (cells[0].align === "center" || cells[0].align === "right")) next.align = cells[0].align;
+      return bold ? { ...next, bold, bold_exact: true } : next;
+    }
     const pt = most(cells.map((cell) => cell.pt));
     const larger = pt !== undefined && body !== null && pt >= body * 1.15;
     const kind = block.kind === "heading" && !bold && !larger ? "paragraph" : block.kind;
