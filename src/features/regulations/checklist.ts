@@ -184,7 +184,6 @@ export function fr_route_rows(answers: Answers, texts: Texts = {}, reference: Fr
 }
 
 // 기본 선적서류(CI·PL·B/L 또는 AWB). 제품 특성 답에 의존하지 않아 답하기 전에도 같은 결과다.
-// 체크리스트의 ‘기본 선적서류’ 묶음과 검토 중의 ‘기본 서류 먼저 보기’가 같은 행을 쓴다.
 export function basic_documents(country: Country, fr_reference: FrReference = bundled_fr_reference, sg_reference = bundled_sg_reference): ChecklistRow[] {
   const { eu_clearance, eu_packing } = fr_reference.sources;
   const fr = country.code === "fr";
