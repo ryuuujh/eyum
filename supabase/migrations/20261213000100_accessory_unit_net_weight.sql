@@ -13,10 +13,14 @@ declare
   units integer := nullif(p->>'unitsPerCtn','')::integer;
   net numeric := nullif(p->>'ctnNetKg','')::numeric;
   gross numeric := nullif(p->>'ctnGrossKg','')::numeric;
-  unit_g numeric := nullif(p->>'unitWeightG','')::numeric;
+  unit_text text := btrim(coalesce(p->>'unitWeightG',''));
+  unit_g numeric;
   k text;
   v numeric;
 begin
+  -- 개당 순중량은 아는 모양만 받는다: 숫자 1~7자리, 소수점 아래 3자리까지 (NaN · Infinity · 지수 · 16진수 · 단위 글자는 거절). 화면 규칙과 같다
+  if unit_text <> '' and unit_text !~ '^([0-9]{1,7}(\.[0-9]{1,3})?|\.[0-9]{1,3})$' then raise exception '개당 순중량은 0보다 큰 숫자로 입력 필요'; end if;
+  unit_g := nullif(unit_text,'')::numeric;
   if units is not null and units <= 0 then raise exception '입수는 1 이상으로 입력해 주세요.'; end if;
   if (net is not null and net < 0) or (gross is not null and gross < 0) then raise exception '중량은 0 이상으로 입력해 주세요.'; end if;
   if unit_g is not null and unit_g <= 0 then raise exception '개당 순중량은 0보다 큰 숫자로 입력 필요'; end if;

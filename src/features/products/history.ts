@@ -77,7 +77,11 @@ export async function purge_trashed(code: string, client: Client) {
     await remove_product(code, null); sample_trash.delete(p.id);
     return;
   }
-  // 지우기 직전에 휴지통에 있는지 다시 본다 (그 사이 다른 사람이 되살린 제품은 지우지 않음)
+  // 12/13: 확인과 삭제를 DB 함수 하나로 (행을 잠근 채 휴지통에 있는지 보고 지운다 → 그 사이 되살린 제품은 지워지지 않음)
+  const once = await client.rpc('purge_trashed_product', { p_code: code });
+  if (!once.error) return;
+  if (!missing(once.error)) { if (/not in trash/i.test(once.error.message)) throw new Error('Product not in trash'); throw once.error; }
+  // 그 함수가 없는 DB(마이그레이션 20261213000200 전): 지우기 직전에 휴지통에 있는지 다시 본 뒤 지운다
   const { data, error } = await client.from('products').select('id').eq('code', code).eq('status', 'archived').not('trashed_at', 'is', null).maybeSingle();
   if (error) { if (missing(error)) throw new TrashHistoryMissing(); throw error; }
   if (!data) throw new Error('Product not in trash');

@@ -1,5 +1,6 @@
 'use server';
 // 부속물품 화면 동작 (Claude). 11/28 캔버스 결정: 이름만 받고 HS 후보부터, 보관 대신 삭제, 옵션은 팝업으로 추가.
+import { normalize_unit_weight, unit_weight_issue } from './unit_weight';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AccessoryDbMissing, accessory_editor_db, accessory_flow, accessory_reader_ok, get_accessory } from './data';
@@ -218,6 +219,19 @@ export async function save_accessory_info(id: string, f: FormData) {
   }
   const a = await get_accessory(id);
   if (!a) return;
+  // 12/13: 입수 · CTN 중량 칸이 있던 옛 화면에서 보낸 저장은 그 값을 조용히 버리지 않고 알린다
+  if ([...f.keys()].some((k) => /^(?:units|net|gross)_/.test(k))) {
+    redirect(`/products/accessories/${id}?weights_error=${encodeURIComponent('화면이 바뀌어 저장하지 않았음. 새로 고친 뒤 다시 입력 필요. 아무것도 바뀌지 않았음')}#weights`);
+  }
+  // 12/13: 개당 순중량은 아는 모양(0보다 큰 숫자)만 받는다. 바꾼 칸만 본다
+  for (const o of a.options) {
+    const key = `unit_g_${o.optionId}`;
+    if (!f.has(key)) continue;
+    f.set(key, normalize_unit_weight(s(f, key)));   // 천 단위 쉼표(1,000)는 떼고 본다
+    if (f.has(`base_${key}`) && s(f, key) === s(f, `base_${key}`)) continue;
+    const issue = unit_weight_issue(s(f, key));
+    if (issue) redirect(`/products/accessories/${id}?weights_error=${encodeURIComponent(`${issue}. 아무것도 바뀌지 않았음`)}#weights`);
+  }
   const conflicts: string[] = [];
   // 화면을 열 때 값(base) · 내 값(mine) · 지금 DB 값(now): 내가 안 바꿨으면 지금 값 유지, 바꿨는데 다른 사람도 다르게 바꿨으면 충돌
   const merge = (label: string, key: string, now: string) => {
@@ -236,13 +250,15 @@ export async function save_accessory_info(id: string, f: FormData) {
   // 이미 저장된 입수 · CTN 중량은 지우지 않도록 지금 값을 그대로 다시 보낸다 (DB 함수가 받은 값으로 덮어쓰기 때문)
   const weights = a.options.filter((o) => f.has(`unit_g_${o.optionId}`)).flatMap((o) => {
     const tag = a.options.length > 1 ? `${o.optionName || '기본'} ` : '';
+    const unit_g = merge(`${tag}개당 순중량`, `unit_g_${o.optionId}`, num(o.unitWeightG));
     const next = {
-      unitWeightG: merge(`${tag}개당 순중량`, `unit_g_${o.optionId}`, num(o.unitWeightG)),
+      // 개당 순중량은 바꿨을 때만 보낸다 (안 보내면 DB 함수가 지금 값을 그대로 둔다)
+      ...(unit_g !== num(o.unitWeightG) ? { unitWeightG: unit_g } : {}),
       unitsPerCtn: num(o.unitsPerCtn), ctnNetKg: num(o.ctnNetKg), ctnGrossKg: num(o.ctnGrossKg),
       // 12/12 채채: CI/PL용 원산지도 같은 표에서 (넣으면 확인됨)
       ...(f.has(`origin_${o.optionId}`) ? { origin: merge(`${tag}원산지`, `origin_${o.optionId}`, o.origin ?? '') } : {}),
     };
-    const same = next.unitWeightG === num(o.unitWeightG)
+    const same = next.unitWeightG === undefined
       && (next.origin === undefined || next.origin === (o.origin ?? ''));
     return same ? [] : [{ optionId: o.optionId, ...next }];
   });
@@ -276,7 +292,7 @@ export async function save_accessory_info(id: string, f: FormData) {
     options: [...expect_options.values()],
   };
   // 개당 순중량을 바꾸는 저장은 DB 함수가 그 칸을 아는지 먼저 본다 (마이그레이션 20261213000100 전의 DB는 값을 조용히 버린다)
-  if (weights.some((w) => w.unitWeightG !== num(a.options.find((o) => o.optionId === w.optionId)?.unitWeightG ?? null))) {
+  if (weights.some((w) => w.unitWeightG !== undefined)) {
     const features = await client.rpc('accessory_save_features');
     if (features.error || !Array.isArray(features.data) || !features.data.includes('unit_weight_g')) {
       back(`weights_error=${encodeURIComponent('DB가 개당 순중량을 저장하지 못해 저장 못 함 (DB 담당자에게 마이그레이션 20261213000100 적용 요청). 아무것도 바뀌지 않았음')}#weights`);

@@ -87,7 +87,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
                   <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
                   <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>{REVIEW_LABEL}{review_reason_of(o) && <span className={cx("text-slate-500")}> ({review_reason_of(o)})</span>}</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}
                     {o.hsConfirmedBy && <span className={cx("text-slate-400")}> · {o.hsConfirmedBy} {o.hsCheckedAt}</span>}</td>
-                  <td className={cx(ui.td)}><input name={`unit_g_${o.optionId}`} type="number" min="0" step="any" defaultValue={o.unitWeightG ?? ''} placeholder="예: 45" className={cx(ui.input)} style={{ width: 120 }} aria-label="개당 순중량" /></td>
+                  <td className={cx(ui.td)}><input name={`unit_g_${o.optionId}`} type="text" inputMode="decimal" defaultValue={o.unitWeightG ?? ''} placeholder="예: 45" className={cx(ui.input)} style={{ width: 120 }} aria-label="개당 순중량" /></td>
                   <td className={cx(ui.td)}><input name={`origin_${o.optionId}`} defaultValue={o.origin ?? ''} placeholder="예: 대한민국" className={cx(ui.input)} style={{ width: 120 }} aria-label="원산지" /></td>
                   <td className={cx(ui.td)} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><Link href={`/products/accessories/${a.id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallSecondary)}>{o.hs6 ? 'HS 다시 찾기' : 'HS 찾기'}</Link></td>
                 </tr>
