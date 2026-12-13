@@ -229,8 +229,11 @@ test('④ 그림 문자: ‘🍡’ 120개 붙여넣기 → 120/120자·그대�
     assert.equal(saved.requests[0].title, '🍡'.repeat(120));
     const listed = await history_titles(b);
     assert.deepEqual(listed, { items: ['🍡'.repeat(120)], detail: '🍡'.repeat(120) }, '이력 목록·상세 120개');
-    // 새로고침 뒤 다시 열어도 그대로
-    await open_country(b, 'sg');
+    // 새로고침 뒤에는 ③으로 이동하며 저장된 초안에서 이어서 검토를 선택한다.
+    await b.open(`${base}/regulations?country=sg&demo_user=a`);
+    await b.until("document.querySelector('[data-draft-resume]')", 60000);
+    await b.evaluate("document.querySelector('[data-draft-resume]').click(); return 1;");
+    await to_checklist(b);
     const again = await history_titles(b);
     assert.equal(again.items[0], '🍡'.repeat(120));
     assert.equal(cp(again.detail), 120);
