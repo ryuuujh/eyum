@@ -229,7 +229,7 @@ test('40 최종 저장 중 저장 대상이 바뀌어도 이전 스냅샷의 최
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes('current_payload:kk=>latest.current.payload(kk)')&&ws.includes('if(run.edited_since)set_dirty(old=>old[k]?old:{...old,[k]:true})')&&ws.includes('if(!run.edited_since)set_dirty(old=>({...old,[k]:false}))'));
  // 12/8 추가 보완: 저장 대상 계산을 payload_of로 분리했다(같은 식). 같은 의도의 검사를 새 구조에 맞춘다.
- const eff=ws.slice(ws.indexOf('const payload_of='),ws.indexOf('const payload_of=')+300),expr=eff.slice(0,eff.indexOf('}:null;'));assert.ok(expr.includes('base:apply_production(original,production),output,area_input:area_input??undefined')&&!/messages|works|reviewer_open|set_/.test(expr),'저장 대상만 비교(UI 상태 제외)');
+ const eff=ws.slice(ws.indexOf('const payload_of='),ws.indexOf('const payload_of=')+300),expr=eff.slice(0,eff.indexOf('}:null;'));assert.ok(expr.includes('base:with_manufacturer(apply_production(original,production),manufacturer_line),output,area_input:area_input??undefined')&&!/messages|works|reviewer_open|set_/.test(expr),'저장 대상만 비교(UI 상태 제외)');
  assert.ok(ws.includes('latest.current={selection:{country:country_code,code,pack},dirty:dirty_now,payload:payload_of')&&/useEffect\(\(\)=>\{\s*latest\.current=/.test(ws),'렌더마다 최신 값 갱신');
  // 저장 대상은 렌더마다 같은 입력이면 같은 JSON(오탐으로 미저장이 남지 않음)
  const a=ctx(demo_product(),'fr','unit');assert.equal(JSON.stringify(a.output()),JSON.stringify(a.output()));

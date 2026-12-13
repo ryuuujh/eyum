@@ -9,7 +9,7 @@ import { review_allergens } from '../services/allergen_review';
 import { review_nutrition_label } from '../services/nutrition_label';
 import { summarize_review, attach_review } from '../services/draft_review';
 import { review_nutrition } from '../services/nutrition_review';
-import { build_output, review_production, lot_omission_problem, apply_production, product_label_area, type ProductionInput } from '../services/label_output';
+import { build_output, review_production, lot_omission_problem, apply_production, product_label_area, manufacturer_text, with_manufacturer, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import type { SavedWork } from '../services/label_storage';
 import { failure_messages, AccountChangedError, summary_of, type WorkSummary, type WorkLink } from '../services/work_repository';
@@ -48,11 +48,13 @@ const status_labels = { confirmed: '확인됨', needs_check: '확인 필요', mi
 // S2-B: 제품 원본 값 표시는 제품 관리 화면과 중복되어 제거했다. 라벨 탭에는 라벨 검토에 필요한 미확인 항목 요약과 국가별 검토 결과만 남긴다.
 // 12/3 박진혁: 검토 사항·식품 규제 점검 결과·국가별 알레르기 상세는 맨 아래 "라벨 검토 결과"(review_result.tsx) 하나로 합쳤다.
 // 12/8: 저장 모드(모의 localStorage · 로그인 계정 DB · 저장 안 함)를 정하고, 계정 범위(scope)가 바뀌면 작업 데이터를 모두 새로 만든다(key) — 이전 계정의 목록·초안·입력이 다음 계정에 남지 않는다.
-export function LabelWorkspace({ country_code, work_key }: { country_code?: 'fr' | 'sg'; work_key?: string }) {
+// manufacturer = 서버 환경변수 LABEL_MANUFACTURER(혜윰 제조원 영문 이름·주소, 2026-12-13). 없으면 제조원 줄을 숨긴다.
+export function LabelWorkspace({ country_code, work_key, manufacturer }: { country_code?: 'fr' | 'sg'; work_key?: string; manufacturer?: string }) {
   const account = useLabelAccount();
-  return <LabelWorkspaceBody key={account.scope} country_code={country_code} work_key={work_key} account={account} />;
+  return <LabelWorkspaceBody key={account.scope} country_code={country_code} work_key={work_key} account={account} manufacturer={manufacturer} />;
 }
-function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?: 'fr' | 'sg'; work_key?: string; account: LabelAccount }) {
+function LabelWorkspaceBody({ country_code, work_key, account, manufacturer }: { country_code?: 'fr' | 'sg'; work_key?: string; account: LabelAccount; manufacturer?: string }) {
+  const manufacturer_line=country_code?manufacturer_text(manufacturer,country_code):'';
   // 12/8(발견 사항 34): DB 객체 준비 상태 — 확인 결과(account.stores)와 실제 시도에서 확인된 오류(runtime)를 합쳐 계정 작업 저장을 판단한다.
   // 막는 것은 계정 저장·이전 작업(작업 표 미적용)뿐이고 제품 조회·작성·편집·미리보기·검토용 PDF·사업자 직접 입력은 그대로다. DB 오류를 브라우저 저장으로 바꾸지 않는다. mock(Supabase 미설정)은 영향 없음.
   // 2026-12-10(최유진, 담당자 결정): 현지 사업자 재사용 목록(기업 공용 label_local_parties)은 없앴다 — 수입자 정보는 따로 저장하지 않고 라벨마다 직접 입력한다.
@@ -234,7 +236,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 직접 고친(또는 불러온) 초안이 만든 뒤 제품 관리 원자료가 바뀌면 미리보기를 멈추고 [새 값으로 다시 채우기]를 안내한다.
   const source_changed=Boolean(draft&&selected&&draft.source_signature!==source_signature(selected));
   const stale=incomplete_context||source_changed;
-  const live_draft=draft&&!stale?apply_production(draft,production):undefined;
+  const live_draft=draft&&!stale?with_manufacturer(apply_production(draft,production),manufacturer_line):undefined;
   const area_key=selected&&country_code?area_key_of(selected.source.code,country_code,pack):null;
   const product_area=selected?product_label_area(selected,pack):null;
   const area_input=area_key?areas[area_key]??{w:product_area?String(product_area.width_mm):'',h:product_area?String(product_area.height_mm):''}:null;
@@ -243,7 +245,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   const output=selected&&draft&&review&&nutrition&&evidence&&live_draft?build_output(selected,live_draft,review,nutrition,evidence,production,label_area):null;
   // 12/8(발견 사항 40·45): 비동기 응답이 도착했을 때 "지금 화면"을 읽기 위한 최신 값(렌더마다 갱신하는 읽기용 참조). 저장 대상 스냅샷 비교와 불러오기 응답의 적용 여부 판단에 쓴다.
   const latest=useRef<{selection:OpenSelection;dirty:Record<string,boolean>;payload:(k:string)=>SavePayload|null;screen:string|null;final_reasons:string[];final_key:string|null}>({selection:{},dirty:{},payload:()=>null,screen:null,final_reasons:[],final_key:null});
-  const payload_of=(k:string):SavePayload|null=>key===k&&output&&original?{base:apply_production(original,production),output,area_input:area_input??undefined}:null;
+  const payload_of=(k:string):SavePayload|null=>key===k&&output&&original?{base:with_manufacturer(apply_production(original,production),manufacturer_line),output,area_input:area_input??undefined}:null;
   // 저장한 뒤 번역 결과 등으로 저장 대상 내용이 달라졌으면(사용자 입력이 아니어도) 미저장으로 본다. 자동 재저장은 하지 않고, 저장된 과거 이력도 바꾸지 않는다.
   const drift=drifted_since_save(saved_fp,key,key&&saved_fp[key]!==undefined?payload_of(key):null);
   const dirty_now=drift&&key&&!dirty[key]?{...dirty,[key]:true}:dirty;
@@ -301,7 +303,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
     const k=key;
     try{
       const info={product_code:selected.source.code,product_name};
-      const base=apply_production(original,production),now=new Date();
+      const base=with_manufacturer(apply_production(original,production),manufacturer_line),now=new Date();
       // 12/8(발견 사항 29~31): 저장·충돌·진행 중 중복·저장 중 추가 수정 판단은 save_session.run_save가 맡는다(저장소 오류를 그대로 전달, 자동 재시도 없음).
       const updates_shared=state==='final'&&Boolean(shared_links[k]);   // 12/10: 불러온 결과 저장본을 고치는 저장이면 본인 임시저장은 DB에 그대로 남는다(연결도 그대로 둔다)
       const run=await run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k,state,info:state==='final'?{...info,reviewer}:info,base,output,now,area_input:area_input??undefined,base_link:links[k]??null,shared_link:shared_links[k]??null,current_payload:kk=>latest.current.payload(kk),final_blockers:kk=>final_reasons_for({key:latest.current.final_key,reasons:latest.current.final_reasons},kk,final_gate.map(b=>b.title))});
@@ -336,7 +338,7 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
   // 2026-12-12(담당자 결정): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
   // 2026-12-12: 제조일은 기한 자동 계산용 — 입력해도 라벨(미리보기·출력)에 넣지 않는다.
   // 2026-12-12: 제조원은 두 나라 모두 선택 표시·입력 칸 없음 → 라벨에서 항상 뺀다(제품 관리에서 미리 채운 이름 포함).
-  const hidden_rows=new Set<string>(['production_date','manufacturer',...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
+  const hidden_rows=new Set<string>(['production_date',...(manufacturer_line?[]:['manufacturer']),...(context?.lot_enabled===false?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
   const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
   const export_rows=without_date((output?.draft??live_draft)?.rows);
   // 2026-12-11(최유진): 출력 전 확인을 미리보기 줄([확인] 표시)과 왼쪽 목록으로 나눈다. 미리보기가 저장 당시 화면(stale)이거나 조작이 막혔으면 모두 왼쪽에 둔다.

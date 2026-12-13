@@ -37,7 +37,8 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
   const checked=review_production(product,draft.country,draft.pack,production.input);
   if(JSON.stringify(checked)!==JSON.stringify(production)) throw new Error('생산분 검토 결과 불일치');
   // 12/3: 제품 관리 값으로 미리 채운 줄(source_fill, 예: 제조원 이름)은 생산분 값이 비어 있을 때 그대로 둔다(apply_production과 같은 규칙).
- for(const row of draft.rows) if(Object.hasOwn(checked.values,row.key) && row.status!=='edited' && row.text!==checked.values[row.key] && !(row.source_fill && !checked.values[row.key])) throw new Error('생산분 표시 문구 불일치');
+  // 2026-12-13: 제조원 줄은 생산분 값이 아니라 배포 설정 값(with_manufacturer)으로 채우므로 이 대조에서 뺀다.
+ for(const row of draft.rows) if(row.key!=='manufacturer' && Object.hasOwn(checked.values,row.key) && row.status!=='edited' && row.text!==checked.values[row.key] && !(row.source_fill && !checked.values[row.key])) throw new Error('생산분 표시 문구 불일치');
  }
  // 제품 API 기반 검토와 생산분 입력 검토를 동일 출력 스냅샷에 연결한다.
  const output_review=structuredClone(review), output_evidence=structuredClone(evidence);
@@ -229,6 +230,20 @@ export function apply_production(draft:LabelDraft, production?:ProductionReview)
  const next:LabelDraft={...draft,rows};
  if(production)next.production_signature=production.signature;else delete next.production_signature;
  return next;
+}
+// 2026-12-13(담당자 결정): 라벨 4종(FR·SG × 개별포장·외박스) 모두 원산지 아래에 혜윰 제조원 줄을 넣는다(회사 기존 영문 라벨의 Manufacturer Information과 같은 값).
+//  제조원은 두 나라 모두 법정 필수가 아니다(12/12 확인 — 선택 정보). 값은 저장소(공개)에 두지 않고 서버 환경변수 LABEL_MANUFACTURER에서 읽어
+//  라벨 화면(app/labels/page.tsx)이 넘긴다. 없으면 지금처럼 줄을 숨긴다. 생산분 입력(review_production)과는 별개 값이라 생산분 검토 결과에는 넣지 않는다.
+//  FR은 끝의 영문 국가명만 FR 원산지 줄과 같은 프랑스어로 바꾼다(", Republic of Korea" → ", Corée du Sud"). 주소의 로마자 표기는 그대로다.
+export function manufacturer_text(raw:string|null|undefined, country:LabelCountry):string {
+ const t=(raw??'').replace(/\s+/g,' ').trim().slice(0,300);
+ if(!t)return '';
+ return country==='fr'?t.replace(/,\s*Republic of Korea$/i,', Corée du Sud'):t;
+}
+/** 제조원 줄을 채운다. 직접 고친 줄은 그대로 두고, 값이 없으면 초안을 바꾸지 않는다. */
+export function with_manufacturer(draft:LabelDraft, line:string):LabelDraft {
+ if(!line)return draft;
+ return {...draft,rows:draft.rows.map(row=>row.key==='manufacturer'&&row.status!=='edited'?{...row,text:line,meaning:'제조원: 혜윰(영문 주소)',status:'candidate' as const,reason:'혜윰 제조원(배포 설정) · 제조원은 법정 필수 아님'}:row)};
 }
 export function attach_production(draft:LabelDraft, production:ProductionReview):LabelDraft {
  if(draft.edited||draft.source_signature!==production.source_signature||draft.country!==production.input.country||draft.pack!==production.input.pack||JSON.parse(draft.key)[0]!==production.input.product_id)throw new Error('생산분 초안 불일치 또는 수정본 덮어쓰기 금지');

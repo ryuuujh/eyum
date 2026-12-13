@@ -135,8 +135,9 @@ test('제조원은 FR·SG 모두 라벨에서 뺌(2026-12-12 담당자 결정), 
   const out = readFileSync(new URL('../services/label_output.ts', import.meta.url), 'utf8');
   assert.ok(out.includes(" values.manufacturer='';") && !out.includes("put('manufacturer'"), '제조원 값·사유 없음');
   const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
-  assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date','manufacturer',"), '제조원 줄 항상 숨김');
-  assert.ok(readFileSync(new URL('../components/saved_retail_labels.tsx', import.meta.url), 'utf8').includes('row.key !== "manufacturer"'), '저장본 보기도 제외');
+  // 2026-12-13(담당자 결정): 혜윰 제조원 설정(LABEL_MANUFACTURER)이 있으면 원산지 아래에 제조원 줄을 보인다. 생산분 값·사유는 여전히 없다.
+  assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date',...(manufacturer_line?[]:['manufacturer']),"), '설정이 없을 때만 제조원 줄 숨김');
+  assert.ok(readFileSync(new URL('../components/saved_retail_labels.tsx', import.meta.url), 'utf8').includes('row.reason?.startsWith("혜윰 제조원")'), '저장본 보기는 설정으로 채운 줄·직접 고친 줄만');
   assert.ok(!ws.includes('sg_allergen_line'), '알레르기 줄은 숨김 대상 아님');
 });
 

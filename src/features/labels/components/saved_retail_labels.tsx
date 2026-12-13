@@ -75,7 +75,8 @@ function SavedRetailSheet({ id, product_code, repo, retry }: { id: string; produ
   if (!work) return <p role="status">저장본을 여는 중…</p>;
   const { draft, nutrition, production } = work.saved.current;
   // 2026-12-12: 제조일은 기한 자동 계산용이라 예전 저장본도 라벨에 보이지 않게 뺀다.
-  const rows = draft.rows.filter(row => row.key !== "production_date" && row.key !== "manufacturer"
+  // 2026-12-13: 제조원은 혜윰 제조원 설정(with_manufacturer)으로 채웠거나 직접 고친 줄만 보인다(예전 저장본에 숨어 있던 제품 관리 제조원 이름은 그대로 숨김).
+  const rows = draft.rows.filter(row => row.key !== "production_date" && !(row.key === "manufacturer" && !(row.text.trim() && (row.status === "edited" || row.reason?.startsWith("혜윰 제조원"))))
     && !(row.key === "lot" && production?.input.lot_enabled === false));
   return <LabelSheet rows={rows} country_code="sg" nutrition={nutrition} />;
 }

@@ -199,6 +199,12 @@ export const shown_title = (row: { key: string; text: string; title: string }): 
 function AllergenLines({ row, editing, on_open, untranslated }: { row: DraftRow; editing: boolean; on_open?: (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void; untranslated: boolean }) {
   return <>{allergen_line_heads(row.text).map((l, i) => <Fragment key={i}>{i > 0 && '\n'}{l.head && <><strong>{l.head}</strong> </>}<Term row={{ ...row, text: l.rest, emphasis: undefined }} tip_id={`label_tip_${row.key}_${i}`} editing={editing} on_open={on_open} untranslated={untranslated} /></Fragment>)}</>;
 }
+/** 외박스 수량 네 줄이 모두 있으면 합쳐 보일 줄(개별 내용량·순중량)을 돌려준다. 개별포장(줄 없음)이면 null. */
+export function outer_quantity_rows(rows: DraftRow[]): { unit: DraftRow; net: DraftRow } | null {
+  const by = (k: string) => rows.find(r => r.key === k);
+  const count = by('count'), unit = by('unit_quantity'), net = by('net_weight'), gross = by('gross');
+  return count && unit && net && gross ? { unit, net } : null;
+}
 // 12/3 PM 결정: 영양성분 줄은 제품 관리 영양값으로 만든 영양표를 시트 안에 그린다(국가별 기준 검증 전 · 검토용). 문구(row.text)는 바꾸지 않는다.
 export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { rows: DraftRow[]; country_code?: 'fr' | 'sg'; nutrition?: Nutrition | null; edit?: SheetEdit; checks?: SheetChecks }) {
   const placeholder = country_code === 'fr' ? '[À vérifier]' : '[Confirmation required]';
@@ -214,6 +220,11 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   const importer = rows.find(row => row.key === 'importer');
   const operator = rows.find(row => row.key === 'operator');
   const merged = local_rows_merged(importer, operator);   // 2026-12-11: 둘 다 비어 있어도 한 줄(자리표시 하나)
+  // 2026-12-13(담당자 결정): 외박스는 물류·수출용이라 수량 네 줄(입수량·개별 내용량·순중량·총중량)이 두 나라 모두 법정 항목이 아니다
+  //  (EU 1169/2011 제8조 제7항 둘째 문단 — 외박스는 제품명·기한·보관 조건·책임 사업자 / 부속서 IX 제3항은 박스째 소비자 판매일 때만, SG 식품규정에 물류 박스 조항 없음).
+  //  CI/PL과 같은 물류 표기로 두 줄에 합쳐 보인다: "Contents: 24 × 220 g", "G.W. 6.7 kg / N.W. 5.28 kg". "packs"는 컵 제품에 틀려서 쓰지 않는다.
+  //  화면 표시만 합친다(초안·저장·엑셀 데이터는 네 줄 그대로, PDF는 이 화면을 복사).
+  const outer_qty = outer_quantity_rows(rows);
   // 팝업 위치: 누른 문구 바로 아래, 시트 안쪽 기준. 시트 너비를 넘지 않게 왼쪽 위치를 맞춘다.
   const opener_for = (row: DraftRow) => edit?.editable.has(row.key) ? (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     const target = event.currentTarget, box = wrap.current;
@@ -266,10 +277,14 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
       {name && <p className={styles.sheet_name}>{view(name)}{badge('product_name')}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
-    {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
+    {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(outer_qty && (row.key === 'unit_quantity' || row.key === 'net_weight')) && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && row.status === 'candidate' && !row.text.trim())).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
         <p>{heading('nutrition',nutrition.title,['nutrition'],false,nutrition_title_tip)} {!nutrition.column && <span className={styles.sheet_basis}>{nutrition.basis}</span>}{!nutrition.display_ready && <> <span className={styles.sheet_review_tag} lang="ko" title={nutrition.reasons.join(' · ')}>검토용</span></>}{badge('nutrition')}</p>
         <table>{nutrition.column && <thead><tr><td /><th scope="col">{nutrition.column}</th></tr></thead>}<tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row" className={n.sub ? styles.nut_sub : undefined}><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
-      </div> : <p key={row.key} className={styles.sheet_line}>
+      </div> : outer_qty && row.key === 'count' ? <p key="outer_contents" className={styles.sheet_line}>
+        {heading('count+unit_quantity', country_code === 'fr' ? 'Contenu' : 'Contents', ['count', 'unit_quantity'], true, heading_tip(row.label_ko, outer_qty.unit.label_ko))} {view(row)} × {view(outer_qty.unit)}{badge('count')}{badge('unit_quantity')}
+      </p> : outer_qty && row.key === 'gross' ? <p key="outer_weights" className={styles.sheet_line}>
+        {heading('gross', 'G.W.', ['gross'], false, heading_tip(row.label_ko))} {view(row)} / {heading('net_weight', 'N.W.', ['net_weight'], false, heading_tip(outer_qty.net.label_ko))} {view(outer_qty.net)}{badge('gross')}{badge('net_weight')}
+      </p> : <p key={row.key} className={styles.sheet_line}>
         {self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading('importer+operator', `${row.title} / ${operator.title}`, ['importer', 'operator'], true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.key, row.title, [row.key], true, heading_tip(row.label_ko))} </>}{view(row)}{badge(row.key)}
       </p>)}
     </div>

@@ -29,7 +29,8 @@ export async function GET(req: Request) {
   if (country !== 'FR' && country !== 'SG') return NextResponse.json({ error: 'country_required', ...empty }, { status: 400, headers });
   try {
     return NextResponse.json(await list_law_notice_details(country), { headers });
-  } catch {
+  } catch (e) {
+    console.error('[api/labels/law_notices] 읽기 실패', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: 'notice_read_failed', ...empty }, { status: 503, headers });
   }
 }
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
     return ok ? NextResponse.json({ ok: true }, { headers }) : NextResponse.json({ error: 'not_found_or_resolved' }, { status: 409, headers });
   } catch (e) {
     if (e instanceof LawWatchStoreMissing) return NextResponse.json({ error: e.message }, { status: 503, headers });
+    console.error('[api/labels/law_notices] 처리 저장 실패', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: 'notice_resolve_failed' }, { status: 500, headers });
   }
 }
