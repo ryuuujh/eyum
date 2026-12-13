@@ -53,7 +53,7 @@ export function EventTypeSelect({ id, value, on_change, className }: { id?: stri
 }
 
 /** 일정 등록 창 '업무 유형' 줄 오른쪽 ⋯: 유형 편집 목록 (빼기·다시 넣기·순서·추가, 2026-12-12 채채 시안) */
-/** 직접 만든 유형 [삭제]: 브라우저 저장 모드는 목록에서 지움(save_list), 팀 DB는 팀 목록에서 완전히 지움(20261212000900).
+/** 직접 만든 유형 [삭제]: 브라우저 저장 모드는 목록에서 지움(save_list), 팀 DB는 팀 목록에서 완전히 지움(20261213000200).
  *  팀 DB에 그 마이그레이션이 아직 없으면 전처럼 이 브라우저에서만 숨긴다(prefs.removed_custom_types, '내 목록에서 지우기') */
 export function EventTypeEditButton({ value, on_change }: { value: EventTypeId; on_change: (value: EventTypeId) => void }) {
   const removed = useHomePrefs().value.removed_custom_types;
@@ -88,7 +88,7 @@ export function NoteCategorySelect<V extends NoteCategoryId | "" = NoteCategoryI
   aria_label?: string;
 }) {
   // 메모 작성 칸: '일'(고칠 수 있는 업무) · '탭'(사이드바 탭, 값 tab:<slug>) 두 묶음 (2026-12-12 채채 시안).
-  // 필터(empty_label)는 [탭 메모 ›]로 따로 거르므로 묶음 없음. 팀 DB에 20261212000900이 없으면 '탭' 값을 저장할 수 없어 감춘다
+  // 필터(empty_label)는 [탭 메모 ›]로 따로 거르므로 묶음 없음. 팀 DB에 20261213000200이 없으면 '탭' 값을 저장할 수 없어 감춘다
   const purge_ready = usePurgeReady();
   const extra = empty_label === undefined && purge_ready ? { main_label: "일", label: "탭", items: note_tab_categories } : undefined;
   return <EditableListSelect id={id} className={className} value={value} on_change={(next) => on_change(next as V)} {...useNoteCategoryList()} empty_label={empty_label} aria_label={aria_label} extra={extra} />;

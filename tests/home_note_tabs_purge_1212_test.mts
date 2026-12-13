@@ -1,4 +1,4 @@
-// HOME 메모 관련 업무 '탭' 묶음 · 직접 만든 유형 완전히 지우기 (2026-12-12, 마이그레이션 20261212000900)를
+// HOME 메모 관련 업무 '탭' 묶음 · 직접 만든 유형 완전히 지우기 (2026-12-12, 마이그레이션 20261213000200)를
 // 가짜 Supabase 클라이언트로 확인한다 (home_team_store_test.mts의 가짜를 옮겨 purged_at·home_purge_custom_type을 더함, 실제 DB 연결 없음).
 // node --no-warnings --import ./tests/ts_resolve_hook.mjs --test tests/home_note_tabs_purge_1212_test.mts
 import assert from "node:assert/strict";
@@ -48,7 +48,7 @@ function fake(options: { member?: boolean; names?: boolean; colors?: boolean; pu
       update(values: Row) { state.op = "update"; state.values = values; return builder; },
       eq(column: string, value: unknown) { state.filters.push((row) => row[column] === value); return builder; },
       is(column: string, value: unknown) { state.filters.push((row) => (row[column] ?? null) === value); return builder; },
-      // purged_at 칸 (20261212000900). purge: false면 적용 전처럼 칸이 없다
+      // purged_at 칸 (20261213000200). purge: false면 적용 전처럼 칸이 없다
       not(column: string, op: string, value: unknown) {
         if (column === "purged_at" && options.purge === false) state.op = "missing_column";
         state.filters.push((row) => (row[column] ?? null) !== value);
@@ -179,7 +179,7 @@ test("팀 DB: 뺀 유형 완전히 지우기 → 편집 목록에서 빠지고, 
   store.stop();
 });
 
-test("팀 DB에 20261212000900 적용 전: purge_ready false, 지우기는 안내로 막힘, 다른 읽기는 그대로", async () => {
+test("팀 DB에 20261213000200 적용 전: purge_ready false, 지우기는 안내로 막힘, 다른 읽기는 그대로", async () => {
   const f = fake({ purge: false });
   f.tables.home_custom_types.push({ id: "custom:sample", kind: "event", label: "샘플 발송", deleted_at: "2026-12-10T00:00:00Z" });
   const store = create_team_store(() => f.client as never);
@@ -189,6 +189,6 @@ test("팀 DB에 20261212000900 적용 전: purge_ready false, 지우기는 안�
   assert.equal(store.get().status, "ready");
   assert.equal(store.get().purge_ready, false);
   assert.equal(Boolean(store.get().event_types[0].purged), false);
-  await assert.rejects(store.purge_custom_type("custom:sample"), /20261212000900/);
+  await assert.rejects(store.purge_custom_type("custom:sample"), /20261213000200/);
   store.stop();
 });

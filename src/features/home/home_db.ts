@@ -69,7 +69,7 @@ export type TeamData = {
   /** 팀이 정한 목록 순서 (유형 ID, 앞부터). 없는 유형은 정한 유형 뒤에 기본 순서로 (2026-12-11) */
   type_order: string[];
   /**
-   * 마이그레이션 20261212000900(메모 관련 업무 '탭' 묶음·직접 만든 유형 완전히 지우기)을 읽었는지.
+   * 마이그레이션 20261213000200(메모 관련 업무 '탭' 묶음·직접 만든 유형 완전히 지우기)을 읽었는지.
    * false면 적용 전이라 '탭' 묶음을 감추고, 유형 지우기는 전처럼 이 브라우저에서만 숨긴다
    */
   purge_ready: boolean;
@@ -139,7 +139,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
   let types: Row[] = [];
   let colors: Row[] = [];
   let colors_ready = false;
-  // 완전히 지운 직접 만든 유형 ID (20261212000900). null = 칸이 없음(적용 전)
+  // 완전히 지운 직접 만든 유형 ID (20261213000200). null = 칸이 없음(적용 전)
   let purged: Set<string> | null = null;
   let names: Record<string, string> = {};
   /** 저장이 끝날 때마다 올린다: 그 전에 시작한 읽기 결과는 버리고 다시 읽는다 (옛 목록으로 덮어쓰지 않게) */
@@ -273,7 +273,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
     }
   }
 
-  /** 완전히 지운 직접 만든 유형 (purged_at, 20261212000900). 칸이 아직 없거나 읽지 못하면 null → 전처럼 */
+  /** 완전히 지운 직접 만든 유형 (purged_at, 20261213000200). 칸이 아직 없거나 읽지 못하면 null → 전처럼 */
   async function read_purged(db: SupabaseClient): Promise<Set<string> | null> {
     try {
       const { data: rows, error } = await db.from("home_custom_types").select("id").not("purged_at", "is", null).limit(page_size);
@@ -607,7 +607,7 @@ export function create_team_store(get_client: () => SupabaseClient | null) {
      */
     async purge_custom_type(id: string) {
       const db = await writer();
-      if (purged === null) throw new HomeStoreError("팀 DB에 유형 지우기 기능이 아직 없습니다 (마이그레이션 20261212000900 적용 전).");
+      if (purged === null) throw new HomeStoreError("팀 DB에 유형 지우기 기능이 아직 없습니다 (마이그레이션 20261213000200 적용 전).");
       await send(db.rpc("home_purge_custom_type", { p_type_id: id }), "유형을 지우지 못했습니다. 다시 시도해 주세요.");
       apply(() => { purged = new Set([...(purged ?? []), id]); });
     },

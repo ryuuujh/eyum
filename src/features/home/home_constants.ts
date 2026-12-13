@@ -151,7 +151,7 @@ export const all_event_type_keys = Object.keys(event_types) as EventType[];
 export type CustomTypeId = `custom:${string}`;
 export type EventTypeId = EventType | CustomTypeId;
 /** hidden: 목록에서 뺌(되돌리기 가능) / deleted: 삭제(편집 창에서도 사라짐, 같은 이름으로 다시 추가하면 되살아남). 이름은 예전 일정 표시에 계속 쓴다 */
-/** purged: 팀 목록에서 완전히 지운 유형 (편집 목록에서도 빠짐, 이름은 예전 일정·메모 표시에만, 마이그레이션 20261212000900) */
+/** purged: 팀 목록에서 완전히 지운 유형 (편집 목록에서도 빠짐, 이름은 예전 일정·메모 표시에만, 마이그레이션 20261213000200) */
 export type CustomListItem = { id: CustomTypeId; label: string; hidden: boolean; deleted: boolean; purged?: boolean };
 export type CustomEventType = CustomListItem;
 export const custom_type_max = 30;

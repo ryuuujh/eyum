@@ -1091,3 +1091,9 @@
 - ③ 메모 버튼: 접힐 때 옮기는 거리를 92px 고정 대신 '가장자리 여백 16 + 잰 버튼 폭 - 보이는 끝 20'으로 계산(tuck_shift_of), CSS는 같은 값을 --tab_note_tuck으로 받음.
 - tests/home_type_colors_test.mts의 마이그레이션 파일 이름(0100 → 0700)을 고침. 새 시험 tests/home_strip_order_1213_test.mts.
 - 머지 뒤로 미룬 것: 브라우저 저장 모드에서 유형을 지우면 예전 일정의 유형 이름이 '기타'로 보이는 것(검토 4).
+
+## 2026-12-13 PR #63 마이그레이션 번호 변경 (feature/ui_overhaul)
+- 요청: 정현님 검토 — HOME 마이그레이션 20261212000900이 규제 탭(feature/regulations의 20261212000900_regulation_archive_copy.sql)과 번호가 겹치니 20261213000200으로 바꾸고 관련 코드·시험도 함께.
+- 파일 이름 변경: supabase/migrations/20261212000900_home_note_tabs_type_purge.sql → 20261213000200_home_note_tabs_type_purge.sql (SQL 내용은 그대로).
+- 번호를 적은 주석·안내 문구 교체: editable_list_select.tsx, event_type_select.tsx, home_constants.ts, home_db.ts(적용 전 안내 오류 문구 포함), home_store.ts, feature_spec.md, tests/home_note_tabs_purge_1212_test.mts.
+- 이전 작업 기록에 적힌 옛 번호는 그때 기록이라 그대로 둠.

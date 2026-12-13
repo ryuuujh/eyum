@@ -482,7 +482,7 @@ export function EditableListSelect({ id, className, aria_label, extra, ...editor
 /**
  * 일정 등록 창 '업무 유형' 줄 오른쪽 ⋯ 단추와 그 편집 목록 (2026-12-12 채채 시안 PopEventNew).
  * 목록 = 모든 유형(기타 제외): 쓰는 유형은 [빼기], 뺀 유형은 흐리게 [다시 넣기], 직접 만든 유형 중 뺀 것은 [삭제]
- * (브라우저 저장 모드는 목록에서 지움, 팀 DB는 팀 목록에서 완전히 지움 — 20261212000900 적용 전이면 [내 목록에서 지우기]로 이 브라우저에서만 숨김).
+ * (브라우저 저장 모드는 목록에서 지움, 팀 DB는 팀 목록에서 완전히 지움 — 20261213000200 적용 전이면 [내 목록에서 지우기]로 이 브라우저에서만 숨김).
  * 손잡이(⋮⋮)를 끌어 순서를 바꾼다(순서 저장이 되는 때만). 맨 아래 [+ 유형 추가] 이름 칸.
  * 빼기·다시 넣기·추가는 선택 칸의 ×·추가 창과 같은 함수(useListOps)를 쓴다.
  */
@@ -571,7 +571,7 @@ export function ListEditButton({
   }
 
   async function remove_forever(key: string) {
-    // 팀 DB: 팀 목록에서 완전히 지운다(20261212000900). 그 전이면 이 브라우저 목록에서만 뺀다. 같은 이름으로 추가하면 되살아남
+    // 팀 DB: 팀 목록에서 완전히 지운다(20261213000200). 그 전이면 이 브라우저 목록에서만 뺀다. 같은 이름으로 추가하면 되살아남
     try {
       if (team) return await on_remove?.(key);
       save_list({ custom: list.custom.filter((item) => item.id !== key) });
@@ -681,7 +681,7 @@ export function ListEditButton({
                         onClick={() => void remove_forever(key)}
                         disabled={ops.busy}
                       >
-                        {/* 팀 DB에 완전 삭제가 없으면(20261212000900 적용 전) 이 브라우저에서만 숨긴다 → 글자도 '삭제' 대신 */}
+                        {/* 팀 DB에 완전 삭제가 없으면(20261213000200 적용 전) 이 브라우저에서만 숨긴다 → 글자도 '삭제' 대신 */}
                         {local_only ? "내 목록에서 지우기" : "삭제"}
                       </button>
                     )}
