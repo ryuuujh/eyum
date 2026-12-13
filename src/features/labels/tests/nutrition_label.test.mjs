@@ -16,18 +16,19 @@ test('EU 반올림 경계 및 소금',()=>{assert.equal(eu_format('fat_g',10.5),
 // 2026-12-12: 식품규정 Twelfth Schedule — 1회 제공량·포장당 제공 횟수는 1회 제공량 기준 표시일 때만 필요 → 100 g 기준으로 표시. 값이 없는 선택 항목(콜레스테롤)은 줄을 뺀다.
 test('SG 100 g 기준 표시(1회 제공량 불필요) · 필수 4종 + 값 있는 선택 항목만 · 순서 유지',()=>{const r=review_nutrition_label({...good(),basis:'100g'},'sg','unit');assert.deepEqual(r.rows.map(x=>x.key),['energy','protein_g','fat_g','sat_fat_g','carb_g','sugar_g','fiber_g','sodium_mg']);assert.deepEqual(r.rows.map(x=>x.value),['200 kcal (837 kJ)','3.0 g','10.5 g','0.2 g','20.0 g','1.3 g','0.0 g','400 mg']);assert.ok(!r.reasons.some(x=>x.includes('1회 제공량')));assert.ok(!r.reasons.some(x=>x.includes('Nutri-Grade')),'고형(100 g)은 음료 아님');assert.equal(r.display_ready,true);assert.equal(r.grade,null);assert.equal(r.title,'NUTRITION INFORMATION');assert.equal(r.basis,'100 g');
  const no_protein=review_nutrition_label({...good(),per100g:{...good().per100g,protein_g:null}},'sg','unit');assert.equal(no_protein.rows.length,9,'필수 항목 값이 없으면 모든 줄을 확인 필요로');assert.ok(no_protein.reasons.includes('미확인 영양성분 존재'));assert.equal(no_protein.display_ready,false);
- const outer=review_nutrition_label({...good(),basis:'100g'},'sg','outer');assert.equal(outer.display_ready,false,'외박스 적용 범위 확인 사유가 남으면 검토용');});
+ const outer=review_nutrition_label({...good(),basis:'100g'},'sg','outer');assert.equal(outer.display_ready,true,'2026-12-13: 외박스는 물류용으로 정해 적용 범위 사유 없음 → 개별포장과 같이 검증 완료');});
 // 2026-12-10(최유진): 영양표 보류 이유는 검토 결과 "조치 필요"에 보이도록 label_held_reasons로 따로 나온다(표시 가능하면 빈 목록).
 test('영양표 보류 이유를 화면용으로 따로 돌려준다',()=>{assert.deepEqual(review_nutrition_label(good(),'fr','unit').label_held_reasons,[]);const sg=review_nutrition_label(good(),'sg','unit');assert.deepEqual(sg.label_held_reasons,[],'2026-12-12: 1회 제공량 보류 없음');const nf=review_nutrition_label({...good(),per100g:{...good().per100g,fiber_g:null}},'fr','unit');assert.ok(nf.label_held_reasons.some(x=>x.includes('식이섬유 값 필요')));assert.ok(!review_nutrition_label(good(),'fr','outer').label_held_reasons.length,'외박스 적용 범위 사유는 수치 보류 이유가 아님');});
 test('API 불일치 시 출력 보류',()=>assert.ok(review_nutrition_label({...good(),differences:['total.kcal']},'fr','unit').rows.every(r=>r.value===null)));
-// 12/10(실제 팀 제품 검증 반영): 영양 수치는 제품 단위라 외박스도 개별포장과 같은 조건을 충족할 때만 같은 수치를 보여 준다. 새 수치 생성·확인 상태 승격 없음.
-test('외박스 영양표: 같은 완제품의 확인된 수치만 개별포장과 같게 표시하고 적용 범위는 확인 필요로 남긴다',()=>{
+// 12/10(실제 팀 제품 검증 반영): 영양 수치는 제품 단위라 외박스도 개별포장과 같은 조건을 충족할 때만 같은 수치를 보여 준다. 새 수치 생성 없음.
+// 2026-12-13(담당자 결정): 외박스는 물류·수출용 → "외박스 용도 및 영양표 적용 범위 확인 필요" 사유 삭제. 표시 준비 상태는 개별포장과 같다.
+test('외박스 영양표: 같은 완제품의 확인된 수치만 개별포장과 같게 표시하고 외박스 용도 사유는 없다',()=>{
  for(const c of ['fr','sg']){
   const unit=review_nutrition_label(good(),c,'unit'),outer=review_nutrition_label(good(),c,'outer');
   assert.deepEqual(outer.rows.map(r=>[r.key,r.value]),unit.rows.map(r=>[r.key,r.value]),c+': 외박스 수치는 개별포장과 동일(새 수치 없음)');
   if(c==='fr')assert.ok(outer.rows.some(r=>r.value!==null));   // SG는 제공량 자료가 없어 개별포장·외박스 모두 보류(동일)
-  assert.ok(outer.reasons.includes('외박스 용도 및 영양표 적용 범위 확인 필요'),'적용 범위는 계속 확인 필요');
-  assert.equal(outer.display_ready,false,'표시 준비 상태로 올리지 않음');
+  assert.ok(!outer.reasons.some(r=>r.includes('외박스 용도')),'외박스 용도 사유 없음');
+  assert.equal(review_nutrition_label({...good(),basis:'100g'},c,'outer').display_ready,review_nutrition_label({...good(),basis:'100g'},c,'unit').display_ready,'표시 준비 상태는 개별포장과 같다');
   // 수치가 확인되지 않은 제품은 외박스에서도 비운다(임의 생성·재사용 금지)
   assert.ok(review_nutrition_label({...good(),differences:['total.kcal']},c,'outer').rows.every(r=>r.value===null),c+': 불일치 시 외박스도 보류');
  }

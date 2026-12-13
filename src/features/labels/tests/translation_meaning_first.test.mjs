@@ -58,11 +58,11 @@ test('B 식별 정보·수치·항목명·영양성분명 뜻: LOT·날짜·사�
  const d=generate_draft(sample(),'sg','unit');
  for(const k of ['lot','production_date','expiry_date','importer'])assert.ok(row_tip({...row(d,k),text:'ABC-1'}).includes('번역 없이 입력값 그대로'),k);
  assert.ok(row_tip({...row(d,'net_weight'),text:'180 g'}).includes('수치·단위: 제품 관리 값 그대로'));
- assert.equal(heading_tip(row(d,'ingredients').label_ko),'원재료');assert.equal(heading_tip('수입자','현지 책임사업자'),'수입자 / 현지 책임사업자');assert.equal(nutrition_name_tip('열량'),'열량');assert.ok(nutrition_title_tip.includes('영양성분표'));
+ assert.equal(heading_tip(row(d,'ingredients').label_ko),'원재료');assert.equal(heading_tip('수입자','현지 책임사업자'),'수입자 / 현지 책임사업자');assert.equal(nutrition_name_tip('열량'),'열량');assert.equal(nutrition_title_tip,'영양성분표','2026-12-13: 번역만(검토용 문구 없음)');
  for(const c of ['fr','sg']){const a=ctx(sample(),c,'unit');for(const n of a.output().nutrition.rows)assert.ok(n.ko&&n.ko.length,`${c} 영양성분명 한국어: ${n.name}`);}
  const sheet=src('components/label_sheet.tsx');
  assert.ok(sheet.includes('heading_tip(row.label_ko)')&&sheet.includes('heading_tip(row.label_ko, operator.label_ko)')&&sheet.includes('nutrition_name_tip(n.ko)')&&sheet.includes('nutrition_title_tip'),'화면 연결(소스 검사)');
- assert.ok(sheet.includes('data-law-trigger=""')&&sheet.includes('on_open(event, law)')&&sheet.includes('onClick={on_open}'),'법령 팝업·클릭 편집 유지');
+ assert.ok(!sheet.includes('data-law-trigger=""')&&!sheet.includes('LawPopup')&&sheet.includes('onClick={on_open}'),'2026-12-13: 항목명 법령 팝업 삭제(한국어 뜻 툴팁만) · 문구 클릭 편집은 유지');
 });
 test('C 저장본 복원: 12/8 이전에 저장된 SG 영어 주의 문구는 복원 시 메모리에서 번역 불필요로 다시 판단하고, 한국어·혼합·짧은 문구·FR·AI 번역 줄은 그대로 둔다. 원본 저장본은 바뀌지 않는다',()=>{
  const T='Do not consume if the package is damaged.',legacy=(c,text)=>edit_draft(generate_draft(sample(),c,'unit'),'precaution',text);

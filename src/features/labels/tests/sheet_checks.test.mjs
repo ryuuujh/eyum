@@ -57,7 +57,7 @@ test('화면 연결: 줄 옆 표시는 인쇄·PDF 복사본에서 지워지는 
   const sheet=src('components/label_sheet.tsx');
   assert.ok(sheet.includes('<button type="button" lang="ko" data-check-trigger=""'),'표시는 lang=ko button');
   assert.ok(src('services/label_exact_pdf.ts').includes("copy.querySelectorAll('[role=\"tooltip\"], [lang=\"ko\"], button, input, textarea, select').forEach(el => el.remove());"),'복사본은 button·lang=ko를 지움');
-  assert.ok(sheet.indexOf('<CheckPopup')>sheet.lastIndexOf('</div>\n    {law &&'),'팝업은 data-label-sheet 밖');
+  assert.ok(sheet.indexOf('<CheckPopup')>sheet.lastIndexOf('</div>\n    {check &&')&&sheet.lastIndexOf('</div>\n    {check &&')>0,'팝업은 data-label-sheet 밖');
   const ws=src('components/label_workspace.tsx');
   assert.ok(!ws.includes('checks={split_checks.panel}')&&ws.includes('checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}'));
   const form=src('components/production_form.tsx');

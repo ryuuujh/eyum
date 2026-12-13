@@ -71,7 +71,8 @@ export function row_tip(row: DraftRow): string {
 // 항목명(Ingredients: 등)의 한국어 뜻 = 초안 줄의 한국어 항목명. 합쳐 보이는 줄은 이름을 함께 보여 준다.
 export const heading_tip = (...labels: string[]): string => labels.filter(Boolean).join(' / ');
 // 영양성분표 제목·영양성분명. 값(수치)에는 뜻을 붙이지 않는다.
-export const nutrition_title_tip = '영양성분표(검토용)';
+// 2026-12-13: 항목명 툴팁은 번역만 — 검토 상태는 제목 옆 "검토용" 표시(display_ready가 아닐 때만)가 따로 맡는다.
+export const nutrition_title_tip = '영양성분표';
 export const nutrition_name_tip = (ko: string): string => ko;
 // 검토 PDF·엑셀용 평문 한국어 뜻(툴팁과 같은 규칙: AI 역번역이 있으면 그것).
 export function row_meaning_plain(row: DraftRow): string | null {

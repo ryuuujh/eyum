@@ -8,7 +8,7 @@ import { review_regulations } from '../services/regulatory_review';
 import { review_allergens } from '../services/allergen_review';
 import { review_nutrition_label } from '../services/nutrition_label';
 import { summarize_review, attach_review } from '../services/draft_review';
-import { review_nutrition } from '../services/nutrition_review';
+import { review_nutrition, parse_alcohol_pct } from '../services/nutrition_review';
 import { build_output, review_production, lot_omission_problem, apply_production, product_label_area, manufacturer_text, with_manufacturer, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import type { SavedWork } from '../services/label_storage';
@@ -49,11 +49,12 @@ const status_labels = { confirmed: '확인됨', needs_check: '확인 필요', mi
 // 12/3 박진혁: 검토 사항·식품 규제 점검 결과·국가별 알레르기 상세는 맨 아래 "라벨 검토 결과"(review_result.tsx) 하나로 합쳤다.
 // 12/8: 저장 모드(모의 localStorage · 로그인 계정 DB · 저장 안 함)를 정하고, 계정 범위(scope)가 바뀌면 작업 데이터를 모두 새로 만든다(key) — 이전 계정의 목록·초안·입력이 다음 계정에 남지 않는다.
 // manufacturer = 서버 환경변수 LABEL_MANUFACTURER(혜윰 제조원 영문 이름·주소, 2026-12-13). 없으면 제조원 줄을 숨긴다.
-export function LabelWorkspace({ country_code, work_key, manufacturer }: { country_code?: 'fr' | 'sg'; work_key?: string; manufacturer?: string }) {
+// alcohol_pct = 서버 환경변수 LABEL_ALCOHOL_PCT(주정 원재료의 구성품 기준 함량 %, 배합비라 저장소·팀 DB에 두지 않음, 2026-12-13). 없으면 FR 열량은 계속 보류.
+export function LabelWorkspace({ country_code, work_key, manufacturer, alcohol_pct }: { country_code?: 'fr' | 'sg'; work_key?: string; manufacturer?: string; alcohol_pct?: string }) {
   const account = useLabelAccount();
-  return <LabelWorkspaceBody key={account.scope} country_code={country_code} work_key={work_key} account={account} manufacturer={manufacturer} />;
+  return <LabelWorkspaceBody key={account.scope} country_code={country_code} work_key={work_key} account={account} manufacturer={manufacturer} alcohol_pct={alcohol_pct} />;
 }
-function LabelWorkspaceBody({ country_code, work_key, account, manufacturer }: { country_code?: 'fr' | 'sg'; work_key?: string; account: LabelAccount; manufacturer?: string }) {
+function LabelWorkspaceBody({ country_code, work_key, account, manufacturer, alcohol_pct }: { country_code?: 'fr' | 'sg'; work_key?: string; account: LabelAccount; manufacturer?: string; alcohol_pct?: string }) {
   const manufacturer_line=country_code?manufacturer_text(manufacturer,country_code):'';
   // 12/8(발견 사항 34): DB 객체 준비 상태 — 확인 결과(account.stores)와 실제 시도에서 확인된 오류(runtime)를 합쳐 계정 작업 저장을 판단한다.
   // 막는 것은 계정 저장·이전 작업(작업 표 미적용)뿐이고 제품 조회·작성·편집·미리보기·검토용 PDF·사업자 직접 입력은 그대로다. DB 오류를 브라우저 저장으로 바꾸지 않는다. mock(Supabase 미설정)은 영향 없음.
@@ -183,7 +184,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, manufacturer }: {
   const production=context&&selected&&country_code&&context.batch_id.trim()&&context.export_id.trim()?review_production(selected,country_code,pack,context):undefined;
   const incomplete_context=Boolean(key&&contexts[key]&&!production);
   const regulations=selected&&country_code?review_regulations(selected,country_code,pack):null;
-  const nutrition=selected&&country_code?review_nutrition_label(review_nutrition(selected),country_code,pack):null;
+  const nutrition=selected&&country_code?review_nutrition_label(review_nutrition(selected,parse_alcohol_pct(alcohol_pct)),country_code,pack):null;
   const evidence=regulations&&country_code?regulatory_evidence(country_code,regulations):null;
   const review = selected && country_code && regulations && nutrition ? summarize_review(selected,country_code,pack,{
     ingredients:review_ingredients(selected), allergens:review_allergens(selected,country_code), nutrition, regulations,

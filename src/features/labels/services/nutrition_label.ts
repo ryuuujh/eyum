@@ -22,9 +22,10 @@ export function eu_format(key: string, v: number | null): string | null {
 //    예전 "1회 제공량 필요" 보류를 없앴다(라벨 API에 제공량이 없어 1회 제공량 열은 만들지 않는다). 필수 항목: 열량(kcal·kJ·둘 다)·단백질·지방·탄수화물 + 강조 표시 영양소·그 밖에 표시하는 영양소(8A(1)).
 //  FR 반올림(eu_format)은 EU 집행위 허용오차 지침(2012-12) Table 4와 같다: 열량 1 kJ/kcal, 지방·탄수화물·당류·단백질·식이섬유 10 g 이상 1 g·0.5 g 초과 0.1 g·0.5 g 이하 "<0,5 g",
 //    포화지방 0.1 g 이하 "<0,1 g", 소금 1 g 이상 0.1 g·0.0125 g 초과 0.01 g·이하 "<0,01 g"(2026-12-12 원문 대조).
-export const fr_energy_factors = { fat_g: [37, 9], carb_g: [17, 4], protein_g: [17, 4], fiber_g: [8, 2] } as const;
-export function eu_energy(v: { fat_g: number; carb_g: number; protein_g: number; fiber_g: number }): { kj: number; kcal: number } {
-  const sum = (i: 0 | 1) => (Object.keys(fr_energy_factors) as (keyof typeof fr_energy_factors)[]).reduce((a, k) => a + v[k] * fr_energy_factors[k][i], 0);
+// 2026-12-13: 알코올(에탄올) 29 kJ·7 kcal/g 추가(부속서 XIV) — 주정 함량 설정이 있을 때만 값이 들어온다(없으면 0이 아니라 계산 보류, nutrition_review 참고).
+export const fr_energy_factors = { fat_g: [37, 9], carb_g: [17, 4], protein_g: [17, 4], fiber_g: [8, 2], alcohol_g: [29, 7] } as const;
+export function eu_energy(v: { fat_g: number; carb_g: number; protein_g: number; fiber_g: number; alcohol_g?: number }): { kj: number; kcal: number } {
+  const sum = (i: 0 | 1) => (Object.keys(fr_energy_factors) as (keyof typeof fr_energy_factors)[]).reduce((a, k) => a + (v[k] ?? 0) * fr_energy_factors[k][i], 0);
   return { kj: sum(0), kcal: sum(1) };
 }
 export const sg_kj_per_kcal = 4.184;
@@ -42,16 +43,18 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   if (carb_net !== null && carb_net >= 0 && valid(v.sugar_g) && v.sugar_g > carb_net + 1e-9) reasons.push('당류가 식이섬유를 뺀 탄수화물보다 큼 · 제품 관리 영양자료 확인');
   const unknown = (result as { energy_unknown?: string[] }).energy_unknown ?? [];
   if (fr && unknown.length) reasons.push(`폴리올·알코올 원재료 있음(${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ' 외' : ''}) · 양을 몰라 EU 에너지·탄수화물 계산 불가`);
-  // 12/10(실제 팀 제품 검증): 외박스도 같은 조건을 충족할 때만 같은 제품 단위 수치를 보여 준다. 적용 범위는 별도 확인 사유.
+  // 12/10(실제 팀 제품 검증): 외박스도 같은 조건을 충족할 때만 같은 제품 단위 수치를 보여 준다.
   const usable = reasons.length === 0;
   // 2026-12-10(최유진): 영양표가 통째로 보류된 이유(식이섬유 없음·1회 제공량 미제공 등)를 검토 결과 "조치 필요"에 보이도록 따로 돌려준다.
   const label_held_reasons = usable ? [] : [...reasons];
-  if (pack === 'outer') reasons.push('외박스 용도 및 영양표 적용 범위 확인 필요');
+  // 2026-12-13(담당자 결정, feature_spec §125): 외박스는 물류·수출용(박스째 소비자 판매 없음)으로 정해 "외박스 용도 및 영양표 적용 범위 확인 필요" 사유를 없앴다.
+  //  외박스 영양표는 개별포장과 같은 제품 수치·같은 조건으로 나온다.
   const ok = (x: number | null): x is number => usable && valid(x);
   const show = (key: string, x: number | null, unit = 'g') => !ok(x) ? null : fr ? eu_format(key, x) : `${fmt(x, unit === 'mg' ? 0 : 1)} ${unit}`;
   let energy_value: string | null = null;
   if (fr) {
-    const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && ok(fiber) ? eu_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, fiber_g: fiber }) : null;
+    const alcohol_g = (result as { alcohol_g?: number | null }).alcohol_g ?? 0;
+    const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && ok(fiber) && valid(alcohol_g) ? eu_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, fiber_g: fiber, alcohol_g }) : null;
     energy_value = e ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : null;
   // 2026-12-12(담당자 요청, HPB 영양표시 가이드 2024-08 그림 1 "Energy x kcal (x kJ)"): SG 열량은 kcal 뒤 괄호에 kJ를 함께 쓴다(식품규정 Twelfth Schedule은 kcal·kJ·둘 다 허용).
   // HPB 가이드·식품규정에 kJ 환산 계수가 따로 없어 칼로리 정의값 1 kcal = 4.184 kJ로 환산하고 정수로 반올림한다.

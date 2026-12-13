@@ -10,7 +10,7 @@ import type { MappedProduct } from '../adapters/product_api';
 import type { Ingredient } from '../adapters/product_validator';
 import type { DraftRow, LabelDraft } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { component_refs } from './component_ref.ts';
+import { component_refs, component_order } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, group_name, needs_specific_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -388,10 +388,12 @@ function build_ingredients(product: MappedProduct, ai: AiResult, summary: Allerg
   let registered_en = 0;
   const parts: { start: number; end: number; ko: string }[] = [];
   const emphasis: Emphasis[] = [];
-  for (const [i, c] of product.components.entries()) {
+  // 2026-12-13: 구성품은 무게 많은 순서(component_order, 부속서 VII Part E·SG 5(4)(b)). AI 결과는 ref로 찾으므로 순서와 무관.
+  for (const [n, i] of component_order(product.components).entries()) {
+    const c = product.components[i];
     const ac = ai.components.find(x => x.ref === refs[i].ref);
     if (!ac || !ac.complete) return null;
-    if (i) text += ' / ';
+    if (n) text += ' / ';
     { const s0 = text.length; text += ac.name_text; parts.push({ start: s0, end: text.length, ko: ac.name_back_ko?.trim() || c.name }); text += ': '; }
     const render = (items: Ingredient[], parent: string) => items.forEach((item, k) => {
       const path = parent ? `${parent}.${k + 1}` : String(k + 1);
@@ -507,7 +509,7 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
       const built = build_ingredients(product, ai, summary);
       if (!built) return row;
       const uncertain = ai.components.some(c => c.ingredients.some(i => i.uncertain));
-      const source = product.components.map(c => c.name).join(' / ');
+      const source = component_order(product.components).map(i => product.components[i].name).join(' / ');
       // 12/4(O): 한국어 원문은 처음 채운 원문(row.ai.source_text)을 계속 쓴다. 이미 AI 문구가 들어간 줄을 다시 적용할 때 row.text(프랑스어)를 원문으로 착각하지 않는다.
       const korean = row.ai?.source_text ?? (row.text || source);
       const bad = [...ai.components.filter(c => c.name_conflict).map(c => `${c.source_name}: ${c.name_conflict}`), ...ai.components.flatMap(c => c.ingredients.filter(i => i.conflict || i.uncertain).map(i => `${i.source}: ${i.note || 'AI가 불확실로 응답'}`))];
@@ -519,7 +521,7 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
         source_fill: { field: 'components.ingredients', language: 'ko', translate: true }, ai: { source_text: korean, source_lang: 'ko', back_ko: '', model: ai.model, uncertain: true, note: bad.join(' · ') } };
       return { ...row, text: built.text, emphasis: built.emphasis, parts: built.parts, parts_for: built.text, back: undefined, meaning: row.ai || row.source_fill?.language === 'ko' ? korean : null, status: uncertain ? 'pending' : 'candidate',
         reason: uncertain ? 'AI 원재료 번역 일부 불확실 · 확인 필요' : `${base_reason}${draft.country === 'fr' ? ' · 알레르기 원재료 굵게(AI 후보 포함)' : ''}${built.registered_en ? ` · 등록 영문 원재료명 ${built.registered_en}개 사용(법정 표시명 확인 필요)` : ''}`,
-        source_fill: { field: 'components.ingredients', language: 'ko', translate: uncertain }, ai: { source_text: korean, source_lang: 'ko', back_ko: ai.components.map(c => `${c.name_back_ko}: ${c.ingredients.map(i => i.back_ko).join(', ')}`).join(' / '), model: ai.model, uncertain, note: '', checks: 2 } };
+        source_fill: { field: 'components.ingredients', language: 'ko', translate: uncertain }, ai: { source_text: korean, source_lang: 'ko', back_ko: component_order(product.components).map(i => ai.components.find(x => x.ref === component_refs(product.components)[i].ref)).filter((c): c is NonNullable<typeof c> => Boolean(c)).map(c => `${c.name_back_ko}: ${c.ingredients.map(i => i.back_ko).join(', ')}`).join(' / '), model: ai.model, uncertain, note: '', checks: 2 } };
     }
     if (row.key === 'allergens') {
       const text = build_allergen_line(draft.country, summary);

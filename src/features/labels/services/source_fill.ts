@@ -8,6 +8,8 @@ import { language_guess, english_storage_text, canonical_origin, is_unknown_valu
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { registered_english_name, deterministic_allergen_row, free_text_source } from './ai_translation.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { component_order } from './component_ref.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, group_name, allergen_term, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 
 // 12/3 PM 결정(기존 "제품 관리 값은 초안에 자동 입력하지 않음" 규칙 변경):
@@ -28,7 +30,7 @@ function confirmed_text(product: MappedProduct, key: string): string | null {
 function ingredient_text(product: MappedProduct): string | null {
   if (!product.components.length || product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length)) return null;
   const item = (i: Ingredient): string => `${i.name}${i.origin ? `(${i.origin})` : ''}${i.children.length ? `[${i.children.map(item).join(', ')}]` : ''}`;
-  const parts = product.components.map(c => `${c.name}: ${c.ingredients.map(item).join(', ')}`);
+  const parts = component_order(product.components).map(i => product.components[i]).map(c => `${c.name}: ${c.ingredients.map(item).join(', ')}`);   // 2026-12-13: 구성품은 무게 많은 순서
   return parts.join(' / ');
 }
 // 12/9(발견 사항 50): SG에서 모든 원재료(하위 원재료 포함)에 유효한 등록 영문명이 있고 원재료가 확인된 구성품이면, 외부 AI 없이 등록 영문명으로 원재료 후보를 만든다(AI가 꺼진 환경·공유 DB 연결 환경 포함).
@@ -41,7 +43,7 @@ export function english_ingredient_candidate(product: MappedProduct): { text: st
   let text = '';
   const parts: { start: number; end: number; ko: string }[] = [];
   const add = (value: string, ko: string) => { const start = text.length; text += value; parts.push({ start, end: text.length, ko }); };
-  product.components.forEach((c, i) => {
+  component_order(product.components).map(i => product.components[i]).forEach((c, i) => {   // 2026-12-13: 구성품은 무게 많은 순서
     if (i) text += ' / ';
     add(c.name, c.name); text += ': ';
     const render = (items: Ingredient[]) => items.forEach((item, k) => {

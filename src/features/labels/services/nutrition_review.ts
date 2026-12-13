@@ -25,13 +25,50 @@ const to_base = (c: MappedProduct['components'][number]) => c.amount * c.quantit
 // 2026-12-10(최유진): EU 에너지는 부속서 XIV 환산계수(지방 37·탄수화물 17·단백질 17·식이섬유 8·폴리올 10·알코올 29·유기산 13 kJ/g)로 계산한다.
 // 제품 관리 영양자료에는 폴리올·알코올·유기산 양이 없다. 원재료 이름에 폴리올·알코올이 보이면 그 양을 모르므로 EU 에너지·탄수화물을 계산하지 않고 보류한다.
 const energy_unknown_terms = ['말티톨','소르비톨','솔비톨','자일리톨','에리스리톨','이소말트','락티톨','만니톨','폴리글리시톨','주정','에탄올','알코올','청주','소주','맛술','미림','와인','맥주','maltitol','sorbitol','xylitol','erythritol','isomalt','lactitol','mannitol','polyglycitol','ethanol','alcohol','mirin','wine','beer','sake'];
-export function energy_unknown_ingredients(product: MappedProduct): string[] {
-  const out: string[] = [];
-  const walk = (items: MappedProduct['components'][number]['ingredients']) => items.forEach(i => { const name = `${i.name} ${i.name_en ?? ''}`.toLowerCase(); const hit = energy_unknown_terms.find(t => name.includes(t)); if (hit) out.push(`${i.name}(${hit})`); walk(i.children); });
-  product.components.forEach(c => walk(c.ingredients));
-  return [...new Set(out)];
+// 2026-12-13(담당자 확인): 주정(에틸알코올) 원재료의 구성품 기준 함량(%)이 있으면 그 양을 에탄올로 보고 EU 열량에 넣는다(부속서 XIV 알코올 29 kJ·7 kcal/g,
+// 제31조 제4항 (b) 원재료 값으로 계산). 함량은 배합비라 공개 저장소·팀 DB에 두지 않고 서버 환경변수 LABEL_ALCOHOL_PCT("원재료명=구성품 기준 %", 여러 개는 ;)에서 받는다.
+// 주정 전체를 에탄올로 계산한다(식용 주정은 에탄올 95% 안팎 · 제조 중 날아가는 양은 빼지 않음 → 에탄올 열량의 상한값). 청주·맛술·와인처럼 에탄올 비율이 다른 원재료는 계속 보류한다.
+export type AlcoholPct = Record<string, number>;
+const spirit_terms = ['주정', '에탄올', 'ethanol'];
+export function parse_alcohol_pct(raw: string | undefined | null): AlcoholPct {
+  const out: AlcoholPct = {};
+  for (const part of (raw ?? '').split(';')) {
+    const at = part.lastIndexOf('=');
+    if (at < 1) continue;
+    const name = part.slice(0, at).trim(), pct = Number(part.slice(at + 1).trim());
+    if (name && spirit_terms.some(t => name.toLowerCase().includes(t)) && Number.isFinite(pct) && pct > 0 && pct <= 100) out[name] = pct;
+  }
+  return out;
 }
-export function review_nutrition(product: MappedProduct) {
+type FoundIngredient = { component: number; name: string; hit: string };
+const find_energy_terms = (product: MappedProduct): FoundIngredient[] => {
+  const out: FoundIngredient[] = [];
+  product.components.forEach((c, component) => {
+    const walk = (items: MappedProduct['components'][number]['ingredients']) => items.forEach(i => { const name = `${i.name} ${i.name_en ?? ''}`.toLowerCase(); const hit = energy_unknown_terms.find(t => name.includes(t)); if (hit) out.push({ component, name: i.name.trim(), hit }); walk(i.children); });
+    walk(c.ingredients);
+  });
+  return out;
+};
+// 함량 설정이 있는 주정·에탄올 원재료는 "양을 아는" 것으로 보고 목록에서 뺀다.
+export function energy_unknown_ingredients(product: MappedProduct, alcohol: AlcoholPct = {}): string[] {
+  return [...new Set(find_energy_terms(product).filter(f => !Object.hasOwn(alcohol, f.name)).map(f => `${f.name}(${f.hit})`))];
+}
+// 구성품 질량 × 함량%를 모두 더한 에탄올 g(같은 구성품 안 같은 원재료는 한 번만). 질량 기준 제품만.
+function alcohol_total_g(product: MappedProduct, alcohol: AlcoholPct): { grams: number; used: string[] } {
+  const seen = new Set<string>(), used: string[] = [];
+  let grams = 0;
+  for (const f of find_energy_terms(product)) {
+    const key = `${f.component}:${f.name}`;
+    if (!Object.hasOwn(alcohol, f.name) || seen.has(key)) continue;
+    const pct = alcohol[f.name];
+    seen.add(key);
+    const c = product.components[f.component];
+    grams += to_base(c) * pct / 100;
+    used.push(`${c.name.trim()}의 ${f.name} ${pct}%`);
+  }
+  return { grams, used };
+}
+export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {}) {
   const reasons: string[] = [];
   const differences: string[] = [];
   const total = empty();
@@ -64,7 +101,7 @@ export function review_nutrition(product: MappedProduct) {
   const held = Array.isArray(ref.heldReasons) ? (ref.heldReasons as string[]).filter(r => !(volume && /실중량이 없어 100g당 계산 보류/.test(r))) : [];
   if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
   if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
-  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, energy_unknown: energy_unknown_ingredients(product), reasons: [...new Set(reasons)], differences, display_ready: false as const };
+  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
@@ -89,5 +126,8 @@ export function review_nutrition(product: MappedProduct) {
   if (!volume && salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
   // 12/8(발견 사항 22): 제품 관리가 전달한 kJ(nutrition.eu.kj)가 kcal 기준 재계산(kcal × 4.184, 반올림)과 일치할 때만 FR 영양표 에너지에 kJ를 함께 표시한다. 원자료에 kJ가 없거나 어긋나면(차이 'eu.kj') 값을 만들어 내지 않는다.
   const energy_kj_supplied = !volume && valid(eu?.kj) ? eu.kj : null;   // 참고값(라벨에 쓰지 않음)
-  return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, energy_unknown: energy_unknown_ingredients(product), reasons, differences, display_ready: false as const };
+  // 에탄올(기준량당 g). 부피 기준 제품은 밀도 없이 g으로 바꾸지 않으므로 계산하지 않고 원재료를 계속 보류 목록에 둔다.
+  const alcohol_on = volume ? {} : alcohol, spirit = alcohol_total_g(product, alcohol_on);
+  const alcohol_g = spirit.used.length ? round((spirit.grams / weight) * 100, 4) : null;
+  return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
 }
