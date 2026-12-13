@@ -474,6 +474,9 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
   const mine = summary.owner_id === store.user_id;
   const [editing, set_editing] = useState(false);
   const [edits, set_edits] = useState(new Map<string, boolean>());
+  const [files, set_files] = useState(new Map<string, File>());
+  const [file_errors, set_file_errors] = useState(new Map<string, string>());
+  const changed_count = new Set([...edits.keys(), ...files.keys()]).size;
   const [busy, set_busy] = useState(false);
   const [message, set_message] = useState("");
   const [error, set_error] = useState("");
@@ -492,27 +495,28 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
     try { await action(); }
     catch (err) {
       if (active.current && !(err instanceof AccountChangedError)) {
-        if (err instanceof ArchiveSourceUnavailable) {
-          set_error("원본 이력이 삭제됐거나 열람 권한이 없어요. 목록에서 다시 확인해 주세요.");
+        const cause = err instanceof ArchiveCleanupError ? err.cause ?? err : err;
+        const cleanup = err instanceof ArchiveCleanupError ? " 미연결 파일의 정리 여부를 확인하지 못했어요." : "";
+        if (cause instanceof ArchiveSourceUnavailable) {
+          set_error("원본 이력이 삭제됐거나 열람 권한이 없어요. 목록에서 다시 확인해 주세요." + cleanup);
           return;
         }
-        const failure = err as { code?: string; message?: string } | null;
+        const failure = cause as { code?: string; message?: string } | null;
         const conflict = failure?.code === "40001";
         if (conflict && failure.message === "archive_source_changed") {
-          set_error("저장 중 원본이 다시 바뀌어 새 이력을 만들지 않았어요. 최신 이력을 열어 확인해 주세요.");
+          set_error("저장 중 원본이 다시 바뀌어 새 이력을 만들지 않았어요. 최신 이력을 열어 확인해 주세요." + cleanup);
           return;
         }
-        const cleanup = err instanceof ArchiveCleanupError ? " 미연결 파일의 정리 여부를 확인하지 못했어요." : "";
         if (failure?.code === "P0002" || failure?.code === "P0003") {
           const reason = failure.code === "P0002" ? "이력이나 서류가 없거나 수정 권한이 없어요." : "같은 서류가 여러 건이라 변경할 대상을 구분할 수 없어요.";
           set_error(reason + cleanup);
           return;
         }
         if (mine && (failure?.code === "PGRST202" || failure?.message === "missing_archive_version")) {
-          set_error("보관함의 새 이력 저장 기능이 DB에 아직 적용되지 않았어요. 관리자에게 문의해 주세요.");
+          set_error("보관함의 새 이력 저장 기능이 DB에 아직 적용되지 않았어요. 관리자에게 문의해 주세요." + cleanup);
           return;
         }
-        set_error(conflict ? `다른 팀원이 이 서류를 먼저 바꿨어요.${cleanup} 최신 이력을 열어 확인해 주세요.` : "저장을 확인하지 못했어요.");
+        set_error(conflict ? `다른 팀원이 이 서류를 먼저 바꿨어요.${cleanup} 최신 이력을 열어 확인해 주세요.` : "저장을 확인하지 못했어요." + cleanup);
         if (!conflict) set_retry(() => action);
       }
     } finally { lock.current = false; if (active.current) set_busy(false); }
@@ -557,19 +561,44 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
     if (value === !!archive_item(snapshot, entry)?.target.ready) next.delete(entry); else next.set(entry, value);
     set_edits(next);
   }
+  function choose_file(entry: string, file?: File) {
+    if (!mine || !editing || busy || !archive_item(snapshot, entry)) return;
+    const checked = file && check_evidence_file(file);
+    const errors = new Map(file_errors);
+    if (checked && !checked.ok) {
+      set_file_errors(errors.set(entry, checked.message));
+      return;
+    }
+    errors.delete(entry);
+    set_file_errors(errors);
+    copy_request.current = null; set_retry(null); set_error("");
+    const selected = new Map(files);
+    if (file) selected.set(entry, file); else selected.delete(entry);
+    set_files(selected);
+  }
+  function cancel_edit() {
+    copy_request.current = null;
+    set_edits(new Map()); set_files(new Map()); set_file_errors(new Map());
+    set_editing(false); set_error(""); set_retry(null);
+  }
   function copy() {
-    if (!mine || copying || !edits.size) return;
-    const request = copy_request.current ?? archive_copy_request(store, summary.id, snapshot, edits, title_of(summary));
+    if (!mine || copying || !changed_count) return;
+    const request = copy_request.current ?? archive_copy_request(store, summary.id, snapshot, edits, title_of(summary), files);
     copy_request.current = request;
     void run(() => on_copy(request));
   }
+  const actions: EvidenceActions = !mine
+    ? { ...evidence, attach: (item, file) => team_change(item.entry, file) }
+    : editing ? { ...evidence, attach: (item, file) => choose_file(item.entry, file),
+        selection: { files, errors: file_errors, cancel: entry => choose_file(entry) } } : evidence;
   return <>
     {mine ? <div className={styles.actions}>{editing ? <>
-      <button type="button" disabled={busy || !edits.size} onClick={copy}>새 이력으로 저장</button>
-      <button type="button" disabled={busy} onClick={() => { copy_request.current = null; set_edits(new Map()); set_editing(false); set_error(""); set_retry(null); }}>취소</button>
-      <small>변경한 서류 {edits.size}건</small>
+      <button type="button" disabled={busy || !changed_count} onClick={copy}>새 이력으로 저장</button>
+      <button type="button" disabled={busy} onClick={cancel_edit}>취소</button>
+      <small>변경한 서류 {changed_count}건</small>
     </> : <button type="button" disabled={copying} onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>
       : <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
+    {mine && editing && <p className={styles.note}>체크한 내용과 첨부·교체한 파일은 새 이력에만 저장돼요. 원본은 그대로 유지돼요.</p>}
     {(busy || copying) && <p role="status">저장 중…</p>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error} {retry && <button type="button" onClick={() => void run(retry)}>다시 시도</button>}
@@ -577,7 +606,7 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
     <ChangeLog key={revision} store={store} id={summary.id} evidence={evidence} />
     <fieldset className={styles.archive_checklist} disabled={busy} aria-label="저장된 검토 결과">
       <SavedResult snapshot={preview} filter={filter} set_filter={set_filter} set_ready={editing || !mine ? change_ready : undefined}
-        evidence={mine ? evidence : { ...evidence, attach: (item, file) => team_change(item.entry, file) }} />
+        evidence={actions} />
     </fieldset>
   </>;
 }

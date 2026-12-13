@@ -6,7 +6,7 @@ import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./s
 import { certificate_type_note } from "./eu_composite";
 import { build_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotRow } from "./review_snapshot";
 import { ready_items, ready_key, type ReadyItem, type ReadyKeys } from "./ready_checks";
-import { evidence_accept, type EvidenceRef } from "./evidence";
+import { clean_file_name, evidence_accept, type EvidenceRef } from "./evidence";
 import styles from "./regulations.module.css";
 import result from "./checklist_result.module.css";
 
@@ -44,13 +44,18 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
     evidence={evidence}>{children}</ChecklistView>;
 }
 
-// 증빙 동작. open: 파일 열기(지금 검토·이력 모두). attach·retry·pending: 지금 검토의 로그인 사용자만(없으면 첨부 칸 없음).
+// 증빙 동작. 내 이력의 사본 편집에서는 파일 선택과 서버 업로드를 구분한다.
 // unavailable: 지금 검토인데 첨부할 수 없는 이유(비로그인 등). 화면 위 안내에 한 번만 보인다.
 export type EvidenceUploadState = { status: "uploading" | "failed"; name: string; message?: string; retryable?: boolean };
 export type EvidenceActions = {
   open?: (ref: EvidenceRef) => void;
   opening?: { id: string; status: "opening" | "failed"; message?: string } | null;
   attach?: (item: ReadyItem, file: File) => void;
+  selection?: {
+    files: ReadonlyMap<string, File>;
+    errors: ReadonlyMap<string, string>;
+    cancel: (entry: string) => void;
+  };
   detach?: (item: ReadyItem, file: EvidenceRef) => void;
   removal?: ReadonlyMap<string, "busy" | "failed">;
   pending?: ReadonlyMap<string, EvidenceUploadState>;
@@ -66,13 +71,31 @@ function EvidenceMark({ item, name, value, evidence }: { item: ReadyItem; name: 
   const pending = evidence?.pending?.get(item.entry);
   const attach = evidence?.attach;
   const removal = evidence?.removal?.get(item.entry);
+  const selection = evidence?.selection;
+  const selected = selection?.files.get(item.entry);
+  const invalid = selection?.errors.get(item.entry);
   if (!value && !pending && !attach) return null;
   const pick = (label: string, aria: string) => attach && <label className={result.evidence_pick}>
     {label}<input type="file" accept={evidence_accept} className={result.sr_only} aria-label={aria}
       onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) attach(item, file); }} />
   </label>;
   const opening = value && evidence?.opening?.id === value.id ? evidence.opening : null;
+  if (selected && selection) {
+    const filename = clean_file_name(selected.name);
+    return <span className={result.evidence} data-evidence={item.key}>
+      {invalid && <small role="alert">{invalid} 이전 선택을 유지했어요.</small>}
+      <span className={result.evidence_selected} role="status" data-evidence-state="selected">
+        <b>{value ? "교체 예정" : "첨부 예정"}</b><span title={filename}>{filename}</span>
+      </span>
+      <span className={result.evidence_buttons}>
+        {pick("교체", `증빙 교체 · ${name}`)}
+        <button type="button" className={result.evidence_action} aria-label={`증빙 선택 취소 · ${name}`}
+          onClick={() => selection.cancel(item.entry)}>선택 취소</button>
+      </span>
+    </span>;
+  }
   return <span className={result.evidence} data-evidence={item.key}>
+    {invalid && <small role="alert">{invalid}</small>}
     {pending?.status === "uploading" ? <small data-evidence-state="uploading">올리는 중 · {pending.name}</small>
       : pending?.status === "failed" ? <>
         <small data-evidence-state="failed" role="alert">{pending.message ?? "올리지 못했어요"} · {pending.name}</small>

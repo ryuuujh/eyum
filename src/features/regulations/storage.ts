@@ -45,7 +45,8 @@ export type ReviewStore = {
   // 현재 사용자가 보낸 저장 요청만 확인한다. 조회 실패와 저장된 건이 없는 경우(null)를 구분한다.
   find_saved_result: (request_id: string) => Promise<ResultSummary | null>;
   // 보관함 사본 전용. DB가 원본 버전 확인과 새 행 생성을 같은 트랜잭션에서 처리한다.
-  copy_archive_result: (id: string, request_id: string, expected_version: string, changes: Record<string, boolean>, title: string) => Promise<ResultSummary | null>;
+  copy_archive_result: (id: string, request_id: string, expected_version: string, changes: Record<string, boolean>, title: string,
+    files?: Record<string, EvidenceRef>) => Promise<ResultSummary | null>;
   // request_id가 같은 저장은 한 건이다(중복 클릭·네트워크 재시도). 이미 저장됐으면 그 결과(처음 저장한 제목 포함)를 돌려준다.
   // 전달한 제목은 화면과 같은 기준으로 검사한다. 생략한 예전 호출은 제목 없이 저장한다.
   save_result: (request_id: string, snapshot: ReviewSnapshot, title?: string) => Promise<ResultSummary>;
@@ -58,6 +59,7 @@ export type ReviewStore = {
   open_evidence: (id: string, expect: EvidenceScope, archive_file?: boolean) => Promise<string | null>;
   list_archive_changes: (id: string) => Promise<ArchiveChange[]>;
   upload_archive_file: (id: string, file: File) => Promise<EvidenceRef>;
+  cleanup_archive_uploads: (ids: string[]) => Promise<void>;
   edit_archive_item: (id: string, request_id: string, key: string, field: ArchiveChange["field"], previous: ArchiveValue, next: ArchiveValue) => Promise<unknown>;
 };
 
@@ -67,8 +69,8 @@ export class AccountChangedError extends Error {
 
 export class ArchiveCleanupError extends Error {
   readonly code: string;
-  constructor(code: string) {
-    super("archive_cleanup_unconfirmed");
+  constructor(code: string, cause?: unknown) {
+    super("archive_cleanup_unconfirmed", { cause });
     this.code = code;
   }
 }
@@ -132,6 +134,21 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
   const evidence = () => client.from("regulation_evidence_files");
   const bucket = () => client.storage.from(evidence_bucket);
 
+  // 정리 대상은 이 요청에서 업로드한 UUID뿐이다. Storage 정책이 이미 연결된 파일을 보호한다.
+  async function cleanup_archive_uploads(ids: string[]) {
+    if (!ids.length) return;
+    await ensure();
+    const paths = ids.map(id => `${user_id}/${id}`);
+    try {
+      const removed = await bucket().remove(paths);
+      if (removed.error || !paths.every(path => removed.data?.some(file => file.name === path))) {
+        throw new Error("cleanup_failed");
+      }
+    } catch (error) {
+      throw await account_or(error);
+    }
+  }
+
   async function find_saved_result(request_id: string) {
     await ensure();
     const { data, error } = await results().select(summary_columns).eq("owner_id", user_id).eq("request_id", request_id).maybeSingle();
@@ -193,14 +210,17 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
         archive_version: typeof data?.archive_version === "string" ? data.archive_version : null } : null);
     },
     find_saved_result,
-    async copy_archive_result(id, request_id, expected_version, changes, title) {
+    async copy_archive_result(id, request_id, expected_version, changes, title, files) {
       const clean = clean_result_title(title);
       if (!clean) throw new Error("invalid_result_title");
       if (!expected_version) throw new Error("missing_archive_version");
       await ensure();
-      const { data, error } = await client.rpc("copy_regulation_archive_result", {
+      // 체크만 바꿀 때는 기존 함수를 사용한다. 첨부가 있으면 새 함수 한 번으로 모두 저장한다.
+      const with_files = files && Object.keys(files).length > 0;
+      const { data, error } = await client.rpc(with_files ? "copy_regulation_archive_with_files" : "copy_regulation_archive_result", {
         source_key: id, actor: user_id, request_key: request_id, expected_version,
         ready_changes: changes, copy_title: clean,
+        ...(with_files ? { evidence_changes: files } : {}),
       });
       if (error) throw await account_or(error);
       if (data === null) return after(null);
@@ -303,6 +323,7 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
         changes.push(...data as ArchiveChange[]);
       }
     },
+    cleanup_archive_uploads,
     async upload_archive_file(id, file) {
       const checked = check_evidence_file(file);
       if (!checked.ok) throw new Error(checked.message);
@@ -321,14 +342,11 @@ export function supabase_review_store(client: SupabaseClient, user_id: string, e
       if (error && ((error.code === "40001" && error.message === "archive_item_changed") ||
           error.code === "P0002" || error.code === "P0003") &&
           field === "evidence" && next && typeof next === "object" && next.archive && next.id === request_id) {
-        await ensure();
-        const path = `${user_id}/${request_id}`;
-        const cleanup_error = new ArchiveCleanupError(error.code);
         try {
-          const removed = await bucket().remove([path]);
-          if (removed.error || !removed.data?.some(file => file.name === path)) throw cleanup_error;
-        } catch {
-          throw await account_or(cleanup_error);
+          await cleanup_archive_uploads([request_id]);
+        } catch (failure) {
+          if (failure instanceof AccountChangedError) throw failure;
+          throw new ArchiveCleanupError(error.code, error);
         }
       }
       if (error) throw await account_or(error);

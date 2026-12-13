@@ -286,6 +286,13 @@ export function has_progress(draft: DraftPayload) {
   return draft.answers.length > 0 || draft.texts.length > 0 || draft.flow.reached !== "hs" || !!draft.ready?.length || !!draft.hs_notes?.length;
 }
 
+// ‘새로 시작’ 후 다른 나라에서 쓰는 공통 답만 남았다면 현재 나라에는 이어서 할 작업이 없다.
+export function has_country_progress(draft: DraftPayload, country: CountryCode) {
+  return draft.flow.reached !== "hs" || !!draft.ready?.length || !!draft.hs_notes?.length
+    || draft.answers.some(answer => id_country(answer.q) === country)
+    || draft.texts.some(text => id_country(text.q) === country);
+}
+
 // 한 답의 의존 답을 비운다(그 답은 그대로 둔다). 답 변경 함수(apply_choice)가 비우는 범위와 같다.
 function clear_dependents(input: ReviewInput, id: string): ReviewInput {
   const current = input.answers[id];
@@ -572,9 +579,12 @@ export function refreshed_pending_draft(product: ReviewProduct, country: Country
 // 다른 초안만 고르고 known을 그 값으로 바꾼다. 같은 값이면 보내지 않는다. 화면과 시험이 같은 함수를 거친다(2026-12-06 분리).
 // ready: 국가별 ‘준비 완료’ 체크. 답을 바꾸지 않고 체크만 바꿔도 그 국가 초안이 달라져 저장된다.
 export function changed_drafts(product: ReviewProduct, input: ReviewInput, flows: Partial<Record<CountryCode, ReviewFlow>>,
-  known: Map<CountryCode, string>, ready: ReadyByCountry = {}, hs_notes: NotesByCountry = {}): { country: CountryCode; payload: DraftPayload }[] {
+  known: Map<CountryCode, string>, ready: ReadyByCountry = {}, hs_notes: NotesByCountry = {},
+  awaiting: Partial<Record<CountryCode, string>> = {}): { country: CountryCode; payload: DraftPayload }[] {
   const out: { country: CountryCode; payload: DraftPayload }[] = [];
   for (const country of draft_countries) {
+    // 복원 시 정리된 후보·준비 체크도 사용자가 이 초안을 선택하기 전까지는 DB와 비교 기준 양쪽에 남긴다.
+    if (awaiting[country]) continue;
     if (!flows[country] && !known.has(country) && !ready[country]?.length && !hs_notes[country]?.length) continue;
     const payload = encode_draft(product, country, input, flows[country], ready[country], hs_notes[country]);
     const json = JSON.stringify(payload);

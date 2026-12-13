@@ -2,7 +2,7 @@
 //   - 미설정(unconfigured): 상단 저장 안내 줄을 그리지 않고, ① 카드 맨 아래에 안내를 한 번만 보인다.
 //   - 상단에 남는 안내(조치 필요): 임시 저장 실패와 ‘다시 시도’(실제 자동 저장 대기열 draft_saver.ts로 실패→재시도 성공),
 //     재확인할 답(제품 정보 변경·동명 구성품), 초안 불러오기 건너뜀, 로그인 전(signed_out)의 로그인 링크.
-//   - 상단 줄에서 뺀 안내: 임시 저장 중·저장됨·첫 입력 전 자동 저장 안내·이어서 검토(save_status → 단계 제목 줄 또는 카드 맨 아래).
+//   - 정상 자동 저장은 별도 안내를 렌더링하지 않는다. 이전 초안 선택은 regulations_draft_choice_test.mts에서 확인한다.
 // 예시 제품 ‘테스트 떡볶이’(제품 관리 예시 데이터, DB 연결 없음)와 가상 저장 함수만 쓴다. 외부 호출 없음.
 // node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_account_notice_test.mts
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -18,7 +18,7 @@ const { sg_pick_store } = await import('../src/features/regulations/sg_pick_stor
 const { sg_hs_view } = await import('../src/features/regulations/sg_hs_view.ts');
 const { create_draft_saver } = await import('../src/features/regulations/draft_saver.ts');
 const { account_notice } = await import('../src/features/regulations/use_review_account.ts');
-const { RegulationReview, SaveBar, save_status, default_place, save_texts, format_time } = await import('../src/features/regulations/regulation_review.tsx');
+const { RegulationReview, SaveBar } = await import('../src/features/regulations/regulation_review.tsx');
 
 const sg = { code: 'sg', name: '싱가포르' } as const;
 const product = read_product((await get_shared_product('demo-tteokbokki', { for: '규제', external: true })) as any);
@@ -80,10 +80,9 @@ test('다른 창이 먼저 저장하면 상단에 최신 초안 불러오기만 
   assert.match(html, /다른 창에서 먼저 저장/);
   assert.equal(count(html, '최신 초안 불러오기'), 1);
   assert.doesNotMatch(html, /다시 시도|임시 저장됨/);
-  assert.equal(save_status(account, loaded(), state, '2026-12-12T10:00:00Z').kind, null);
 });
 
-test('임시 저장 실패: 상단 줄에 실패 안내와 ‘다시 시도’, 누르면 같은 초안을 다시 보내 저장됨 → 상단 줄은 사라지고 저장됨은 제목 줄 상태', async () => {
+test('임시 저장 실패: 상단 줄에 실패 안내와 ‘다시 시도’, 누르면 같은 초안을 다시 보내 저장됨 → 상단 줄은 사라진다', async () => {
   const saver = create_draft_saver<any>({ choice_delay: 0, text_delay: 0 });
   saver.start();
   const sent: any[] = [];
@@ -98,7 +97,6 @@ test('임시 저장 실패: 상단 줄에 실패 안내와 ‘다시 시도’, 
   assert.match(html, /data-save-failed/);
   assert.ok(html.includes('임시 저장하지 못했어요'));
   // 실패 중에는 제목 줄·카드 아래에 저장 상태를 보이지 않는다(상단 실패 안내 하나)
-  assert.equal(save_status(ready(saver), loaded(), saver.state('demo-tteokbokki:sg')).status, null);
   assert.equal(count(html, unconfigured_text), 0);
   const [button] = find(element, (e) => e.type === 'button' && /다시 시도/.test(String(e.props.children)));
   assert.ok(button, '다시 시도 버튼');
@@ -109,13 +107,10 @@ test('임시 저장 실패: 상단 줄에 실패 안내와 ‘다시 시도’, 
   assert.deepEqual(sent, [{ seq: 1 }, { seq: 1 }], '같은 초안을 다시 보냄');
   const after = renderToStaticMarkup(bar({ account: ready(saver), load: loaded(), state: saver.state('demo-tteokbokki:sg') }));
   assert.equal(after, '', '조치할 안내가 없으면 상단 줄 없음(빈 줄 없음)');
-  const shown = save_status(ready(saver), loaded(), saver.state('demo-tteokbokki:sg'));
-  assert.equal(shown.kind, 'short');
-  assert.match(renderToStaticMarkup(shown.status as any), /data-saved="true" data-save-status="saved">임시 저장됨 · /);
   saver.dispose();
 });
 
-test('복원 후 재확인과 저장 완료 동시: 상단에는 재확인, 단계에는 현재 저장 완료만 표시', () => {
+test('복원 후 재확인과 저장 완료 동시: 상단에 재확인만 표시', () => {
   const recheck = { changed: 2, unmatched: 1 };
   const state = { status: 'saved', saved_at: '2026-12-07T10:00:00Z' } as any;
   const html = renderToStaticMarkup(bar({ account: ready(create_draft_saver()), load: loaded(recheck), recheck, resumed_at: '2026-12-07T09:00:00Z', state }));
@@ -124,40 +119,16 @@ test('복원 후 재확인과 저장 완료 동시: 상단에는 재확인, 단�
   assert.match(html, /data-recheck="unmatched">[^<]*복원하지 않은 답 1개/);
   assert.ok(!html.includes('임시 저장됨') && !html.includes('이어서 검토'), '상단 줄에 저장 완료·이어서 검토 없음');
   assert.equal(count(html, unconfigured_text), 0);
-  const shown = save_status(ready(create_draft_saver()), loaded(recheck), state, '2026-12-07T09:00:00Z');
-  assert.equal(count(renderToStaticMarkup(shown.status), '임시 저장됨 · '), 1);
-  assert.equal(shown.resumed, null);
-  assert.deepEqual(default_place(shown.kind), { status: true, resumed: false, width: 0 });
   // 초안 불러오기를 건너뛴 경우(불러오기 실패 뒤 ‘저장하지 않고 검토’)의 안내는 상단에 남고, 저장 상태는 보이지 않는다.
   const skipped = renderToStaticMarkup(bar({ account: ready(create_draft_saver()), load: { status: 'skipped' } }));
   assert.match(skipped, /data-save-state="skipped"/);
   assert.ok(skipped.includes('진행 상태를 불러오지 못해'));
-  assert.equal(save_status(ready(create_draft_saver()), { status: 'skipped' } as any, { status: 'idle' } as any).kind, null);
 });
 
-test('저장 상태 종류: 저장 중·저장됨은 같은 자리, 새 검토에는 자동 저장 안내, 로그인 전·미설정은 상태 없음', () => {
+test('정상 임시 저장은 대기·전송·완료 상태 모두 알림 줄을 추가하지 않는다', () => {
   const account = ready(create_draft_saver());
-  const of = (state: any) => save_status(account, loaded(), state);
-  assert.equal(of({ status: 'waiting' }).kind, 'short');
-  assert.equal(of({ status: 'saving' }).kind, 'short');
-  assert.equal(of({ status: 'saved', saved_at: '2026-12-07T10:00:00Z' }).kind, 'short');
-  assert.equal(renderToStaticMarkup(of({ status: 'saving' }).status as any), '<span role="status" data-save-status="saving">임시 저장 중…</span>');
-  assert.equal(of({ status: 'idle' }).kind, 'hint');
-  assert.equal(renderToStaticMarkup(of({ status: 'idle' }).status as any), `<span role="status" data-save-status="hint">${save_texts.hint}</span>`);
-  assert.equal(save_texts.hint, '진행 상황은 자동으로 임시 저장돼요.');
-  assert.deepEqual(default_place('hint'), { status: false, resumed: false, width: 0 }, '긴 안내는 측정 전 기본이 카드 아래');
-  for (const mode of ['signed_out', 'unconfigured', 'error']) assert.equal(save_status({ mode, key: mode } as any, { status: 'off' } as any, { status: 'idle' } as any).status, null, mode);
-});
-
-test('초안 복원 직후에는 저장 시각 하나만 보이고, 변경 후에는 현재 저장 상태가 대신 표시된다', () => {
-  const account = ready(create_draft_saver());
-  const at = '2026-12-10T08:21:00Z';
-  const restored = save_status(account, loaded(), { status: 'idle' }, at);
-  assert.equal(restored.status, null, '자동 저장 설명을 함께 표시하지 않는다');
-  assert.equal(renderToStaticMarkup(restored.resumed).replace(/<[^>]+>/g, ''), `이어서 검토 · ${format_time(at)} 저장`);
-  for (const status of ['waiting', 'saving'] as const) {
-    const updating = save_status(account, loaded(), { status }, at);
-    assert.equal(updating.resumed, null);
-    assert.match(renderToStaticMarkup(updating.status), /임시 저장 중…/);
+  for (const status of ['idle', 'waiting', 'saving', 'saved']) {
+    const state = { status, saved_at: '2026-12-13T01:20:00Z' };
+    assert.equal(renderToStaticMarkup(bar({ account, load: loaded(), state })), '', status);
   }
 });

@@ -32,6 +32,7 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
   const members = new Set(options.team_members);
   const tables: Record<string, any[]> = { regulation_review_drafts: [], regulation_review_results: [], regulation_evidence_files: [] };
   const objects = new Map<string, { owner: string; bytes: Uint8Array; type: string }>();
+  const archive_files = new Map<string, { owner: string; product: string; country: string; path: string }>();
   const faults = { upload: 0, evidence_insert: 0, evidence_list: 0, results_lost: 0, list_gate: null as Promise<void> | null,
     upload_gate: null as Promise<void> | null, result_gate: null as Promise<void> | null, result_delete: 0, result_delete_lost: 0, result_get: 0,
     result_reply_gate: null as Promise<void> | null };
@@ -140,17 +141,30 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           objects.set(path, { owner: user, bytes: new Uint8Array(await body.arrayBuffer()), type: options.contentType ?? '' });
           return { data: { path }, error: null };
         },
+        async remove(paths: string[]) {
+          const linked = (path: string) => [...archive_files.values()].some(file => file.path === path)
+            || tables.regulation_evidence_files.some(row => row.object_path === path);
+          return { data: paths.filter(path => objects.get(path)?.owner === user && !linked(path) && objects.delete(path))
+            .map(name => ({ name })), error: null };
+        },
         async createSignedUrl(path: string, seconds: number) {
           await Promise.resolve();
           const object = objects.get(path);
-          const shared = object && teammate(object.owner) && tables.regulation_evidence_files.some((row) => row.object_path === path);
+          const shared = object && teammate(object.owner) && (tables.regulation_evidence_files.some((row) => row.object_path === path)
+            || [...archive_files.values()].some(file => file.path === path));
           if (!object || (object.owner !== user && !shared)) return { data: null, error: { statusCode: '400', message: 'Object not found' } };
           return { data: { signedUrl: `memory://signed/${path}?ttl=${seconds}` }, error: null };
         },
       }),
     };
     const rpc = async (name: string, args: Record<string, any>) => {
-      if (name === 'copy_regulation_archive_result') {
+      if (name === 'regulation_collaboration_file_path') {
+        const file = archive_files.get(args.file_id);
+        const visible = file && (file.owner === user || teammate(file.owner)) && file.owner === args.author_id
+          && file.product === args.product && file.country === args.country;
+        return { data: visible ? file.path : null, error: null };
+      }
+      if (name === 'copy_regulation_archive_result' || name === 'copy_regulation_archive_with_files') {
         if (args.actor !== user) return { error: { code: '42501' } };
         const mine = tables.regulation_review_results.filter(row => row.owner_id === user);
         const saved = mine.find(row => row.request_id === args.request_key);
@@ -165,9 +179,25 @@ export function memory_server(options: { max_rows?: number; team_members?: strin
           if (targets.length !== 1 || typeof ready !== 'boolean') return { error: { code: '22023' } };
           archive_item(snapshot, targets[0].entry)!.target.ready = ready;
         }
-        return query('regulation_review_results').insert({
+        const linked = new Map<string, string>();
+        if (name === 'copy_regulation_archive_with_files') {
+          for (const [key, file] of Object.entries<any>(args.evidence_changes)) {
+            const targets = items.filter(item => item.key === key);
+            const path = user + '/' + file.id;
+            if (targets.length !== 1 || file.archive !== true || !objects.has(path) || archive_files.has(file.id) || linked.has(file.id)) {
+              return { error: { code: '22023' } };
+            }
+            archive_item(snapshot, targets[0].entry)!.target.evidence = structuredClone(file);
+            linked.set(file.id, path);
+          }
+        }
+        const result = await query('regulation_review_results').insert({
           ...source, request_id: args.request_key, title: args.copy_title, snapshot,
         }).select().single();
+        if (tables.regulation_review_results.some(row => row.owner_id === user && row.request_id === args.request_key)) {
+          for (const [id, path] of linked) archive_files.set(id, { owner: user, product: source.product_code, country: source.country_code, path });
+        }
+        return result;
       }
       if (name === 'delete_regulation_archive_result') {
         if (args.actor !== user) return { error: { code: '42501' } };

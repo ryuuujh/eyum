@@ -20,6 +20,8 @@ for (const country of Object.values(countries)) for (const delayed of [false, tr
     const { JSDOM } = require("jsdom");
     const { window } = new JSDOM('<div id="app"></div>', { url: "http://localhost/" });
     const { document } = window;
+    window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    window.HTMLDialogElement.prototype.close = function () { this.open = false; };
     Object.assign(globalThis, { window, self: window, document, HTMLElement: window.HTMLElement, getComputedStyle: window.getComputedStyle, IS_REACT_ACT_ENVIRONMENT: true });
     window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
     window.confirm = () => true;
@@ -64,6 +66,7 @@ for (const country of Object.values(countries)) for (const delayed of [false, tr
           account: { mode: "ready", key: "test", user_id: store.user_id, store, saver },
         }));
       });
+      await click("[data-draft-resume]");
       if (!delayed) assert.ok(document.querySelector('[data-evidence-open="old-ci"]'));
       await store.save_draft(product.code, country.code, draft(["pl"]));
       await upload("ci", "new-ci");
@@ -74,6 +77,7 @@ for (const country of Object.values(countries)) for (const delayed of [false, tr
       const gate = Promise.withResolvers<void>();
       db.faults.list_gate = gate.promise;
       await click("[data-save-conflict] button");
+      assert.equal(document.querySelector('[data-draft-choice]'), null, '충돌 복구 때 다시 선택하지 않음');
       assert.ok(document.querySelector('[data-ready-item="pl"] input').checked);
       assert.ok([...document.querySelectorAll("button")].find(b => b.textContent === "검토 결과 저장")?.disabled);
       await act(async () => { gate.resolve(); });

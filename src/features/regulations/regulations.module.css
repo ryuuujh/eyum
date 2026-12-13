@@ -474,7 +474,7 @@
 /* 결과를 처음 열려 할 때 첫 미답 질문으로 안내한 표시 */
 .flow_guide { max-width: 62ch; margin: 8px 0 0; padding: 7px 10px; border-radius: 7px; background: #fff1d7; color: #6f4310; font-size: .8rem; line-height: 1.5; }
 
-/* 계정 저장: 검토 박스 맨 위의 조치 안내 줄(재확인·실패 시 다시 시도·불러오기 건너뜀·로그인 안내). 임시 저장 상태는 .head_status·.foot_status */
+/* 계정 저장: 검토 박스 맨 위의 조치 안내 줄(재확인·실패 시 다시 시도·불러오기 건너뜀·로그인 안내). */
 .save_line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 22px; margin: 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; }
 .save_line b { color: var(--reg_green); }
 .save_line a { color: var(--reg_green); font-weight: 620; }
@@ -484,13 +484,60 @@
 /* ③의 ‘검토 결과 저장’ 안내: 버튼 줄 아래 한 줄 전체 */
 .save_note { flex-basis: 100%; margin: 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
 .save_note:empty { display: none; }
-/* 임시 저장 상태(2026-12-10): 단계 제목 줄의 상태 배지 바로 왼쪽에 작은 회색 글씨 한 줄. 줄바꿈하지 않는다(들어가지 않으면 화면이 카드 아래로 옮긴다).
-   화면이 ‘임시 저장 중…’과 ‘임시 저장됨 · 시각’ 중 넓은 쪽 너비를 min-width로 확보하고 글은 오른쪽(배지 쪽)에 붙인다.
-   그래서 바뀌어도 단계 설명의 줄 수·제목·카드 위치가 같다(2026-12-10 후속). */
-.head_status { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 0 10px; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.head_status b, .foot_status b { color: var(--reg_green); }
-/* 제목 줄에 들어가지 않는 저장 안내(긴 문구·좁은 화면): 카드 맨 아래(세부 내용 다음)에 한 번 */
-.foot_status { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 10px 0 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.5; }
+/* 로그인 후 같은 제품·국가의 기존 초안을 처음 열 때만 선택한다. */
+.draft_choice {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(418px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 26px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--reg_line);
+  border-radius: 17px;
+  background: var(--color_surface);
+  color: var(--color_text);
+  box-shadow: 0 16px 48px rgb(17 40 52 / 14%), 0 3px 8px rgb(17 40 52 / 5%);
+  letter-spacing: -.025em;
+}
+.draft_choice::backdrop {
+  background: rgb(20 39 49 / 21%);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.draft_heading { display: flex; gap: 12px; align-items: center; }
+.draft_heading > span {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px;
+  border-radius: 13px; background: var(--color_primary_tint); color: var(--color_primary);
+}
+.draft_heading h2 { margin: 0; font-size: 1.3125rem; line-height: 1.4; font-weight: 700; letter-spacing: -.045em; }
+.draft_details { display: grid; gap: 5px; margin: 20px 0 24px; }
+.draft_details p { margin: 0; }
+.draft_product { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; line-height: 1.4; }
+.draft_product strong { min-width: 0; max-width: 100%; font-size: 1rem; font-weight: 650; }
+.draft_product span { color: var(--color_muted); font-size: .875rem; font-weight: 500; }
+.draft_product span::before {
+  content: ""; display: inline-block; vertical-align: -.08em; width: 1px; height: .93em; margin-right: 10px; background: var(--reg_line);
+}
+.draft_meta { display: flex; flex-wrap: wrap; gap: 3px 7px; color: var(--color_muted); font-size: .8125rem; }
+.draft_meta span { color: var(--color_primary); font-weight: 600; }
+.draft_meta time::before { content: "·"; margin-right: 7px; }
+.draft_warning { color: var(--color_muted); font-size: .875rem; line-height: 1.7; }
+.draft_actions { display: grid; grid-template-columns: 1fr 1.45fr; gap: 9px; margin: 0; }
+.draft_actions button { min-height: 44px; padding: 9px 10px; border-radius: 9px; font-size: .875rem; font-weight: 600; }
+@media (max-width: 440px) {
+  .draft_choice { padding: 20px; }
+  .draft_heading > span { width: 36px; height: 36px; }
+  .draft_heading h2 { font-size: 1.1875rem; }
+  .draft_actions button { padding-inline: 5px; }
+}
+@media (max-width: 359px) {
+  .draft_meta { flex-direction: column; }
+  .draft_meta time::before { content: none; }
+}
 /* 계정 연결 미설정 안내. ①·② 단계 카드 맨 아래에 작게 한 번(②는 이전·다음 줄 아래). */
 .account_note { margin: 10px 0 0; color: var(--reg_muted); font-size: .74rem; line-height: 1.5; }
 /* ③에서는 ‘검토 결과 저장’ 버튼의 설명 자리를 그대로 쓰고, 데스크톱은 버튼 옆, 좁은 화면은 버튼 아래 줄로 내린다. */
