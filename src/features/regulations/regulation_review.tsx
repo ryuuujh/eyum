@@ -37,7 +37,7 @@ import { useRequests } from "./use_selected_screening";
 import { sg_hs_list_key, sg_hs_list_open, type SgHsListState, type SgHsView } from "./sg_hs_view";
 import { apply_choice, apply_text, empty_input, shown_wording, type ReviewInput, type ShownWording } from "./review_input";
 import { history_title, question_title, type TitleView } from "./question_title";
-import { changed_drafts, draft_countries, draft_sources, has_country_progress, id_country, parse_draft, refreshed_pending_draft, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
+import { changed_drafts, draft_countries, draft_sources, has_country_progress, id_country, parse_draft, question_part, refreshed_pending_draft, remember_loaded, restart_country, restore_drafts, type CountryCode, type ReadyByCountry, type Recheck } from "./review_draft";
 import { no_ready, prune_countries, toggle_ready, type ReadyItem } from "./ready_checks";
 import { build_snapshot, numbered_name } from "./review_snapshot";
 import { AccountChangedError } from "./storage";
@@ -293,16 +293,25 @@ function recorded(field?: SharedField) {
   return [field?.value, field_note(field)].filter(Boolean).join(" · ");
 }
 
-function ProductFacts({ product, answers, href, country }: {
-  product: ReviewProduct; answers: Answers; href: string; country: Country;
+export function ProductFacts({ product, answers, href, country, question_id }: {
+  product: ReviewProduct; answers: Answers; href: string; country: Country; question_id?: string;
 }) {
+  const current = question_id ? question_part(product, question_id) : undefined;
   const sg_facts = sg_reference_for(product).facts;
   const answer_labels: Record<string, string> = { no: "없음 확인", yes: "포함 확인", unknown: "공급처에 확인할 예정" };
   const steam_reply_labels: Record<string, string> = { yes: "증숙했어요", no: "증숙하지 않았어요", unknown: "제조사에 확인할 예정" };
   const meat_fat_labels: Record<string, string> = { no: "육류·동물성 유지 없음 확인", yes: "육류·동물성 유지 포함 확인", unknown: "공급처에 확인할 예정" };
   const small_labels: Record<string, string> = { yes: "SFA 소량 함유 사례 해당", no: "소량 함유 사례 아님", unknown: "소량 함유 사례 여부 판단 전" };
   const small = country.code === "sg" ? answers[small_amount_question_id] : undefined;
-  return <details className={styles.evidence}>
+  return <details className={styles.evidence} data-product-facts onToggle={(event) => {
+    if (!current || !event.currentTarget.open) return;
+    const row = event.currentTarget.querySelector('li[aria-current="true"]');
+    if (!row) return;
+    // 탭 줄과 화면 하단의 고정 메모 버튼을 피하고 키보드 초점은 요약에 둔다.
+    const rect = row.getBoundingClientRect();
+    const distance = Math.min(rect.bottom - window.innerHeight + 64, rect.top - bar_bottom() - 12);
+    if (distance > 0) window.scrollBy({ top: distance, behavior: reduced_motion() ? "auto" : "smooth" });
+  }}>
     <summary>제품 관리에서 가져온 정보</summary>
     <dl className={styles.facts}>
       <div><dt>HS 6자리</dt><dd>{product.hs.kind === "registered" ? `${product.hs.value} · ${product.hs.status_label}` : hs6_state_label(product.hs)}</dd></div>
@@ -313,9 +322,10 @@ function ProductFacts({ product, answers, href, country }: {
       const reply = answers[part.question_id];
       const steam_reply = answers[steam_question_id(product, part)];
       const meat_fat = country.code === "sg" ? answers[meat_fat_question_id(part)] : undefined;
-      return <li key={part.question_id}>
+      return <li key={part.question_id} aria-current={part === current || undefined}>
         {/* 같은 이름 구성품은 제품 화면 순서의 번호(label, #23)로 구별한다. */}
         <strong>{numbered_name(part)}</strong> <span>{part.amount} {part.unit} × {part.quantity}</span>
+        {part === current && <span className={styles.current_part_label}>현재 질문</span>}
         <p>원재료 · {recorded(part.ingredients) || "미확인"}</p>
         <p>동물성 원료 · {recorded(part.animal_field) || "미확인"}</p>
         {(part.steamed.kind !== "absent" || product.steam_parts.includes(part)) && <p data-steamed={part.steamed.kind}>공장 증숙 여부 · {steam_label(part.steamed)}</p>}
@@ -579,19 +589,19 @@ export function EvidencePanel({ guide, open, close }: { guide: QuestionGuide; op
 // 선택지를 고르거나 글자를 입력해도 넘어가지 않는다. 다음 질문으로는 ‘다음’(마지막은 ‘체크리스트 보기’)으로만 간다.
 // 질문 제목과 그 아래 안내(TitleView)는 question_title.ts가 정한다. ai: AI가 고른 다음 질문, default: AI 선택에 실패해 기본 질문을 쓴 다음 질문.
 // 싱가포르 AI가 ②의 첫 질문을 고르는 동안의 대기 카드. 응답(실패 시 기본 질문)이 오면 같은 자리(카드 id)에 질문 카드가 그려진다.
-export function QuestionWaitingCard({ status }: { status: ReactNode }) {
-  return <div id={ids.card} className={styles.card} data-question-waiting role="status">
+export function QuestionWaitingCard({ footer }: { footer: ReactNode }) {
+  return <div id={ids.card} className={styles.card} data-question-waiting>
     <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>다음 질문을 고르는 중입니다.</h3>
-    <p className={styles.note}>싱가포르 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
-    {status}
+    <p className={styles.note} role="status">싱가포르 공식 규칙을 바탕으로 이 제품에 먼저 확인할 질문을 고르고 있어요. 고르면 이 자리에 바로 보여요. 응답이 늦거나 실패하면 규칙 순서의 기본 질문을 보여요.</p>
+    {footer}
   </div>;
 }
 
-export function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, status }: {
+export function QuestionCard({ question, position, answer, texts, view, last, guide, finding, set_input, previous, next, waiting_next, footer }: {
   question: Question; position: string; answer?: Answer; texts: Texts; view: TitleView; last: boolean; guide: boolean; waiting_next: boolean;
   finding: Omit<Parameters<typeof question_guide>[0], "question" | "answer" | "picked_rule">;
   set_input: (update: (old: ReviewInput) => ReviewInput, kind?: "text") => void; previous: () => void; next: () => void;
-  status: ReactNode;
+  footer: ReactNode;
 }) {
   // 답하는 순간 화면에 보인 제목(AI 문장이면 대상 자리 템플릿도). 답이 실제로 바뀔 때만 저장된다(review_input.ts apply_choice).
   const wording: ShownWording = { text: view.title, by: view.source, ...(view.template ? { template: view.template } : {}) };
@@ -659,7 +669,7 @@ export function QuestionCard({ question, position, answer, texts, view, last, gu
     </div>
     {/* 답을 고르면 안내는 숨기되 자리는 남겨 카드 높이(페이지 끝의 스크롤 위치)가 바뀌지 않게 한다. */}
     <p id={`${ids.card}_need`} className={styles.flow_need} data-hidden={!!answer} aria-hidden={!!answer}>답을 고르면 다음으로 갈 수 있어요. 바로 확인할 수 없으면 ‘확인할게요’나 ‘모름’을 골라도 돼요.</p>
-    {status}
+    {footer}
   </div>
   <EvidencePanel guide={guide_view} open={evidence_open} close={close_evidence} /></>;
 }
@@ -1213,7 +1223,10 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     set_load({ status: "loading" });
   }
   const save_line = <SaveBar account={account} load={load} state={save_state} country={country} retry={resolve_save} recheck={recheck} />;
-  const account_note = <AccountNote account={account} />;
+  const facts_question = stage === "traits" ? question?.id : undefined;
+  const product_facts = <ProductFacts key={stage === "traits" ? `${product.code}:${country.code}:${facts_question ?? ""}` : undefined} product={product}
+    answers={answers} href={href} country={country} question_id={facts_question} />;
+  const card_footer = <>{product_facts}<AccountNote account={account} /></>;
   // 지금 답·준비 완료 체크·국가로 저장한 상태만 ‘저장됨’·‘실패’로 보인다. 답이나 체크를 바꾸면 다음 저장은 새 이력이다.
   const result_now = result_for(result_save, country.code, result_key);
   // 제목 입력은 연 국가에서, 저장할 수 있을 때만 보인다(저장 중·막힘·계정 없음이면 닫힌 것으로 본다).
@@ -1290,8 +1303,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
           <button type="button" id={ids.hs_next} className={styles.primary} data-flow="hs_next"
             onClick={() => (questions.length ? choose_step("traits", true, true) : go(next_from_hs(flow, questions, next_id, answers)))}>{questions.length ? "다음 · 제품 특성" : "다음 · 체크리스트"}</button>
         </div>
-        <ProductFacts product={product} answers={answers} href={href} country={country} />
-        {account_note}
+        {card_footer}
       </div>
       {/* 후보 목록은 카드 밖, 카드 바로 아래 전체 너비. 카드 안 버튼(제품 관리·다음)은 펼쳐도 같은 자리다. */}
       {hs_list_key && product.hs6 && catalog &&
@@ -1309,11 +1321,11 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         set_input={change_input}
         guide={guide?.country === country.code && guide.id === question.id}
         previous={() => go(previous_question(card_flow, questions, sg))} next={() => go(next_question(card_flow, questions, answers, next_id))} waiting_next={waiting_next}
-        status={account_note} /> : !view_flow ? <QuestionWaitingCard status={account_note} /> : <div className={styles.card}>
+        footer={card_footer} /> : !view_flow ? <QuestionWaitingCard footer={card_footer} /> : <div className={styles.card}>
         <h3 id={ids.card_title} tabIndex={-1} className={styles.card_title}>{product.parts.length ? "제품의 확인값을 반영했어요" : "등록된 구성품이 없습니다"}</h3>
         <p className={styles.note}>{product.parts.length ? "제품 관리에서 확인한 값으로 충분해 추가 질문 없이 ③ 체크리스트에서 결과를 볼 수 있어요."
           : "구성품 정보가 필요한 항목은 판정 대기로 두고 기본 서류를 확인할 수 있어요."}</p>
-        {account_note}
+        {card_footer}
       </div>}
     </section>}
 
@@ -1339,7 +1351,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
         evidence={{ current: evidence_now, open: evidence_open.open, opening: evidence_open.opening, notice: evidence_notice,
           ...(store && evidence_load === "failed" ? { reload: reload_evidence } : {}),
           ...(evidence_ready ? { attach: attach_evidence, detach: detach_evidence, removal: removal_now, retry: retry_evidence, pending: evidence_pending } : {}) }}>
-        <ProductFacts product={product} answers={answers} href={href} country={country} />
+        {product_facts}
       </ChecklistResult>
     </section>}
   </>;

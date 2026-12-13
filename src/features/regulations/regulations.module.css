@@ -365,9 +365,27 @@
 .facts dt { color: var(--reg_muted); }
 .facts dd { margin: 0; color: var(--reg_ink); font-weight: 580; }
 .parts, .candidates { display: grid; list-style: none; padding: 0; margin: 0; }
-.parts { margin-block: .65rem; gap: .55rem; }
+.parts { margin-block: .65rem; gap: .55rem; overflow-wrap: anywhere; }
 .parts li { padding-inline-start: .75rem; border-left: 2px solid var(--reg_line); }
 .parts li span, .parts li p { font-size: .79rem; color: var(--reg_muted); }
+.parts li[aria-current="true"] {
+  padding: 10px .75rem;
+  border-left-color: var(--reg_green);
+  border-radius: 0 7px 7px 0;
+  background: #edf5f0;
+  color: var(--reg_ink);
+}
+.parts li .current_part_label {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--reg_green);
+  color: white;
+  font-size: .72rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
 .candidates li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--reg_line); }
 .candidates li:first-child { border-top: 1px solid var(--reg_line); }
 .candidates li strong { font-size: .85rem; font-weight: 640; }
