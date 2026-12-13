@@ -243,12 +243,12 @@ test("화면 연결: 미리보기가 첫 화면이고, 자리만 옮기며, 대�
   const panes = readFileSync(new URL("../src/features/certificates/coa_panes.tsx", import.meta.url), "utf8");
   assert.match(panes, /const \[preview, set_preview\] = useState\(true\);/, "미리보기가 먼저");
   assert.match(panes, /if \(blocks\.length > 0\) set_preview\(true\);/, "번역본이 새로 생기면 다시 미리보기부터");
-  assert.match(panes, /move_only\s+on_open=\{open_in_edit\}/);
+  assert.match(panes, /on_output_fix=\{on_output_fix\}\s+move_only\s+\/>/);
+  assert.doesNotMatch(panes, /on_open=\{/, "두 번 눌러 수정 화면으로 가는 것은 뺐다 (2026-12-13 담당자 요청)");
   assert.doesNotMatch(panes, /tones=\{/, "문서 화면에 대조 색을 넘기지 않는다");
   assert.match(panes, /if \(move_only && edit\.kind === "text"\) \{\s+const before = place_text\(blocks_live\.current, now\.place\);\s+if \(before === null \|\| !only_moved\(before, edit\.text\)\) return refuse\(\);/, "글자가 바뀌는 고침은 저장 전에 막는다");
   assert.match(panes, /if \(move_only\) return on_note\?\.\(move_only_note\);/, "붙여넣기");
   assert.match(panes, /addEventListener\("beforeinput"/);
-  assert.match(panes, /addEventListener\("dblclick"/);
   assert.doesNotMatch(panes, /<span className=\{styles\.check_bar\}>\{check_line\}<\/span>/, "문서 화면에는 대조 줄이 없다");
   assert.match(panes, /document\.dispatchEvent\(new CustomEvent\(jump_missed, \{ detail: key \}\)\)/, "[바로 가기]: 편집 화면이 아니면 바꾼 뒤 그 칸으로");
   // 색은 미리보기 틀 안에 넣는 모양일 뿐, 내보내는 문서(print_html)에는 없다

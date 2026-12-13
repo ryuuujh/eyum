@@ -1156,7 +1156,7 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       if (!el || !block || text === null) return stop_edit();
       if (linear_text(el) !== shown_prefix(block) + text) {
         stop_edit();
-        on_note?.("이 줄은 여기서 옮길 수 없습니다 · 두 번 눌러 [번역문 수정]에서");
+        on_note?.("이 줄은 여기서 옮길 수 없습니다 · [번역문 수정]에서");
         return;
       }
       on_note?.(el.closest("[data-tone]") ? tone_note : "");
@@ -1237,7 +1237,7 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       event.preventDefault();
       on_note?.(move_only_note);
     },
-    /** 두 번 누르기: 편집 화면의 그 칸으로 */
+    /** 두 번 누르기: 편집 화면의 그 칸으로 — 2026-12-13 담당자 요청으로 번역본 칸은 on_open을 넘기지 않아 아무 일도 하지 않는다 (낱말 고르기 같은 브라우저 기본 동작 그대로) */
     open(index: number, event: MouseEvent) {
       const target = event.target as Element | null;
       const wrap = target?.closest?.<HTMLElement>("[data-b]");
@@ -3865,7 +3865,6 @@ export function TranslationPane({
             on_note={set_tool_note}
             on_output_fix={on_output_fix}
             move_only
-            on_open={open_in_edit}
           />
         </div>
         </>
