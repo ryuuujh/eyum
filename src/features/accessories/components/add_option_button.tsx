@@ -44,9 +44,10 @@ export function AddOptionButton({ id, name, first, current }: { id: string; name
     <>
       <button type="button" onClick={show} className={cx("whitespace-nowrap rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:border-primary hover:text-primary")}>+ 옵션</button>
       {open && (
-        <Modal title={`${name}에 옵션 추가`} onClose={() => !pending && setOpen(false)}>
+        <Modal title={`${name}에 옵션 추가`} wide={first} onClose={() => !pending && setOpen(false)}>
           <p className={cx("mb-4 text-sm text-slate-600")}>재질이나 크기가 달라 HS가 달라질 수 있으면 옵션으로 나눔. 옵션마다 HS를 따로 정함.</p>
-          <div className={cx("space-y-3")}>
+          {/* 12/13 채채: 세로로 길어 스크롤이 생김 → 처음 나눌 때는 넓은 창에 두 칸을 나란히 */}
+          <div style={{ display: 'grid', gap: 12, alignItems: 'start', gridTemplateColumns: first ? 'minmax(0, 2fr) minmax(0, 3fr)' : 'minmax(0, 1fr)' }}>
             {first && (
               <div className={cx(`${box} bg-slate-50`)}>
                 <div className={cx("text-sm font-bold text-slate-800")}>① 이미 등록한 {name}</div>

@@ -1009,7 +1009,6 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
   const waiting_next = !!pick_waiting && !other_open && needs_pick(card_flow, questions, answers);
   // 제목과 그 아래 안내. ③의 미답 질문 버튼은 제목 글자만 쓰고 안내·링크는 넣지 않는다.
   const title_of = (item: Question): TitleView => question_title(item, input, chosen, chosen_id, product);
-  const answered = questions.length - unanswered.length;
   // 증숙 여부: 제품 관리 확인값이 있으면 그 값(가공 상태 후보에만 사용)
   // steam: 증숙 질문 옆 가공 상태 후보에 쓰는 구성품 전체의 증숙 답(#23, steam_answer).
   const finding = question_finding(country, product, answers, texts);
@@ -1314,7 +1313,7 @@ export function RegulationReview({ country, product, active, reload_detail, sg_v
     {stage === "traits" && <section id={sections.traits.id} className={styles.review_section} aria-labelledby={`${sections.traits.id}_title`}>
       <SectionHead section={sections.traits} notice={save_line}>
         {/* 탭에서 뺀 ② 상태(2026-12-06 3안): 질문이 있으면 답변 수, 없으면 ‘추가 질문 없음’. 첫 질문을 고르는 중이면 아래 카드가 알린다. */}
-        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state data-head-badge>{questions.length ? `답변 ${answered}/${questions.length}` : "추가 질문 없음"}</span>
+        <span className={unanswered.length ? styles.badge_pending : styles.badge_confirmed} data-traits-state data-head-badge>{questions.length ? (unanswered.length ? `미답 ${unanswered.length}개` : "답변 완료") : "추가 질문 없음"}</span>
       </SectionHead>
       {question ? <QuestionCard question={question} position={`질문 ${position.no}/${position.total}`} answer={answers[question.id]} texts={texts}
         view={title_of(question)} last={is_last_question(card_flow, questions, answers, next_id)} finding={finding}

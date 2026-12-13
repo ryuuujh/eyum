@@ -50,24 +50,27 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
     <PageHead title="제품 관리" desc="체크한 제품과 부속물품만 서류 등 다른 탭에서 선택 가능"
       actions={<>
         <HsVersionBox />
-        {trashed > 0 && <Link href="/products/trash" className={kit_button_class('secondary')}>휴지통 {trashed}</Link>}
-        <Link href="/products/new" className={kit_button_class('primary')}>+ 새 제품 등록</Link>
       </>} />
     {/* 12/9: 운영 모드인데 DB 설정이 빠졌으면 예시 제품이 보이고 저장은 막힌다는 걸 맨 위에 알린다 */}
     {sample_write_blocked() && <p role="alert" style={{ margin: '0 0 1rem', padding: '0.625rem 0.75rem', border: '1px solid #f1c27d', borderRadius: '0.375rem', background: '#fff7e6', color: '#8a4b00', fontSize: '0.875rem', fontWeight: 600 }}>지금 보이는 제품은 예시 데이터. {SAMPLE_WRITE_BLOCKED}</p>}
     <section className={cx("k_card")}>
       <div className={cx("mb-3 flex items-center gap-2")}>
         <h2 className={cx("text-base font-bold")}>제품</h2><CountPill>{rows.length}개</CountPill>
+        {/* 12/13 채채: 휴지통 · 새 제품 등록은 제품 상자 안 오른쪽 (제목 줄에는 공식 HS 코드표만) */}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+          {trashed > 0 && <Link href="/products/trash" className={kit_button_class('secondary')}>휴지통 {trashed}</Link>}
+          <Link href="/products/new" className={kit_button_class('primary')}>+ 새 제품 등록</Link>
+        </div>
       </div>
       {failed ? <p role="alert" className={cx(ui.note)}>{failed}{need_login && <RefreshOnLogin />}</p> : (
       <div className={cx("overflow-x-auto")}>
         <table className={cx("w-full min-w-[640px] text-sm")}>
           <thead className={cx("bg-slate-50 text-left text-slate-500")}>
             <tr>
-              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능"><ExportSelectionBulk kind="product" label="수출" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} /></th>
+              <th className={cx("px-4 py-3 font-medium")} title="체크한 제품만 다른 탭(서류 등)에서 선택 가능"><ExportSelectionBulk kind="product" label="" rows={products.map((product) => ({ id: product.code, selected: product.export_selected }))} /></th>
               <th className={cx("px-4 py-3 font-medium")}>제품</th>
-              <th className={cx("px-4 py-3 font-medium text-right")}>내용량</th>
-              <th className={cx("px-4 py-3 font-medium")}>구성품</th>
+              <th className={cx("px-4 py-3 font-medium text-right")} style={{ paddingRight: 28 }}>내용량</th>
+              <th className={cx("px-4 py-3 font-medium")} style={{ paddingLeft: 28 }}>구성품</th>
               <th className={cx("px-4 py-3 font-medium")}>남은 할 일</th>
               <th className={cx("px-4 py-3 font-medium")}>수정일</th>
               <th className={cx("px-4 py-3")} />
@@ -81,8 +84,8 @@ export default async function ProductsPage({ searchParams }: WorkspacePageProps)
                   <Link href={`/products/${p.code}`} className={cx("font-semibold text-primary hover:underline")}>{p.name_ko}</Link>
                   {p.name_en && <div className={cx("text-xs text-slate-500")}>{p.name_en}</div>}
                 </td>
-                <td className={cx("px-4 py-3 text-right")}>{p.net_content_value ? `${p.net_content_value}${p.net_content_unit ?? ''}` : '—'}</td>
-                <td className={cx("px-4 py-3")}>{components}개</td>
+                <td className={cx("px-4 py-3 text-right")} style={{ paddingRight: 28 }}>{p.net_content_value ? `${p.net_content_value}${p.net_content_unit ?? ''}` : '—'}</td>
+                <td className={cx("px-4 py-3")} style={{ paddingLeft: 28 }}>{components}개</td>
                 <td className={cx("px-4 py-3")}>
                   {total === 0 ? <span className={cx("text-slate-400")}>—</span> : <span className={cx("font-semibold")}>{total}개</span>}
                   {total > 0 && parts.length > 0 && <span className={cx("ml-2 text-xs text-slate-500")}>({parts.map(([k, n]) => `${k} ${n}`).join(' · ')})</span>}

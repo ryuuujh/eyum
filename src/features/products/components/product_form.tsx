@@ -453,7 +453,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
       <PageHeader title={header.title} back={{ ...header.back, onNavigate: (event) => {
         if (pending || saved_draft.dirty) event.preventDefault();
         if (!pending && saved_draft.dirty) set_leave_open(true);
-      } }} titleAction={<button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSmallSecondary)}>자료 올리기</button>} />
+      } }} actions={<button type="button" onClick={() => setUpload(true)} className={cx(ui.btnSecondary)}>자료 올리기</button>} />
       {leave_open && <Modal title="저장하지 않고 나가시겠습니까?" onClose={() => set_leave_open(false)}>
         <p className={cx("text-sm text-slate-700")}>입력 내용은 제품에 저장되지 않음. 임시 저장본은 이 브라우저에서 이어서 사용 가능.</p>
         <div className={cx("mt-5 flex justify-end gap-2")}>

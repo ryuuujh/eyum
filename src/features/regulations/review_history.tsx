@@ -16,6 +16,7 @@
 //     저장한 결과 한 건만 지운다. 진행 초안·준비 완료 체크·증빙 파일은 그대로라 같은 파일을 가리키는 다른 이력의 증빙도 계속 열린다.
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { countries, workspace_href, type Country } from "@/lib/workspace_navigation";
 import { ChecklistView, type ChecklistFilter, type EvidenceActions } from "./checklist_result";
 import { useEvidenceOpen } from "./use_evidence_open";
@@ -353,6 +354,8 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       </div> : detail ? <div className={styles.history_body} data-history-detail={detail.summary.id}>
         <div className={styles.history_title_row}>
           <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
+          {/* 2026-12-14(채주현, 전체 UI 22차): [준비 상태 수정]·[새 이력으로 저장]·[취소]를 이 제목 줄 단추들과 한 줄에 둔다(ArchivePreparation이 여기로 portal) */}
+          <span id="history_detail_tools" className={styles.history_tools} />
           {detail.status === "ready" && <button type="button" className={styles.history_print} data-history-print
             onClick={() => print(detail.summary)}>PDF 출력</button>}
           {detail.version && (detail.status === "ready" || detail.summary.owner_id === account.user_id) && <button type="button" className={styles.history_delete} data-history-delete
@@ -473,6 +476,9 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
 }) {
   const mine = summary.owner_id === store.user_id;
   const [editing, set_editing] = useState(false);
+  // 제목 줄의 단추 자리. 자리를 못 찾으면(시험·인쇄 등) 원래 자리에 그린다
+  const [tool_slot, set_tool_slot] = useState<HTMLElement | null>(null);
+  useEffect(() => { queueMicrotask(() => set_tool_slot(document.getElementById("history_detail_tools"))); }, []);
   const [edits, set_edits] = useState(new Map<string, boolean>());
   const [files, set_files] = useState(new Map<string, File>());
   const [file_errors, set_file_errors] = useState(new Map<string, string>());
@@ -591,12 +597,13 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
     ? { ...evidence, attach: (item, file) => team_change(item.entry, file) }
     : editing ? { ...evidence, attach: (item, file) => choose_file(item.entry, file),
         selection: { files, errors: file_errors, cancel: entry => choose_file(entry) } } : evidence;
-  return <>
-    {mine ? <div className={styles.actions}>{editing ? <>
+  const edit_tools = <div className={styles.actions} data-history-edit-tools>{editing ? <>
+      <small>변경한 서류 {changed_count}건</small>
       <button type="button" disabled={busy || !changed_count} onClick={copy}>새 이력으로 저장</button>
       <button type="button" disabled={busy} onClick={cancel_edit}>취소</button>
-      <small>변경한 서류 {changed_count}건</small>
-    </> : <button type="button" disabled={copying} onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>
+    </> : <button type="button" disabled={copying} onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>;
+  return <>
+    {mine ? (tool_slot ? createPortal(edit_tools, tool_slot) : edit_tools)
       : <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
     {mine && editing && <p className={styles.note}>체크한 내용과 첨부·교체한 파일은 새 이력에만 저장돼요. 원본은 그대로 유지돼요.</p>}
     {(busy || copying) && <p role="status">저장 중…</p>}
@@ -616,7 +623,7 @@ export function SavedResult({ snapshot, filter, set_filter, evidence, set_ready 
   set_ready?: (entry: string, value: boolean) => void;
 }) {
   return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} evidence={evidence} set_ready={set_ready} archived>
-    <details className={styles.evidence} open>
+    <details className={styles.evidence}>
       <summary>검토에 사용한 답변</summary>
       {snapshot.answers.length ? <ul className={styles.parts}>{snapshot.answers.map((item, index) => <li key={index} data-saved-answer>
         <strong data-saved-question>{item.question}</strong> <span data-saved-label>{item.part && item.topic ? item.topic : item.label}</span>

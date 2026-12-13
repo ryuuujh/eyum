@@ -5,6 +5,7 @@ import { MaterialReviewText } from './material_review_text';
 import { known_names_of } from '@/features/products/scope';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { cx, ui } from '@/components/ui';
+import { AiBusy } from '@/components/ui/kit';
 import { prepare_material, read_material } from '@/features/products/save';
 import type { Change } from '@/features/products/change';
 import { amount_from_text, NEW_COMP_PREFIX } from '@/features/products/apply_changes';
@@ -693,9 +694,9 @@ export function BatchFlow({ target, files, scope, prepared, onPrepared, applyLab
       <div className={cx("mt-4 flex items-center justify-between gap-3")}>
         <button onClick={onBack} className={cx("text-sm text-slate-500 hover:underline")}>{scope ? '← 자료 다시 고르기' : '← 종류별로 올리기'}</button>
         <div className={cx("flex items-center gap-3")}>
-          {flagged > 0 && <span className={cx("text-xs text-amber-700")}>확인 필요 {flagged}개</span>}
+          {pending ? <AiBusy text="AI가 자료 읽는 중" /> : flagged > 0 && <span className={cx("text-xs text-amber-700")}>확인 필요 {flagged}개</span>}
           <button disabled={pending || preparing || needs_product || sendable.length === 0} onClick={send} className={cx(ui.btnPrimary)}>
-            {pending ? 'AI가 읽는 중…' : preparing ? '가리는 중…' : `확인한 ${sendable.length}개 읽기`}
+            {preparing && !pending ? '가리는 중…' : `확인한 ${sendable.length}개 읽기`}
           </button>
         </div>
       </div>

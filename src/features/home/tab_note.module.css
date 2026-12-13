@@ -920,3 +920,51 @@
   font-size: .6875rem;
   font-weight: 700;
 }
+
+/* ---- 12/13 14차: 탭 메모 [전체 보기] 창 키우기 (채채: 작아서 한눈에 안 들어옴) ----
+   폭 20 → 30rem, 목록 높이 16 → 26rem(화면이 낮으면 화면 높이에 맞춤). 줄은 다른 화면의 안쪽 칸 규격(회색 #f1f2f1, 모서리 14),
+   메모 글 14 · 칩 줄 12 · 아이콘 28. 메모 쓰는 창(작은 창)은 그대로 */
+.panel[data-pane="list"] {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1rem 1.125rem 1.125rem;
+  border: 0;
+  border-radius: 1.25rem;
+}
+
+.panel[data-pane="list"] .head {
+  margin-bottom: .75rem;
+}
+
+.panel[data-pane="list"] .head h2 {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.panel[data-pane="list"] .list {
+  gap: .5rem;
+  max-height: min(26rem, calc(100vh - 12rem));
+}
+
+.panel[data-pane="list"] .item {
+  padding: .625rem .75rem .6875rem;
+  border-radius: .875rem;
+  background: #f1f2f1;
+}
+
+.panel[data-pane="list"] .meta {
+  gap: .375rem;
+  margin-bottom: .25rem;
+  font-size: .75rem;
+}
+
+.panel[data-pane="list"] .text {
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.panel[data-pane="list"] .icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+}

@@ -29,8 +29,8 @@
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: 2.25rem;    /* 12/13: 알림 종과 같은 크기 */
+  height: 2.25rem;
   border-radius: 50%;
   background: var(--color_primary_tint);
   color: var(--color_primary);
@@ -108,7 +108,7 @@
 .menu {
   position: fixed;
   z-index: 60;
-  width: 13.5rem;
+  width: 16rem;      /* 12/13: '비밀번호 바꾸기'가 두 줄로 꺾여 넓힘 (전 13.5rem) */
   max-width: calc(100vw - 1rem);
   padding: var(--space_2);
   border-radius: .875rem;
@@ -139,6 +139,7 @@
   width: 100%;
   min-height: 2.25rem;
   padding: 0 .625rem;
+  white-space: nowrap;
   border: 0;
   border-radius: var(--space_2);
   background: transparent;

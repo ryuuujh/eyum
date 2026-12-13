@@ -320,3 +320,14 @@
 .workspace .missing_group { border-color: #a3382c; }
 .check_badge_todo { border-color: #e7b4ae; background: #fcecec; color: #a3382c; }
 .check_badge_done { border-color: #cfdccf; background: #e6efe7; color: #38643f; }
+
+/* ============ 캔버스 배치 (12/13 18차) ============
+   제품 탭 줄 · 왼쪽 카드 머리(제목 + 입력 초기화) · 미리보기 카드 머리(포장 구분 + 내보내기) · 제목 줄 [이전 작업] */
+.top_row { min-height: 0; margin-bottom: 14px; }
+.card_head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.card_title { margin: 0; color: #1c211f; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+.preview_head { margin-bottom: 14px; }
+.preview_head > .toolbar { flex-wrap: wrap; margin: 0; }
+.works_btn { margin-left: 8px; display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.works_btn:hover:not(:disabled) { border-color: #38643f; color: #38643f; }
+.workspace > .works_panel { margin-bottom: 14px; background: #fff; border-radius: 24px; padding: 18px 20px; }

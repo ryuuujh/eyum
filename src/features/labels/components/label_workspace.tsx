@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { load_options, load_product, type ProductOption, type MappedProduct } from '../adapters/product_api';
 import { draft_key, source_signature, generate_draft, edit_draft, carry_edits, restored_entry, type LabelDraft } from '../services/label_generator';
 import { review_ingredients } from '../services/ingredient_review';
@@ -86,6 +87,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const resumed=useRef(false);
   // 최초 이어받기(포장 처음 전환)로 입력을 복사해 온 포장 키. 이후 포장별로 따로 관리된다는 안내에 쓴다.
   const [works,set_works]=useState<WorkSummary[]|null>(null); // null이면 [이전 작업] 목록 닫힘
+  // 2026-12-13(18차): [이전 작업] 단추를 화면 제목 줄 자리(#top_bar_tools)에 둔다. 자리가 없으면 원래 자리(미리보기 아래)에 남는다.
+  const [tool_slot,set_tool_slot]=useState<HTMLElement|null>(null);
+  useEffect(()=>{queueMicrotask(()=>set_tool_slot(document.getElementById('top_bar_tools')));},[]);
   const [dirty,set_dirty]=useState<Record<string,boolean>>({}); // 저장 후 바뀐 내용이 있는 초안 키
   // 12/8 추가 보완(40): 작업 키별로 마지막에 저장된 내용의 지문. 저장과 무관한 때 번역 결과 등으로 화면의 저장 대상이 달라졌는지 비교한다(저장본을 불러온 직후엔 기록 없음).
   const [saved_fp,set_saved_fp]=useState<SavedFingerprints>({});
@@ -739,13 +743,16 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
               <button type="button" className={styles.btn_small} aria-label={`${w.product_name} ${saved_time(w.saved_at)} 기록 지우기`} onClick={()=>delete_work(w.id)}>지우기</button>
             </li>)}</ul>:<p className={styles.muted}>이 수출국으로 저장한 작업이 없습니다.</p>;})()}
         </div>;
+  const works_button=<button type="button" className={`${styles.btn_small} ${styles.works_btn}`} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>;
   return <div className={styles.workspace}>
-    {/* 2026-12-11(최유진, 담당자 요청): 포장 구분·[내보내기] 줄을 미리보기 위에서 제품 탭 줄 오른쪽으로 올렸다. */}
-    <div className={styles.top_row}>
-      {!single_product&&<ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
-        on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>}
-      <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked&&!source_conflicts.length} on_pdf_actual={part=>{if(!key)return;set_actual_open({part,key});set_actual_checks(empty_actual_checks());set_actual_checked_key(null);set_actual_problem([]);}}/>
-    </div>
+    {/* 2026-12-11(최유진, 담당자 요청): 포장 구분·[내보내기] 줄을 미리보기 위에서 제품 탭 줄 오른쪽으로 올렸다.
+        2026-12-13(채주현, 전체 UI 통일 18차): 캔버스 배치대로 포장 구분·[내보내기]는 미리보기 카드 머리로, [이전 작업]은 화면 제목 줄(#top_bar_tools)로 옮겼다. 동작은 그대로다. */}
+    {tool_slot&&country_code?createPortal(works_button,tool_slot):null}
+    {!single_product&&<div className={styles.top_row}>
+      <ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
+        on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>
+    </div>}
+    {works_panel}
     {!country_code&&<p className={styles.notice}>상단에서 수출국을 선택해 주세요.</p>}
     {/* 2026-12-13(feature_spec §124): 근거 자료 변경 알림 상세 — 처리 안 된 알림이 있을 때만 한 줄로 보인다. */}
     {country_code&&<LawNoticePanel country={country_code}/>}
@@ -757,7 +764,11 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           {/* 12/3 화면 정리(PM): 요약 줄·입력 접힘·생산분 전환·생산분 입력 검토(검토 사항의 "생산분·책임사업자"와 중복)를 없애고 입력칸을 바로 보여 준다. */}
           {/* 2026-12-11(최유진, 담당자 요청): 카드 제목은 화면에서 빼고(화면 읽기용 제목만 유지),
               [입력 초기화]는 카드 맨 아래 오른쪽으로 옮겼다. */}
-          <h2 id="label_production_title" className={styles.visually_hidden}>라벨 입력</h2>
+          {/* 2026-12-13(채주현, 18차): 캔버스 배치대로 카드 머리에 제목 '라벨 필수 사항'과 [입력 초기화]를 다시 보인다. */}
+          <div className={styles.card_head}>
+            <h2 id="label_production_title" className={styles.card_title}>라벨 필수 사항</h2>
+            <button type="button" className={styles.btn_small} disabled={!contexts[key]} onClick={reset_production}>입력 초기화</button>
+          </div>
           {incomplete_context&&<p className={styles.warn}>생산분 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.</p>}
           {/* 2026-12-13(담당자 결정): 다른 포장 입력을 이어받았다는 안내 문장을 뺐다. 이어받기 동작(처음 포장을 바꿀 때 한 번 복사)은 그대로다. */}
           <ProductionForm value={context} lot_problem={lot_problem} date_period={selected?.date_period} extra={area_input&&area_key&&<div className={styles.area_group}>{/* 2026-12-11(담당자 요청): 라벨 부착 면적·분리 출력 면적을 한 묶음으로 — 좁은 화면에서도 둘이 함께 줄을 바꾼다. */}<div className={`${styles.field} ${styles.area_field}`}>
@@ -804,7 +815,6 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
             {note_on&&<textarea className={styles.phrase_input} aria-label="주의 문구" lang={country_code==='fr'?'fr':'en'} value={note_text} disabled={blocked||stale} onFocus={()=>set_note_focus(true)} onBlur={()=>{set_note_focus(false);request_note();}}
               placeholder="예: 개봉 후 즉시 섭취, 가열 시 화상 주의 등" onChange={e=>apply_preview_edit('precaution',e.target.value)}/>}
           </div>}
-          <div className={styles.card_foot}><button type="button" className={styles.btn_small} disabled={!contexts[key]} onClick={reset_production}>입력 초기화</button></div>
         </section>}
         {/* 12/3 박진혁: "필수 문구" 카드 제거. 문구 수정은 라벨 미리보기 직접 수정(편집 팝업)으로, 수치·단위는 제품 관리에서 고친다.
             카드의 상태 배지·i 설명(검토 사유·자동 생성 원본·한국어 뜻·비교 근거·모의 번역 원문)은 편집 팝업·툴팁·라벨 검토 결과로 옮겼다. */}
@@ -812,6 +822,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
       <div className={styles.right}>
         {/* 12/3 화면 정리(PM): 라벨은 흰 카드 없이 바로 배치. 라벨 아래 오른쪽에 [이전 작업]·[임시저장]·[저장]. */}
         <h2 className={styles.visually_hidden}>라벨 미리보기 ({pack==='unit'?'개별포장':'외박스'})</h2>
+        <div className={styles.preview_head}>
+          <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked&&!source_conflicts.length} on_pdf_actual={part=>{if(!key)return;set_actual_open({part,key});set_actual_checks(empty_actual_checks());set_actual_checked_key(null);set_actual_problem([]);}}/>
+        </div>
         {!draft?<div className={styles.empty_sheet}>{!country_code?'상단에서 수출국 선택 필요':options&&!options.length?'수출 대상 제품 없음':error||list_error?'제품을 불러오지 못함':'제품 불러오는 중'}</div>
           :stale?<><p role="alert" className={styles.warn}>{source_changed?<>제품 관리 값이 바뀌었는데 저장 당시 자동 초안이 없어 어느 줄이 바뀌었는지 비교할 수 없습니다. 아래는 저장 당시 미리보기이며 최신 제품 관리 값으로 검증된 라벨이 아닙니다(저장·출력은 막혀 있어요). 직접 고친 문구는 자동으로 바꾸지 않았습니다. <button type="button" className={styles.btn_small} onClick={refill}>새 값으로 다시 채우기</button></>:'라벨 필수 사항 입력 상태 확인 불가 · 입력 초기화 후 재입력'}</p>{source_changed&&<div id="label_print_source" aria-label="저장 당시 미리보기(최신 값으로 검증되지 않음)"><LabelSheet key={`old-${key??''}`} rows={without_date(draft.rows)!} country_code={country_code} nutrition={null}/></div>}</>
           :<>{source_conflicts.length>0&&<p role="alert" className={styles.warn}>제품 관리 값 변경 줄에 직접 수정 문구 있음: {source_conflicts.join(', ')}. 새 값과 일치 확인 후 해당 줄 재수정 또는 원본 복원 전까지 저장·출력 불가 · 직접 수정 문구는 자동 변경 안 함</p>}<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
@@ -819,7 +832,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
             checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}/></div></>}
         {country_code&&<div className={styles.sheet_actions}>
           <span role="status" className={styles.muted}>{status_text}</span>
-          <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>
+          {!tool_slot&&works_button}
           <button type="button" className={styles.btn_outline} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0} title={can_save?undefined:(works_view?.notice||'로그인 시 계정에 임시저장 가능')} onClick={()=>void save_work('temp')}>임시저장</button>
           <button type="button" className={styles.btn_fill} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked} title={!can_save?(works_view?.notice||'로그인 시 계정에 저장 가능'):missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:final_gate.length?final_blocker_message(final_gate):undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
         </div>}
@@ -841,7 +854,6 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
               <button type="button" className={styles.btn_small} onClick={()=>set_actual_open(null)}>취소</button>
             </div>
           </form>;})()}
-        {works_panel}
         {/* 12/3 PM: 영양표·출력 영역과 "자동 생성 원본 및 수정 내용 비교" 카드 삭제. 원본은 필수 문구 i 설명에 표시. 출력 모델·PDF 서비스 코드는 그대로. */}
       </div>
     </div>

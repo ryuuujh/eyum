@@ -746,3 +746,181 @@ h1, h2, p {
   font-family: var(--frame_font);
   font-size: .875rem;
 }
+
+/* ============ 사이드바 접기 · 펴기 이어 보이기 (12/13 9차) ============
+   접어도 위 여백 · 머리 줄 높이를 그대로 둬 메뉴 아이콘이 같은 높이에 남고, 폭은 부드럽게 바뀐다 */
+@media (min-width: 801px) {
+  .app_shell {
+    transition: grid-template-columns .2s ease;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) {
+    padding: 1.25rem .5rem .875rem;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) .sidebar_header {
+    padding: 0 0 1.125rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app_shell {
+    transition: none;
+  }
+}
+
+/* ============ 드롭다운 공통 모양 (12/13 10차) ============
+   칸: 높이 38 · 모서리 10 · 옅은 테두리. 펼친 목록: 브라우저 기본 회색 목록 대신 둥근 흰 상자(모서리 14) + 줄마다 모서리 8, 고른 줄은 연초록
+   (HOME · CoA가 이미 쓰는 방식과 같은 appearance: base-select. 이를 아는 크롬 · 엣지 최신에서만 목록이 바뀌고, 나머지는 전처럼 기본 목록).
+   모두 :where(우선순위 0)라 탭 CSS가 따로 정한 값(HOME · CoA 목록 등)이 있으면 그 값이 이긴다. 동작 · 값은 그대로.
+   칸 배경에 꺾쇠를 직접 그리는 탭(규제 · CI/PL · 제품 관리)은 각 탭 CSS에서 ::picker-icon 을 숨긴다 */
+:where(select:not([multiple], [size])) {
+  height: 2.375rem;
+  padding: 0 .75rem 0 .875rem;
+  border: 1px solid #dcdedc;
+  border-radius: .625rem;
+  background-color: #fff;
+  color: #1c211f;
+  font-size: .8125rem;
+  cursor: pointer;
+}
+
+@supports (appearance: base-select) {
+  /* 탭 CSS의 appearance: none 보다 앞서야 목록 모양이 바뀐다 */
+  select:not([multiple], [size]), select:not([multiple], [size])::picker(select) {
+    appearance: base-select !important;
+  }
+
+  /* 기본 화살표(검은 세모) 대신 다른 칸과 같은 꺾쇠 */
+  :where(select:not([multiple], [size]))::picker-icon {
+    content: "";
+    flex: none;
+    width: .75rem;
+    height: .75rem;
+    margin-left: auto;   /* 글자 길이와 상관없이 칸 오른쪽 끝에 */
+    padding-left: .5rem;
+    box-sizing: content-box;
+    background-origin: content-box;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%231c211f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E") center / .75rem no-repeat;
+  }
+
+  .country_picker select::picker-icon {
+    display: none;   /* 제목 줄 국가 선택은 칸 배경에 꺾쇠를 그린다 */
+  }
+
+  :where(select:not([multiple], [size]))::picker(select) {
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    max-height: 20rem;
+    margin: .375rem 0;
+    padding: .375rem;
+    border: 0;
+    border-radius: .875rem;
+    background: #fff;
+    box-shadow: 0 12px 32px rgb(28 33 31 / .16), 0 0 0 1px #eceeed;
+    color: #1c211f;
+    font-family: "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+    font-size: .8125rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.4;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  :where(select:not([multiple], [size]) option) {
+    min-height: 2.25rem;
+    padding: 0 .75rem;
+    border-radius: .5rem;
+    background: transparent;
+    color: #1c211f;
+    font-size: .8125rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  :where(select:not([multiple], [size]) option)::checkmark {
+    display: none;
+  }
+
+  :where(select:not([multiple], [size]) option:is(:hover, :focus-visible)) {
+    background: #f1f2f1;
+    outline: none;
+  }
+
+  /* 공통 초점 테두리(파란 3px)는 목록 줄에서는 바탕색으로 대신한다 */
+  select:not([multiple], [size]) option:focus-visible {
+    outline: none;
+  }
+
+  :where(select:not([multiple], [size]) option:checked) {
+    background: #e6efe7;
+    color: #38643f;
+    font-weight: 700;
+  }
+
+  :where(select:not([multiple], [size]) option:disabled) {
+    color: #a3a8a5;
+    cursor: default;
+  }
+}
+
+/* ============ AI 처리 중 표시 공통 모양 (12/13 11차) ============
+   AI가 읽기 · 번역 · 분석 · 찾기를 하는 동안: 도는 고리(14) + 초록 글자 13/600 한 줄 (CoA 번역 진행 줄과 같은 모양).
+   data-block 이면 결과가 나올 자리에 놓는 상자(회색 안쪽 칸, 고리 24, 아래 줄에 작은 안내). 어느 탭이든 className="ai_busy" 로 쓴다
+   (부품: src/components/ui/kit AiBusy). 움직임 줄이기 설정이면 고리가 돌지 않는다 */
+.ai_busy {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  color: #38643f;
+  font-family: var(--frame_font, "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif);
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai_busy::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: .875rem;
+  height: .875rem;
+  border: 2px solid #c9dccb;
+  border-top-color: #38643f;
+  border-radius: 999px;
+  animation: ai_busy_spin .8s linear infinite;
+}
+
+.ai_busy small {
+  color: #5d6461;
+  font-size: .75rem;
+  font-weight: 400;
+}
+
+.ai_busy[data-block] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .625rem;
+  min-height: 7.5rem;
+  padding: 1.5rem;
+  border-radius: .875rem;
+  background: #f1f2f1;
+  font-size: .875rem;
+  text-align: center;
+}
+
+.ai_busy[data-block]::before {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-width: 3px;
+}
+
+@keyframes ai_busy_spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai_busy::before { animation: none; }
+}

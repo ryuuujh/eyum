@@ -4,6 +4,7 @@
 import { MaterialReviewText } from './material_review_text';
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { cx, ui } from '@/components/ui';
+import { AiBusy } from '@/components/ui/kit';
 import { Modal } from '@/components/ui/modal';
 import { next_manual_token } from '@/features/products/components/batch_flow';
 import { split_by_product } from '@/features/products/product_split';
@@ -229,7 +230,10 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
         </label>}
         <div className={cx("mt-4 flex items-center justify-between gap-3")}>
           <button onClick={() => { setClean(null); setChanges(null); }} className={cx("text-sm text-slate-500 hover:underline")}>← 자료 다시 고르기</button>
-          <button disabled={pending || !clean.trim() || (sections.length >= 2 && !selected_section)} onClick={() => send()} className={cx(ui.btnPrimary)}>{pending ? 'AI가 읽는 중…' : '확인한 1개 읽기'}</button>
+          <div className={cx("flex items-center gap-3")}>
+            {pending && <AiBusy text="AI가 자료 읽는 중" />}
+            <button disabled={pending || !clean.trim() || (sections.length >= 2 && !selected_section)} onClick={() => send()} className={cx(ui.btnPrimary)}>확인한 1개 읽기</button>
+          </div>
         </div>
       </div>
     );

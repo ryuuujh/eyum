@@ -198,7 +198,7 @@ function ReviewOverview({ snapshot, actions, archived }: {
   snapshot: ReviewSnapshot; actions?: ReactNode; archived?: boolean;
 }) {
   const { tasks, basis, reasons, classification_source: source, hs_notes } = snapshot;
-  const candidates = !!hs_notes?.length && <details className={styles.evidence} open>
+  const candidates = !!hs_notes?.length && <details className={styles.evidence}>
     <summary>검토 중인 HS 후보 {hs_notes.length}개</summary>
     <ul className={styles.hs_saved}>{hs_notes.map(note => <li key={note.code}>
       <strong>{format_sg_code(note.code)}</strong> {note.name}
@@ -208,9 +208,9 @@ function ReviewOverview({ snapshot, actions, archived }: {
   const info = <div className={result.layout}>
     <div>
       {archived && <>
-        <p className={styles.kicker}>{snapshot.country.name} 수출 검토 결과</p>
+        <p className={styles.kicker}>{snapshot.country.name} {snapshot.product.name} 수출 검토 결과</p>
         <h2>{remaining}</h2>
-        {snapshot.unanswered.length > 0 && <p className={styles.note}>아직 답하지 않은 제품 질문이 {snapshot.unanswered.length}개 있어요.</p>}
+        {snapshot.unanswered.length > 0 && <p className={styles.note}>미답 제품 질문 {snapshot.unanswered.length}개</p>}
       </>}
       {tasks.length ? <ol className={result.tasks}>{tasks.map((task) =>
         <li key={task.action}><span className={result.owner}>{task.owner}</span><strong>{task.action}</strong></li>
@@ -232,7 +232,7 @@ function ReviewOverview({ snapshot, actions, archived }: {
 
   return <>
     <div className={result.review_tools}>
-      <h2>{snapshot.country.name} 수출 검토 결과</h2>
+      <h2>{snapshot.country.name} {snapshot.product.name} 수출 검토 결과</h2>
       {actions && <div className={`${styles.actions} ${result.basis_actions}`}>{actions}</div>}
     </div>
     <details className={styles.evidence} data-review-overview>
@@ -274,10 +274,7 @@ export function ChecklistView({ snapshot, pending, filter, set_filter, actions, 
   const overlaps = filter_overlaps(rows);
   // 판정 대기 종류가 있는 국가(싱가포르)만 3구분 요약을 보인다. 예전 스냅샷(종류 없음)과 프랑스는 그대로.
   const split = checklist_split(rows);
-  const split_lists = split && <>
-    <SplitList kind="ready" title="현재 준비할 서류·확인 업무" rows={split.ready} empty="지금 답으로 필수로 정해진 항목이 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
-    <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
-  </>;
+  // 12/13 채채: ‘준비할 서류’ · ‘판정 대기’ 요약은 아래 표(필수 · 판정 대기 필터)와 겹쳐서 뺐다. 표에 없는 ‘추가 조사 필요’만 남긴다
   // 저장한 결과에 ‘준비 완료’ 기록이 없음(이 기능 이전의 이력): 체크할 항목이 있는데 어느 항목에도 기록이 없다.
   const ready_unrecorded = !set_ready && rows.some((row) => ready_items(row).length)
     && !rows.some((row) => row.ready !== undefined || row.documents?.some((doc) => doc.ready !== undefined));
@@ -325,14 +322,10 @@ export function ChecklistView({ snapshot, pending, filter, set_filter, actions, 
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
       <p className={archived ? styles.note : result.list_note}>{official_note(rows, official_label)}</p>
-      {set_ready && !archived && <p className={result.list_note} data-ready-note>묶음은 펼쳐서 서류별로 체크하고 증빙을 첨부하세요. 첨부해도 자동으로 완료되지 않으며, 체크해도 규제 판정은 그대로예요.{evidence?.notice ? ` ${evidence.notice}` : ""}
+      {set_ready && !archived && <p className={result.list_note} data-ready-note>묶음을 펼쳐 서류별 체크·증빙 첨부 · 첨부만으로 완료 처리 안 됨 · 체크해도 규제 판정은 그대로.{evidence?.notice ? ` ${evidence.notice}` : ""}
         {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
       {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 준비 상태 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요(‘기록 없음’).</p>}
       {split && <div className={result.group} data-checklist-split>
-        {archived ? split_lists : <details className={result.split_overview}>
-          <summary>준비할 서류와 판정 대기 항목 요약</summary>
-          {split_lists}
-        </details>}
         <SplitList kind="research" title="현재 수록한 규정 범위 밖이라 추가 조사 필요" rows={split.research} empty="" />
       </div>}
       {groups.map((group) => {

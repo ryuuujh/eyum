@@ -60,15 +60,16 @@ test('화면: 빨간 칸은 CI/PL 화면 .missing과 같음(테두리 #c62f2f·�
  assert.ok(!css.includes('.checked_field input:disabled')&&!css.includes('.date_toggle'));
 });
 
-test('화면: 분리 출력 면적은 접힘 없이 라벨 부착 면적 다음(오른쪽), "라벨 필수 사항" 제목 삭제·[입력 초기화]는 카드 아래',()=>{
+// 2026-12-13(채주현, 전체 UI 통일 18차): 캔버스 배치대로 카드 머리에 제목 "라벨 필수 사항"과 [입력 초기화]를 다시 둔다(12/11 배치를 되돌림).
+test('화면: 분리 출력 면적은 접힘 없이 라벨 부착 면적 다음(오른쪽), 카드 머리에 "라벨 필수 사항" 제목·[입력 초기화]',()=>{
  const ws=src('components/label_workspace.tsx');
  const a=ws.indexOf('>라벨 부착 면적 (mm)</span>'),b=ws.indexOf('<span>분리 출력 면적 (mm)</span>');
  assert.ok(a>0&&b>a&&!ws.includes('<details className={styles.area_parts}>'));
- assert.ok(!ws.includes('section_title}>라벨 필수 사항</h2>')&&ws.includes('className={styles.visually_hidden}>라벨 입력</h2>'));
- const foot=ws.indexOf('<div className={styles.card_foot}>'),form=ws.indexOf('<ProductionForm value={context}');
- assert.ok(foot>form&&ws.slice(foot,foot+200).includes('onClick={reset_production}>입력 초기화</button>'),'[입력 초기화]는 입력 아래');
+ assert.ok(ws.includes('<h2 id="label_production_title" className={styles.card_title}>라벨 필수 사항</h2>'));
+ const head=ws.indexOf('<div className={styles.card_head}>'),form=ws.indexOf('<ProductionForm value={context}');
+ assert.ok(head>0&&head<form&&ws.slice(head,head+400).includes('onClick={reset_production}>입력 초기화</button>'),'[입력 초기화]는 카드 머리');
  assert.equal((ws.match(/>입력 초기화<\/button>/g)||[]).length,1);
- assert.ok(css.includes('.card_foot {'));
+ assert.ok(css.includes('.card_head {'));
 });
 
 test('화면: [저장] → 확인 담당자 창(모달 dialog), Esc·취소는 저장 안 함',()=>{

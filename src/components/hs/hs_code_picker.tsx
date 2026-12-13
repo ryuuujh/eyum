@@ -1,6 +1,7 @@
 "use client";
 
 import { cx, Table, ui } from "@/components/ui";
+import { AiBusy } from "@/components/ui/kit";
 import { format_hs_code } from "@/features/products/hs_format";
 import { useEffect, useRef, useState } from "react";
 import type { ConfirmedClassification, HsConfirmationInput, HsPickerInput, HsSearchResult } from "@/lib/hs/contracts";
@@ -23,7 +24,8 @@ function PickerSession(props: Props) {
   const [reviewer, setReviewer] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy_kind, setBusy] = useState<false | 'search' | 'save'>(false);   // 무엇을 하는 중인지 (진행 표시 글자용)
+  const busy = busy_kind !== false;
   const generation = useRef(0);
 
   useEffect(() => {
@@ -32,7 +34,7 @@ function PickerSession(props: Props) {
 
   async function run_search() {
     const request = ++generation.current;
-    setBusy(true);
+    setBusy('search');
     setSelected(undefined);
     setResult(undefined);
     setMessage("");
@@ -52,7 +54,7 @@ function PickerSession(props: Props) {
     const candidate = selected === undefined ? undefined : result?.candidates[selected];
     if (!result || !candidate || !reviewer.trim() || !reason.trim()) return;
     const request = ++generation.current;
-    setBusy(true);
+    setBusy('save');
     try {
       const value = await confirm({ classification_id: result.classification_id, hs6: candidate.hs6,
         hsk10: candidate.hsk10, confirmed_by: reviewer.trim(), human_reason: reason.trim() });
@@ -78,7 +80,7 @@ function PickerSession(props: Props) {
         : <input disabled={busy} className={cx(ui.input)} value={answers[question.field_key] ?? ""}
           onChange={e => setAnswers({ ...answers, [question.field_key]: e.target.value })} />}
     </label>)}</div>}
-    <div className={cx("mt-3")}><button type="button" className={cx(ui.btnPrimary)} disabled={busy || !item_id} onClick={run_search}>{busy ? '찾는 중…' : '후보 찾기'}</button></div>
+    <div className={cx("mt-3 flex items-center gap-3")}><button type="button" className={cx(ui.btnPrimary)} disabled={busy || !item_id} onClick={run_search}>후보 찾기</button>{busy && <AiBusy text={busy_kind === 'save' ? '저장 중' : 'HS 후보 찾는 중'} />}</div>
     {result?.ai_rationale && <p className={cx(`mt-3 ${ui.note}`)}>AI 검색어 제안 근거 · {result.ai_rationale}</p>}
     {!!result?.candidates.length && <div className={cx("mt-4")}><Table head={["선택", "HS6", "HSK10", "품명", "공식 자료"]}>{result.candidates.map((candidate, index) => <tr key={candidate.hsk10 ?? candidate.hs6} className={cx(ui.tr)}>
         <td className={cx(`${ui.td} w-10`)}><input type="radio" aria-label={candidate.hsk10 ?? candidate.hs6} checked={index === selected} disabled={busy}

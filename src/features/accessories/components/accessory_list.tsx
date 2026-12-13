@@ -45,7 +45,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
       ) : (
         <div className={cx("overflow-x-auto")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
-            <thead className={cx("bg-slate-50")}><tr><th className={cx(ui.th)}><ExportSelectionBulk kind="accessory" label="서류" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} /></th>{['물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
+            <thead className={cx("bg-slate-50")}><tr><th className={cx(ui.th)}><ExportSelectionBulk kind="accessory" label="" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} /></th>{['물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {items.flatMap((a) => {
                 const opts = a.options;

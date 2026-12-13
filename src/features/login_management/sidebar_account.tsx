@@ -149,8 +149,10 @@ export function SidebarAccount() {
           <div className={styles.menu_head}>
             <span className={styles.avatar} data-large="" aria-hidden="true">{initial}</span>
             <span className={styles.text}>
-              <NameLine name={name} position={profile.position} />
+              <span className={styles.name_line}><strong>{name}</strong></span>
               {profile.email && profile.email !== name && <span className={styles.detail}>{profile.email}</span>}
+              {/* 12/13 채채: 직급은 이메일 아래 줄에 */}
+              {profile.position && <span className={styles.detail}>{profile.position}</span>}
             </span>
           </div>
           <hr className={styles.menu_line} />

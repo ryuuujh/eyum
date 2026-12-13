@@ -249,7 +249,7 @@ export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_c
     <div ref={bar_ref} className={styles.pen_bar} role="toolbar" aria-label="펜 도구">
       <span className={styles.pen_bar_group}>
         <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen"} onClick={() => on_pen({ ...pen, tool: "pen" })}>
-          ✎ 펜
+          펜
         </button>
         <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "eraser"} onClick={() => on_pen({ ...pen, tool: "eraser" })}>
           지우개

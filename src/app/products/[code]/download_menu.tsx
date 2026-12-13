@@ -26,47 +26,37 @@ export function DownloadMenu({ code, summaryParts }: { code: string; summaryPart
     <div ref={ref} className={cx("relative")}>
       <button type="button" aria-expanded={open} onClick={() => setOpen((x) => !x)} className={kit_button_class('secondary')}>내려받기<Caret /></button>
       {open && (
-        // 12/11 채채 '구려요' → 화면 규격의 목록 상자 모양: 모서리 14, 항목 36 높이 · 모서리 8, 고른 항목은 연초록 + 체크, 테두리 상자 없음
-        <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 20, width: 320, maxWidth: 'calc(100vw - 2rem)', background: '#fff', borderRadius: 14, boxShadow: '0 8px 28px rgba(28,33,31,.14), 0 0 0 1px #e6e8e6', padding: 8, fontSize: 14, color: '#1c211f', textAlign: 'left' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 8px 4px' }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: '#5d6461' }}>넣을 항목</span>
-            <button type="button" onClick={() => setSel(all ? [] : parts.map((p) => p.key))} style={{ background: 'none', border: 0, padding: 0, fontSize: 12, fontWeight: 600, color: 'var(--color_primary)', cursor: 'pointer' }}>
+        // 12/13 채채 '이상해' → 다른 메뉴와 같은 흰 상자(모서리 14) 안에 제목 · 체크 칸 목록 · 작은 알약 단추. 초록 바탕 줄은 뺌
+        <div style={{ position: 'absolute', right: 0, top: 'calc(100% + 8px)', zIndex: 20, width: 300, maxWidth: 'calc(100vw - 2rem)', background: '#fff', borderRadius: 14, boxShadow: '0 12px 32px rgba(28,33,31,.16)', padding: '16px 18px', fontSize: 13, color: '#1c211f', textAlign: 'left' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <strong style={{ fontSize: 14, fontWeight: 800 }}>엑셀에 넣을 항목</strong>
+            <button type="button" onClick={() => setSel(all ? [] : parts.map((p) => p.key))} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontSize: 12, fontWeight: 600, color: '#5d6461', cursor: 'pointer' }}>
               {all ? '모두 해제' : '모두 선택'}
             </button>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
-            {parts.map((p) => {
-              const on = sel.includes(p.key);
-              return (
-                <button key={p.key} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => toggle(p.key)}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, height: 36, padding: '0 10px', borderRadius: 8, border: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 14,
-                    background: on ? '#e6efe7' : 'transparent', color: on ? '#1c211f' : '#8a908d' }}>
-                  <span aria-hidden style={{ width: 14, flex: 'none', color: 'var(--color_primary)', fontWeight: 700 }}>{on ? '✓' : ''}</span>
-                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.label}</span>
-                  {p.count != null && <span style={{ fontSize: 12, color: '#8a908d' }}>{p.count}칸</span>}
-                </button>
-              );
-            })}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 12px' }}>
+            {parts.map((p) => (
+              <label key={p.key} style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, cursor: 'pointer' }}>
+                <input type="checkbox" checked={sel.includes(p.key)} onChange={() => toggle(p.key)} style={{ width: 15, height: 15, margin: 0, flex: 'none', accentColor: 'var(--color_primary)' }} />
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.label}</span>
+                {p.count != null && <span style={{ fontSize: 12, color: '#8a908d' }}>{p.count}칸</span>}
+              </label>
+            ))}
           </div>
-
-          <div style={{ height: 1, background: '#eef0ee', margin: '8px 4px' }} />
-          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '6px 8px', borderRadius: 8, cursor: 'pointer' }}>
-            <input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} style={{ marginTop: 3, accentColor: 'var(--color_primary)' }} />
-            <span>
-              <span style={{ display: 'block', fontWeight: 600 }}>외부 공유용</span>
-              <span style={{ display: 'block', marginTop: 2, fontSize: 12, color: '#5d6461', lineHeight: 1.5 }}>단가와 라벨에 없는 위탁 제조사 이름을 뺌. 바이어 · 인증기관에 보낼 때.</span>
-            </span>
+          <div style={{ height: 1, background: '#eceeed', margin: '12px 0' }} />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }} title="단가와 라벨에 없는 위탁 제조사 이름을 뺌. 바이어 · 인증기관에 보낼 때">
+            <input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} style={{ width: 15, height: 15, margin: 0, flex: 'none', accentColor: 'var(--color_primary)' }} />
+            <span style={{ fontWeight: 600 }}>외부 공유용</span>
+            <span style={{ fontSize: 12, color: '#5d6461' }}>단가 · 위탁 제조사 제외</span>
           </label>
-
-          <div style={{ padding: '8px 4px 4px' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14 }}>
             {sel.length === 0 ? (
-              <div className={kit_button_class('primary')} aria-disabled style={{ width: '100%', opacity: 0.45, cursor: 'not-allowed' }}>항목을 하나 이상 선택</div>
+              <span className={kit_button_class('primary', 'sm')} aria-disabled style={{ opacity: 0.45, cursor: 'not-allowed' }}>항목 선택 필요</span>
             ) : (
-              <a download href={href} onClick={() => setOpen(false)} className={kit_button_class('primary')} style={{ width: '100%' }}>
-                {all ? '엑셀 내려받기' : `${sel.length}개 항목만 엑셀 내려받기`}
+              <a download href={href} onClick={() => setOpen(false)} className={kit_button_class('primary', 'sm')}>
+                {all ? '내려받기' : `${sel.length}개 항목 내려받기`}
               </a>
             )}
-            <p style={{ margin: '8px 4px 0', fontSize: 12, color: '#8a908d' }}>사내 보관용 정리본. 값만 담고 확인 상태 · 메모는 뺌.</p>
           </div>
         </div>
       )}

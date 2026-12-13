@@ -174,7 +174,7 @@ export function PiImportPanel({ country, products, doc, onApply, onMessage }: Pr
       {scan && (
         <Modal title="PI 읽는 중" onClose={() => undefined}>
           <p><b>{scan.file}</b></p>
-          <p className={s.muted} role="status">{scan.msg}</p>
+          <p><span className="ai_busy" role="status">{scan.msg}</span></p>
         </Modal>
       )}
 

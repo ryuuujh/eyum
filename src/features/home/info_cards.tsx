@@ -64,7 +64,8 @@ function rate_info(code: string, data: RatesResponse | null): RateInfo {
   const previous = data?.previous?.rates[code];
   // 전 영업일 대비 (오르면 빨강 ▲, 내리면 파랑 ▼). 비교 값이 있을 때만
   const change = typeof rate === "number" && typeof previous === "number" ? Math.round((rate - previous) * unit * 100) / 100 : null;
-  return { label: `${unit !== 1 ? `${unit} ` : ""}${code}`, name: meta?.name ?? "", value: typeof rate === "number" ? rate * unit : null, change };
+  // 2026-12-14(채채 요청): 기준 단위를 늘 보인다 (1 USD, 100 JPY)
+  return { label: `${unit} ${code}`, name: meta?.name ?? "", value: typeof rate === "number" ? rate * unit : null, change };
 }
 
 function RateValue({ info, has_data }: { info: RateInfo; has_data: boolean }) {
@@ -154,7 +155,7 @@ export function RatesCard({ selected: saved, on_change, save_error, on_settings 
     <section ref={card_ref} className={`${styles.card} ${styles.strip_card}`} aria-labelledby="home_rates_heading">
       <div className={styles.card_head}>
         <h2 id="home_rates_heading" title={basis}>
-          환율 <span className={styles.count}>{data ? `${mmdd(data.reference_date)} 고시` : "원화 기준"}</span>
+          환율 <span className={styles.count}>{data ? `${mmdd(data.reference_date)} 고시 · 원화 기준` : "원화 기준"}</span>
         </h2>
         <div className={styles.card_actions}>
           {state.status === "not_configured" && (

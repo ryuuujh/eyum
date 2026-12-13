@@ -10413,8 +10413,8 @@ li:last-child > .work_link {
 }
 
 .bell_button.bell_button.bell_button {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.25rem;    /* 12/13: 계정 동그라미와 같은 크기 */
+  height: 2.25rem;
   border: 0;
   border-radius: 999px;
   background: #f1f2f1;

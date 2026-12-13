@@ -312,3 +312,9 @@
 /* 제목 줄의 수출국 단추: 다른 탭 드롭다운과 같은 흰 칸 */
 .btn.country_btn { height: 38px; padding: 0 12px 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 600; }
 .btn.country_btn:hover { border-color: #38643f; background: #fff; }
+
+/* 12/13 10차: 드롭다운 공통 목록 모양(globals.css)을 쓰되, 꺾쇠는 칸 배경 그림 그대로 */
+.select::picker-icon, .th_select::picker-icon { display: none; }
+
+/* 12/13 17차: 제목 줄로 옮긴 [이전 작업] (수출국 단추와 같은 높이의 흰 알약) */
+.works_btn { margin-left: 8px; display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; }

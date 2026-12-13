@@ -17,3 +17,24 @@ export function demo_notices(): (DemoNotice & { detected_at: string })[] {
   ];
   return list.map((notice) => ({ ...notice, detected_at: ago(notice.hours_ago) }));
 }
+
+// 메모 예시 (2026-12-14 채채 요청: 시연 때 메모 카드가 비어 보이지 않게). 등록된 메모가 하나도 없을 때만 보이고,
+// 메모를 하나라도 쓰면 사라진다. 저장소에 넣지 않으며 체크·수정·삭제는 막혀 있다. 이름은 모두 가상이다.
+export type DemoNote = {
+  id: string; content: string; country_code: string | null; work_category: "buyer_request" | "issue" | "logistics" | "regulation" | "payment" | "other";
+  source_tab: string | null; source_country: string | null; status: "open"; resolved_by: null; resolved_at: null;
+  created_by: string; created_at: string; updated_at: string;
+};
+
+export function demo_notes(): DemoNote[] {
+  const list: { id: string; content: string; country_code: string | null; work_category: DemoNote["work_category"]; source_tab: string | null; hours_ago: number }[] = [
+    { id: "buyer_label", content: "바이어 요청: 테스트 떡볶이 개별포장 라벨에 조리 그림 추가 가능한지 다음 주 화요일까지 회신", country_code: "FR", work_category: "buyer_request", source_tab: null, hours_ago: 3 },
+    { id: "ship_date", content: "1월 2주 선적분 포워더 견적 2곳 비교 후 확정. 팔레트 28상자 기준", country_code: "SG", work_category: "logistics", source_tab: null, hours_ago: 20 },
+    { id: "reg_check", content: "싱가포르 수입자 등록 번호 사본 받아서 체크리스트 증빙에 첨부", country_code: "SG", work_category: "regulation", source_tab: "regulations", hours_ago: 28 },
+    { id: "coa_expire", content: "시연용 토마토 떡볶이 시험성적서 유효기간 확인 후 번역본 다시 요청", country_code: null, work_category: "other", source_tab: "certificates", hours_ago: 50 },
+  ];
+  return list.map(({ hours_ago, id, ...note }) => ({
+    ...note, id: `demo:${id}`, source_country: note.country_code ? note.country_code.toLowerCase() : null,
+    status: "open", resolved_by: null, resolved_at: null, created_by: "예시", created_at: ago(hours_ago), updated_at: ago(hours_ago),
+  }));
+}

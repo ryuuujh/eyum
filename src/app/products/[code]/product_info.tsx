@@ -105,7 +105,7 @@ export function ProductInfo({ code, view, nutrition, components, labelExtra, exp
       <InfoSection title="구성품" count={components.length} edit={edit('comps')}>
         <div className={cx("overflow-x-auto")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
-            <thead className={cx("bg-slate-50")}><tr>{['구성품', '양', '원재료 (표시 순서)', '확인 안 된 칸'].map((h) => <th key={h} className={cx(ui.th)}>{h}</th>)}</tr></thead>
+            <thead className={cx("bg-slate-50")}><tr>{['구성품', '양', '원재료 (표시 순서)', '확인 안 된 칸'].map((h) => <th key={h} className={cx(ui.th)} style={{ whiteSpace: 'nowrap' }}>{h}</th>)}</tr></thead>
             <tbody>
               {comp_secs.map((sec, i) => {
                 const c = components[i];
@@ -177,8 +177,8 @@ function NutritionSection({ n, components, edit }: { n: ProductNutrition; compon
           </div>
         );
       })()}
-      {n.extra.length > 0 && <details className={cx("mt-2 text-sm")}>
-        <summary>추가 영양성분의 구성품별 근거</summary>
+      {n.extra.length > 0 && <details className={cx("mt-2 text-xs text-slate-500")}>
+        <summary style={{ cursor: 'pointer', width: 'fit-content' }}>추가 영양성분의 구성품별 근거</summary>
         <ul className={cx("mt-1 space-y-1 text-slate-600")}>{components.flatMap((component, index) => (component.extra_nutrition ?? []).map((row) =>
           <li key={`${index}:${row.name}`}>{component.name} · {row.name} {row.value} {row.unit} / {row.basis}당 · {row.source}</li>))}</ul>
       </details>}

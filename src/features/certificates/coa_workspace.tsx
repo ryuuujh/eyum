@@ -1259,7 +1259,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 />
               </label>
               <button type="button" className={`${styles.button_ai} ${styles.top_ai}`} onClick={() => run_ai_translate()} disabled={Boolean(busy) || !ai?.enabled || (!original.source_text && !ai_readable_mimes.includes(original.mime))}>
-                <span aria-hidden="true">✦</span> AI 번역
+                AI 번역
               </button>
             </div>
 

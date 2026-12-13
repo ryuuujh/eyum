@@ -5788,3 +5788,12 @@ html:has(.dialog[open]) {
 .alert_info { border: 0; border-radius: 14px; }
 .button_danger { border-color: #e7b4ae; color: #a3382c; }
 .button_danger:hover:not(:disabled) { background: #fcecec; }
+
+/* 12/13 14차(채채): 위 줄 [보관함] 단추를 규제 탭 [검토 결과 보관함]과 같은 모양으로 (폴더 그림 숨김, 글자 굵기 700). 겉모양만 */
+.top_archive svg {
+  display: none;
+}
+
+.top_archive {
+  font-weight: 700;
+}

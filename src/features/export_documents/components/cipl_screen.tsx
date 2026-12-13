@@ -84,6 +84,9 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const [toast, set_toast] = useState("");
   const [ask, set_ask] = useState<Ask | null>(null);
   const [works_open, set_works_open] = useState(false);
+  // 12/13 채채(UI 통일): [이전 작업]은 제목 줄(공통 위 줄의 #top_bar_tools, 수출국 단추 옆)에 띄운다. 자리를 찾기 전에는 원래 자리에 둔다
+  const [tool_slot, set_tool_slot] = useState<HTMLElement | null>(null);
+  useEffect(() => { queueMicrotask(() => set_tool_slot(document.getElementById("top_bar_tools"))); }, []);
   const [print_mode, set_print_mode] = useState<"CI" | "PL" | "BOTH" | "TPL" | null>(null);   // TPL = 업로드 양식
   // 업로드한 다른 양식 (이 화면에만 들고 있음 · 새로고침하면 사라짐). tpl_on = 미리보기에서 그 양식 탭을 보는 중
   const [tpl, set_tpl] = useState<Template | null>(null);
@@ -908,7 +911,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       )}
 
       <div className={s.row}>
-        <button type="button" className={s.btn} onClick={() => { set_works_open(true); void refresh_saves(); }}>이전 작업 ({drafts.length + results.length})</button>
+        {(() => {
+          const works_button = <button type="button" className={`${s.btn} ${s.works_btn}`} onClick={() => { set_works_open(true); void refresh_saves(); }}>이전 작업 ({drafts.length + results.length})</button>;
+          return tool_slot ? createPortal(works_button, tool_slot) : works_button;
+        })()}
         {editing && <span className={s.muted}>불러온 저장 결과: {editing.title}</span>}
         <div className={s.spacer} />
         <button type="button" className={s.btn} disabled={!saves} title={saves ? "이 계정에서만 보입니다" : "로그인한 뒤 저장할 수 있습니다."}

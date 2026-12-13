@@ -53,3 +53,25 @@
   :global(body[data-printing="origin"]) > .print_target { display: block !important; }
   .print_target .sheet { max-width: none; aspect-ratio: auto; box-shadow: none; padding: 60px 70px 0; }
 }
+
+/* ---- 12/13 12차: 서비스 UI 규격 + 스크롤 줄이기 (겉모양만, 인쇄 모양은 그대로) ----
+   단추는 다른 화면과 같은 알약 모양(큰 단추 38/13, 작은 단추 30/12). 넓은 화면(1280 이상)에서는 왼쪽에 입력 칸, 오른쪽에 미리보기를
+   나란히 두고 미리보기는 줄여서 한 화면에 보이게 한다(스크롤해도 따라옴). 종이 폭 794를 그대로 두고 zoom으로만 줄여 줄바꿈이 인쇄와 같다 */
+.btn, .primary { display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; white-space: nowrap; line-height: 1; }
+.btn { height: 30px; padding: 0 12px; font-size: 12px; font-weight: 600; }
+.primary { height: 38px; padding: 0 16px; font-size: 13px; font-weight: 700; }
+.icon { display: inline-flex; align-items: center; justify-content: center; height: 28px; min-width: 28px; padding: 0 8px; border-radius: 999px; line-height: 1; }
+.input { height: 38px; padding: 0 12px; border-radius: 10px; }
+.card h2 { font-weight: 800; }
+@media (min-width: 1280px) {
+  .stack { grid-template-columns: minmax(0, 1fr) 520px; align-items: start; }
+  .stack > * { grid-column: 1; }
+  .stack > section:last-of-type { grid-column: 2; grid-row: 1 / span 3; position: sticky; top: 16px; }
+  .stack:has(> .warn) > section:last-of-type { grid-row: 1 / span 4; }
+  .stack > section:last-of-type .paper_wrap { padding: 12px; overflow: hidden; }
+  .stack > section:last-of-type .sheet { width: 794px; max-width: none; margin: 0; zoom: .57; }
+}
+@media (min-width: 1800px) {
+  .stack { grid-template-columns: minmax(0, 1fr) 620px; }
+  .stack > section:last-of-type .sheet { zoom: .7; }
+}

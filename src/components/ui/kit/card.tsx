@@ -40,3 +40,14 @@ export function Skeleton({ lines = 4, progress }: { lines?: number; progress?: R
     </div>
   );
 }
+
+/** AI 처리 중 (읽기 · 번역 · 분석 · 찾기): 도는 고리 + 초록 글자 한 줄. block이면 결과가 나올 자리에 놓는 상자.
+ *  모양은 globals.css '.ai_busy' (모든 탭 공통, 12/13). 글자는 짧은 명사형: 'AI가 자료 읽는 중' */
+export function AiBusy({ text, sub, block }: { text: ReactNode; sub?: ReactNode; block?: boolean }) {
+  return (
+    <span className="ai_busy" role="status" aria-live="polite" data-block={block ? '' : undefined}>
+      <span>{text}</span>
+      {sub && <small>{sub}</small>}
+    </span>
+  );
+}

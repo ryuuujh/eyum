@@ -61,7 +61,8 @@ export default async function ProductDetailPage({ params, searchParams }: { para
           <Link href={`/products/${p.code}/edit?upload=1`} className={kit_button_class('primary')}>자료 올리기</Link>
         </>}
       />
-      <p className={cx("mb-3 text-sm text-slate-700")}>{p.export_selected ? '라벨링과 CI/PL에서 고를 수 있음' : '라벨링과 CI/PL에 쓰려면 이름 왼쪽 체크'}</p>
+      {/* 12/13 채채: 체크한 제품의 안내 문구는 뺌. 체크 안 한 제품에만 방법을 알린다 */}
+      {!p.export_selected && <p className={cx("mb-3 text-sm text-slate-700")}>라벨링과 CI/PL에 쓰려면 이름 왼쪽 체크</p>}
       <TodoBox code={code} view={view} />
       <ProductInfo code={code} view={view} nutrition={nutrition} components={d.components.map((c) => ({ name: c.component.name, amount: c.amount, unit: c.unit, quantity: c.quantity, extra_nutrition: c.component.extra_nutrition, no_nutrition: c.nutrition?.kcal == null || basis_mismatch(c) }))}
         exportExtra={pallet_rows(d.exportInfo)}
@@ -102,7 +103,7 @@ async function HistoryList({ code, productId }: { code: string; productId: strin
       <summary className={cx("font-semibold text-primary")}>변경 기록 {rows.length}개</summary>
       {rows.length === 0 ? <p className={cx("mt-2 text-slate-500")}>아직 기록 없음. 다음 저장부터 바뀌기 전 값이 남음.</p> : (
         <div className={cx("mt-3")}>
-          <Table head={['저장한 때', '누가', '남긴 값', '']}>
+          <Table head={['변경 일시', '변경한 사람', '보관된 값', '']}>
             {rows.map((h) => (
               <tr key={h.id} className={cx("border-t border-slate-100")}>
                 <td className={cx("px-4 py-3 whitespace-nowrap")}>{kst(h.created_at)}</td>
