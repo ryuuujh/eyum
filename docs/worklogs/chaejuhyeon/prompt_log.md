@@ -1141,3 +1141,20 @@
 - 파일 이름 변경: supabase/migrations/20261212000900_home_note_tabs_type_purge.sql → 20261213000200_home_note_tabs_type_purge.sql (SQL 내용은 그대로).
 - 번호를 적은 주석·안내 문구 교체: editable_list_select.tsx, event_type_select.tsx, home_constants.ts, home_db.ts(적용 전 안내 오류 문구 포함), home_store.ts, feature_spec.md, tests/home_note_tabs_purge_1212_test.mts.
 - 이전 작업 기록에 적힌 옛 번호는 그때 기록이라 그대로 둠.
+
+## 2026-12-13 조리방법 · 주의 문구 · 추가 성분명 한국어로 통일
+- 지시: 조리방법 · 주의 문구가 DB에 영어로만 있고 볼 때마다 해석하는 것 같음. 읽고 저장할 때 한국어로 번역해 DB에 넣고, 영양성분도 영어로 받더라도 제품 관리 안에서는 한국어로, 엑셀 내려받기도 한국어로만.
+- 전 상태: 본래 칸(cooking_en · caution_en)은 받은 글 그대로(영어), 한국어는 ko_texts에 따로 저장. 상세 화면은 ko_texts를 쓰지 않고 브라우저에서 해석을 불러 보여 줌. 엑셀은 본래 칸(영어)을 그대로 씀. 추가 성분명은 자료에 적힌 그대로(영어) 저장 · 표시.
+- 바뀐 점:
+  - ko_text.ts: 번역이 되면 본래 칸도 한국어로 저장(save_ko_texts), 영어 원문은 ko_texts.from에 보관. ko_swap_of · needs_ko_swap · ko_shown · ko_original_of 추가. 이미 저장된 영어 값은 목록을 열 때 채우기(fill_missing_ko_texts)가 번역이 있으면 AI 없이 바꿈.
+  - excel.ts: 정리본의 조리방법 · 주의 문구를 한국어 값으로.
+  - share.ts: 다른 탭에 주는 value는 전과 같이 원문(영어 원문이 있으면 영어), value_ko는 한국어. 라벨 · 규제 탭 코드는 손대지 않음.
+  - extra_nutrition.ts: 영어 성분명 → 한국어 이름표(nutrient_label). 상세 · 합산 표 · 수정 화면에서 한국어로, 자료에서 새로 읽을 때 한국어로 저장.
+  - korean_meaning.tsx 안내 글 '저장하면 한국어로 바뀜'.
+- 남은 점: 번역한 한국어는 AI가 만든 값이라 담당자가 한 번 읽어 볼 것. 같은 영어 자료를 다시 읽으면 저장 전 확인에 '바뀜'으로 보임(한국어 ⇄ 영어 비교). 이름표에 없는 영어 성분명은 그대로 보임.
+- PR 올리기 전 다시 점검(채채 지시)에서 고친 것 4가지:
+  - 저장할 때 입력칸 글(앞뒤 빈칸 포함)로 번역 · 대조해 DB 값과 달라질 수 있었음 → 저장된 모양(to_rows 결과)으로.
+  - 번역하는 사이 다른 사람이 글을 고치면 옛 번역으로 덮을 수 있었음 → 본래 칸은 '번역한 원문 그대로일 때만' 바꿈(update … eq(칸, 원문)).
+  - 같은 영어 자료를 다시 읽으면 조리방법이 '바뀜'으로 나옴 → 읽기 목록에 영어 원문도 두고 같으면 내놓지 않음(extract.ts catalog original). AI에는 보내지 않음.
+  - 변경 기록에서 되돌린 값이 영어면 그대로 남음 → 되돌린 뒤에도 한국어로(restore_version).
+  - 그 밖: 영어 · 한국어 이름으로 같은 성분이 두 줄이면 수정 화면에 먼저 적힌 한 줄만, 자료 읽기 화면의 추가 성분 이름표도 한국어.

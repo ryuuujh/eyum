@@ -9,6 +9,7 @@ import type { ProductDetail } from './data';
 import { basis_mismatch, calc_nutrition, usable_nutrient } from './nutrition';
 import { format_hs_code } from './hs_format';
 import { is_rice_cake } from './fields';
+import { ko_shown } from './ko_text';
 
 const FONT = '맑은 고딕';
 const NAVY = 'FF1D2B4F', GREY = 'FF5D6574', LINE = 'FFE1E5ED';
@@ -169,7 +170,7 @@ export async function summary_workbook(d: ProductDetail, external: boolean, part
     ws = wb.addWorksheet('표시 정보');
     title(ws, '표시 정보', sub);
     table(ws, ['항목', '내용'], [
-      ['보관 방법', p.storage_text], ['조리방법', p.cooking_en], ['주의 문구', p.caution_en],
+      ['보관 방법', p.storage_text], ['조리방법', ko_shown(p, 'cooking')], ['주의 문구', ko_shown(p, 'caution')],
       ['강조 표시 · 인증 마크', p.claims],
       ['포장 부위 · 재질 · 개봉 시 분리', d.packaging.map((x) => [x.part, x.material, x.separable].filter(Boolean).join(' ')).join(' / ') || null],
       ['포장 크기 (mm)', join([p.pack_w_mm, p.pack_d_mm, p.pack_h_mm], ' × ')],

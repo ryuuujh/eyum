@@ -10,7 +10,7 @@ import type { DetailView, TodoItem } from '@/features/products/view';
 import type { NutritionResult } from '@/features/products/nutrition';
 import type { ExtraRow } from '@/features/products/pallet_rows';
 import { KoreanText } from '@/features/products/components/korean_meaning';
-import type { ExtraNutrient, extra_nutrition_totals } from '@/features/products/extra_nutrition';
+import { nutrient_label, type ExtraNutrient, type extra_nutrition_totals } from '@/features/products/extra_nutrition';
 import { split_steps } from '@/features/products/step_lines';
 
 type Comp = { name: string; amount: number; unit: string; quantity: number; no_nutrition?: boolean; extra_nutrition?: ExtraNutrient[] };
@@ -180,7 +180,7 @@ function NutritionSection({ n, components, edit }: { n: ProductNutrition; compon
       {n.extra.length > 0 && <details className={cx("mt-2 text-sm")}>
         <summary>추가 영양성분의 구성품별 근거</summary>
         <ul className={cx("mt-1 space-y-1 text-slate-600")}>{components.flatMap((component, index) => (component.extra_nutrition ?? []).map((row) =>
-          <li key={`${index}:${row.name}`}>{component.name} · {row.name} {row.value} {row.unit} / {row.basis}당 · {row.source}</li>))}</ul>
+          <li key={`${index}:${row.name}`}>{component.name} · {nutrient_label(row.name)} {row.value} {row.unit} / {row.basis}당 · {row.source}</li>))}</ul>
       </details>}
       {n.heldReasons.length > 0 && <p className={cx("mt-2 text-xs text-amber-700")}>100g당 값 계산 불가: {n.heldReasons.join(' / ')}</p>}
       <p className={cx(ui.hint)}>{components.map((c) => `${c.name} ${c.amount}${c.unit}${c.quantity > 1 ? `×${c.quantity}` : ''}`).join(' + ')}</p>

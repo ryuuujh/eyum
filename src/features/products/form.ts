@@ -4,8 +4,14 @@ import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue,
   type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
-import { extra_nutrient_valid, nutrient_name_key } from './extra_nutrition';
+import { extra_nutrient_valid, nutrient_label, nutrient_name_key } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
+
+// 12/13 채채: 영어로 저장된 추가 성분명도 화면에서는 한국어로 (아는 이름만, 저장하면 한국어로 남음)
+// 영어 · 한국어 이름으로 같은 성분이 두 줄이면 먼저 적힌 줄만 둔다 (합산도 먼저 적힌 줄을 씀)
+const ko_extra = (rows: Component['extra_nutrition'] | null | undefined) => (rows ?? [])
+  .filter((row, i, all) => all.findIndex((x) => nutrient_name_key(x.name) === nutrient_name_key(row.name)) === i)
+  .map((row) => ({ ...row, name: nutrient_label(row.name) }));
 
 /** 묶은 칸(포장 크기 등)의 보여 줄 값: 하나라도 있으면 "150 × 90 × 60" (빈 칸은 ?) */
 export function composite_text(src: Record<string, unknown> | null | undefined, key: string): string {
@@ -627,7 +633,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
     comps: (d?.components ?? []).map((pc) => {
       const c = pc.component;
       return {
-        id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity), extra_nutrition: c.extra_nutrition ?? [],
+        id: c.id, isNew: false, name: c.name, amount: s(pc.amount), unit: pc.unit, quantity: s(pc.quantity), extra_nutrition: ko_extra(c.extra_nutrition),
         manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
         report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
@@ -961,7 +967,7 @@ export function copy_form(d: ProductDetail, new_id: string = crypto.randomUUID()
 export function comp_from_library(l: { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses?: FieldStatus[] }): CompForm {
   const c = l.component;
   return {
-    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: c.extra_nutrition ?? [],
+    id: c.id, isNew: false, name: c.name, amount: '', unit: c.nutrition_basis === '100mL' ? 'mL' : 'g', quantity: '1', library_revision: c.updated_at, extra_nutrition: ko_extra(c.extra_nutrition),
     manufacturer_name: s(c.manufacturer_name), manufacturer_public: c.manufacturer_public == null ? '' : c.manufacturer_public ? 'yes' : 'no',
     report_no: s(c.report_no), food_type_kr: s(c.food_type_kr), animal_ingredient: c.animal_ingredient,
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),

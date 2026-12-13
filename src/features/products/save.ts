@@ -21,7 +21,7 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
-import { needs_ko_fill, save_ko_texts, type KoTexts } from './ko_text';
+import { needs_ko_fill, needs_ko_swap, save_ko_texts, type KoTexts } from './ko_text';
 import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, purge_trashed, PurgeNotReady, trash_product } from './history';
 import { detached_components, history_base, rows_from_snapshot } from './history_view';
 const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장, 계속되면 DB 담당자에게 변경 기록 기능(20261209000100) 확인 요청';
@@ -149,7 +149,8 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     throw e;
   }
   // 12/11 채채: 조리방법 · 주의 문구 한국어 값 저장 (라벨 탭용). 실패해도 저장은 그대로 (목록 화면에서 빠진 것 다시 채움)
-  await save_ko_texts(client, { id: f.id, cooking_en: f.p.cooking_en ?? null, caution_en: f.p.caution_en ?? null, ko_texts: before?.product.ko_texts ?? null },
+  // 12/13: 저장된 모양(앞뒤 빈칸을 뗀 값)으로 번역 · 대조한다. 입력칸 글 그대로 쓰면 DB 값과 달라 본래 칸을 못 바꾼다
+  await save_ko_texts(client, { id: f.id, cooking_en: r.product.cooking_en ?? null, caution_en: r.product.caution_en ?? null, ko_texts: before?.product.ko_texts ?? null },
     [f.p.name_ko, f.p.name_en, ...f.comps.map((c) => c.name)].filter((n): n is string => !!n)).catch(() => false);
   revalidatePath('/products');
   revalidatePath(`/products/${f.code}`);
@@ -441,6 +442,9 @@ export async function restore_version(code: string, history_id: string, base?: s
     if (e && typeof e === 'object' && 'message' in e && e.message === 'stale_product_edit') return { ok: false, errors: ['그 사이 다른 저장이 있었음. 화면 새로고침 후 다시 되돌리기'] };
     throw e;
   }
+  // 12/13: 되돌린 값이 영어 조리방법 · 주의 문구면 저장할 때와 같이 한국어로 (실패해도 되돌리기는 그대로)
+  await save_ko_texts(client, { id: now.product.id, cooking_en: rows.product.cooking_en ?? null, caution_en: rows.product.caution_en ?? null, ko_texts: now.product.ko_texts ?? null },
+    [rows.product.name_ko, rows.product.name_en, ...rows.components.map((c) => c.name)].filter((n): n is string => !!n)).catch(() => false);
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
   return { ok: true, code };
@@ -458,7 +462,7 @@ export async function fill_missing_ko_texts(token?: string): Promise<number> {
     const raw = { ...row, ko_texts: row.ko_texts ?? null };
     const empty_old = !row.ko_texts && !row.cooking_en && !row.caution_en;
     if (empty_old) continue;
-    if (!needs_ko_fill(raw) && row.ko_texts) continue;
+    if (!needs_ko_fill(raw) && !needs_ko_swap(raw) && row.ko_texts) continue;
     if (await save_ko_texts(client, raw, [row.name_ko, row.name_en].filter((x): x is string => !!x))) n += 1;
   }
   if (n) revalidatePath('/products');

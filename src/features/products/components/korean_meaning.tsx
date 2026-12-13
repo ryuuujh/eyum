@@ -1,5 +1,5 @@
 'use client';
-// 영문 조리방법 · 주의 문구의 한국어 해석 (Claude). 해석은 이 브라우저에만 기억하고 DB에 저장하지 않는다.
+// 영문 조리방법 · 주의 문구의 한국어 해석 (Claude). 여기 보이는 해석은 이 브라우저에만 기억한다. 저장할 때 서버가 한국어 값을 DB에 넣는다 (ko_text.ts, 12/13).
 // KoreanMeaning: 등록 화면 입력 칸 아래 확인용 해석 / KoreanText: 제품 상세에서 한국어로 보여 주기 (12/11 채채: 상세는 한국어로)
 import { useEffect, useState, useTransition } from 'react';
 import { account_access_token } from '@/features/login_management/account_session';
@@ -39,7 +39,7 @@ export function KoreanMeaning({ text, names }: { text: string; names: string[] }
       {got?.error && !stale && <p style={{ margin: 0, color: '#92520c', fontSize: '0.75rem' }}>{got.error}</p>}
       {!got && <p style={{ margin: 0, color: '#8a958f', fontSize: '0.75rem' }}>한국어 해석 준비 중…</p>}
       <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.25rem' }}>
-        <span style={{ fontSize: '0.75rem', color: '#8a958f' }}>{pending ? '해석하는 중…' : stale ? '글이 바뀌어 곧 다시 해석' : '확인용 한국어 해석 (저장 안 됨)'}</span>
+        <span style={{ fontSize: '0.75rem', color: '#8a958f' }}>{pending ? '해석하는 중…' : stale ? '글이 바뀌어 곧 다시 해석' : '저장하면 한국어로 바뀜'}</span>
         {got?.error && !pending && <button type="button" style={link} onClick={() => ask(text)}>다시 해석</button>}
       </div>
     </div>
