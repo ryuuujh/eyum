@@ -723,3 +723,26 @@ h1, h2, p {
     display: inline-flex;
   }
 }
+
+/* ============ 서비스 UI 규격: 라벨링 · CI/PL · 수출신고서 · CoA (12/13 8차) ============
+   이 네 탭은 색 · 모서리 · 글씨체를 공통 변수로 쓰고 있어, 변수 값만 규격 값으로 바꾼다 (동작 · 배치는 그대로).
+   탭마다 따로 맞출 모양은 각 탭 CSS 파일 끝의 "서비스 UI 규격" 구역에 있다. */
+.app_shell:is([data-tab="labels"], [data-tab="export_documents"], [data-tab="export_declaration"], [data-tab="certificates"]) {
+  --color_primary: #38643f;
+  --color_primary_tint: #e6efe7;
+  --color_primary_border: #cfdccf;
+  --color_info: #3b5a85;
+  --color_info_tint: #e8eef6;
+  --color_background: #f1f2f1;
+  --color_text: #1c211f;
+  --color_muted: #5d6461;
+  --color_border: #e1e3e1;
+  --font_body: var(--frame_font);
+  --text_body: .875rem;
+  --text_card_title: 1rem;
+  --radius_card: 1.5rem;
+  --shadow_card: none;
+  color: var(--color_text);
+  font-family: var(--frame_font);
+  font-size: .875rem;
+}

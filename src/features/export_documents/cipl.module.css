@@ -280,3 +280,35 @@
 .acc_ctn_line { display: flex; align-items: center; gap: 4px; }
 .acc_add_select { width: 30px; height: 30px; padding: 0; border: 1px dashed #b9c2cf; border-radius: 6px; background: #fff; font: inherit; font-size: 17px; line-height: 1; text-align: center; text-align-last: center; color: var(--color_primary); cursor: pointer; appearance: none; -webkit-appearance: none; }
 .acc_add_select:hover, .acc_add_select:focus { border-color: var(--color_primary); outline: none; }
+
+/* ============ 서비스 UI 규격 (12/13 8차, 겉모양만) ============
+   색 · 글씨체 · 카드 모서리는 globals.css의 탭 변수로 바뀐다. 여기는 CI/PL 화면에만 있는 모양.
+   서류 미리보기(.xf · .tpl) 안쪽은 실제 서류 모양이라 건드리지 않는다. */
+.stack { gap: 14px; }
+.card { border: 0; padding: 18px 20px; }
+.card h2 { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
+.fold summary { font-weight: 800; }
+.field label, .field_label { font-weight: 600; color: var(--color_text); }
+.btn { padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.btn_primary:hover { background: #2e5435; border-color: #2e5435; }
+.btn_small { padding: 0 14px; font-size: 12px; }
+.pi { border-color: #cfd3d0; }
+.pi_title { font-size: 16px; font-weight: 800; }
+.addr_preview { border: 0; border-radius: 14px; }
+.alert_fail { border-radius: 14px; background: #fcecec; }
+.alert_good { border-radius: 14px; }
+.missing { border-color: #a3382c !important; background: #fcecec !important; }
+.badge_fail { background: #fcecec; color: #a3382c; }
+.badge_warn { background: #f6ead0; color: #7a5a12; }
+.btn_danger { background: #a3382c; border-color: #a3382c; }
+.btn_danger:hover { background: #8a2f25; border-color: #8a2f25; }
+.table th { font-size: 12px; }
+.table { font-size: 13px; }
+.th_select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%2338643f' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.menu, .combo_list, .cal { border: 0; border-radius: 14px; box-shadow: 0 12px 32px rgb(28 33 31 / .16); }
+.menu { padding: 8px; }
+.work { border-radius: 14px; }
+.tab_on { color: var(--color_text); font-weight: 700; }
+/* 제목 줄의 수출국 단추: 다른 탭 드롭다운과 같은 흰 칸 */
+.btn.country_btn { height: 38px; padding: 0 12px 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 600; }
+.btn.country_btn:hover { border-color: #38643f; background: #fff; }

@@ -102,3 +102,19 @@ ul.note li + li { margin-top: 2px; }
   .split_div, .split_right, .split_toggle { display: none; }
   :global(.main_content):has(.split_open) { max-width: 94rem; }
 }
+
+/* ============ 서비스 UI 규격 (12/13 8차, 겉모양만) ============
+   색 · 글씨체 · 카드 모서리는 globals.css의 탭 변수로 바뀐다. 여기는 수출신고서 화면에만 있는 모양.
+   UNI-PASS 칸 안내 표(.uf · .grid)의 구조는 그대로 둔다. */
+.stack { gap: 14px; }
+.card { border: 0; padding: 18px 20px; }
+.card h2 { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
+.btn { display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border-color: #e1e3e1; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.alert { border-radius: 14px; background: #fcecec; }
+.note { border-radius: 14px; }
+.split_bar { padding: 10px 12px 10px 20px; border: 0; }
+.split_bar b { font-size: 15px; font-weight: 800; }
+.split_frame { border: 0; }
+.count, .bang { background: #a3382c; }
+.gap, .uf th i, .field dt i { color: #a3382c; }
+.toast_fail { background: #a3382c; }

@@ -5729,3 +5729,21 @@ html:has(.dialog[open]) {
 .preview_toggle_more[data-has]:first-child {
   margin-left: 0;
 }
+
+/* ============ 서비스 UI 규격 (12/13 8차, 겉모양만) ============
+   색 · 글씨체 · 카드 모서리는 globals.css의 탭 변수로 바뀐다. 여기는 CoA 화면에만 있는 모양.
+   번역본 문서(.doc) 안쪽은 실제 문서 모양이라 건드리지 않는다. */
+.card { border: 0; border-radius: 24px; box-shadow: none; }
+.pane { border: 0; border-radius: 24px; box-shadow: none; }
+.pane_head { border-bottom: 1px solid #eceeed; background: #fff; }
+.pane_title { font-size: 15px; font-weight: 800; }
+.card { padding: 14px 20px; }
+.top_archive { height: 38px; min-height: 38px; padding: 0 16px; border-color: #dcdedc; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.file_icon, .first_icon { border-radius: 14px; background: #e6efe7; color: #38643f; }
+.upload_text strong { font-size: 15px; font-weight: 800; }
+.pane_head { padding-inline: 20px; }
+.dialog { border-radius: 24px; box-shadow: 0 18px 48px rgb(28 33 31 / .18); }
+.alert { border: 0; border-radius: 14px; background: #fcecec; color: #a3382c; }
+.alert_info { border: 0; border-radius: 14px; }
+.button_danger { border-color: #e7b4ae; color: #a3382c; }
+.button_danger:hover:not(:disabled) { background: #fcecec; }
