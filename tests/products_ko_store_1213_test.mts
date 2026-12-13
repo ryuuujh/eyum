@@ -180,7 +180,7 @@ test('검토 ②: 되돌린 글에는 그때 기록의 번역 줄(영어 원문 
 test('검토 ③: 2,000자 넘는 글도 끝 문장까지 번역하고, 한 조각이라도 실패하면 본래 칸을 바꾸지 않는다', async () => {
   const tail = 'DO NOT HEAT IN MICROWAVE.';
   const raw = 'Stir gently. '.repeat(170) + tail;
-  const pieces = text_pieces(raw);
+  const pieces = text_pieces(raw)!;
   assert.ok(pieces.length >= 2 && pieces.every((x) => x.length <= 1800));
   assert.equal(pieces.join(''), raw);   // 빠지는 글자 없음
   // 앞부분만 번역한 옛 값(끝까지 번역 표시 없음)은 쓰지 않는다 → 다시 번역 대상
@@ -193,4 +193,14 @@ test('검토 ③: 2,000자 넘는 글도 끝 문장까지 번역하고, 한 조�
   process.env.OPENAI_API_KEY = 'offline'; process.env.OPENAI_MODEL = 'none';
   try { assert.equal((await translate_core('Stir gently. '.repeat(1000))).ok, false); }
   finally { delete process.env.OPENAI_API_KEY; delete process.env.OPENAI_MODEL; }
+});
+
+test('재검토 ③: 긴 한 문장은 빈칸에서만 나눈다 (-18°C 한가운데를 끊지 않음), 빈칸이 없으면 나누지 않는다', () => {
+  const data = 'Stir gently, '.repeat(137) + 'keep at or below -18°C, keep frozen, ' + 'stir gently, '.repeat(22) + 'DO NOT HEAT IN MICROWAVE.';
+  const pieces = text_pieces(data)!;
+  assert.ok(pieces.length >= 2 && pieces.every((x) => x.length <= 1800));
+  assert.equal(pieces.join(''), data);
+  assert.ok(pieces.some((x) => x.includes('-18°C')));
+  for (const x of pieces.slice(0, -1)) assert.match(x, /\s$/);   // 조각은 빈칸에서 끝난다
+  assert.equal(text_pieces('A'.repeat(2500)), null);
 });

@@ -30,12 +30,20 @@ export type TranslateCore = { ok: true; text: string } | { ok: false; error: str
 
 const ONE_CALL = 2000, PIECE = 1800, LONGEST = 12000;
 
-/** 긴 글을 문장 끝에서 나눈 조각 (조각마다 PIECE자 이하). 끝의 빈칸 · 줄 나눔은 조각에 붙여 둔다 */
-export function text_pieces(t: string): string[] {
+/** 긴 글을 문장 끝에서 나눈 조각 (조각마다 PIECE자 이하). 끝의 빈칸 · 줄 나눔은 조각에 붙여 둔다.
+ *  한 문장이 PIECE자를 넘으면 빈칸에서만 나눈다 (-18°C 같은 숫자 · 단위 · 낱말 한가운데를 끊지 않음). 빈칸이 없어 못 나누면 null */
+export function text_pieces(t: string): string[] | null {
   const out: string[] = [];
   let cur = '';
   for (let part of t.split(/(?<=[.!?。]\s|\n)/)) {
-    while (part.length > PIECE) { if (cur) { out.push(cur); cur = ''; } out.push(part.slice(0, PIECE)); part = part.slice(PIECE); }
+    while (part.length > PIECE) {
+      const cut = part.slice(0, PIECE).search(/\s\S*$/);   // PIECE자 안의 마지막 빈칸
+      if (cut < 0) return null;
+      if (cur) { out.push(cur); cur = ''; }
+      const end = cut + part.slice(cut).match(/^\s+/)![0].length;   // 빈칸은 앞 조각 끝에 붙인다
+      out.push(part.slice(0, end));
+      part = part.slice(end);
+    }
     if (cur.length + part.length > PIECE) { out.push(cur); cur = ''; }
     cur += part;
   }
@@ -47,6 +55,8 @@ async function translate_once(t: string, names: string[]): Promise<TranslateCore
   const m = mask_for_ai(t);
   try {
     const res = await new OpenAI().responses.create({ model: process.env.OPENAI_MODEL!, instructions: INSTRUCTIONS + mask_for_ai(name_list(names)).text, input: m.text, store: false });
+    // 끝까지 쓰지 못한 응답(출력 한도 등)은 일부 글이 있어도 실패로 본다 (부분 번역을 완료본으로 저장하지 않게)
+    if ((res.status && res.status !== 'completed') || res.incomplete_details) return { ok: false, error: '해석이 끝나지 않음. 다시 시도' };
     const out = res.output_text.trim();
     return out ? { ok: true, text: restore_masks(out, m.masks).text } : { ok: false, error: '해석 실패. 다시 시도' };
   } catch (e) {
@@ -62,10 +72,12 @@ export async function translate_core(text: string, names: string[] = []): Promis
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return { ok: false, error: 'AI 키가 없어 해석을 보여 줄 수 없음' };
   if (t.length > LONGEST) return { ok: false, error: '문구가 너무 길어 해석하지 않음. 원문 확인' };
   if (t.length <= ONE_CALL) return translate_once(t, names);
+  const pieces = text_pieces(t);
+  if (!pieces) return { ok: false, error: '문구를 나눌 수 없어 해석하지 않음. 원문 확인' };
   let out = '';
-  for (const piece of text_pieces(t)) {
+  for (const piece of pieces) {
     const body = piece.trim();
-    const gap = /\n\s*$/.test(piece) ? piece.match(/\n[\s]*$/)![0].replace(/[^\n]/g, '') : ' ';
+    const gap = /\n\s*$/.test(piece) ? piece.match(/\n[\s]*$/)![0].replace(/[^\n]/g, '') : /\s$/.test(piece) ? ' ' : '';
     if (!body) { out += gap; continue; }
     if (!/[A-Za-z]/.test(body)) { out += body + gap; continue; }
     const r = await translate_once(body, names);

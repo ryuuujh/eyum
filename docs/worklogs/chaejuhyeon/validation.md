@@ -991,3 +991,7 @@
 - PR #67 검토 4건 + 05 (12/13 밤, develop 48207aa 위): 고치기 전 정현님 재현 시험에서 01 · 03 · 04 · 05 · 05b 실패와 pg67의 restored(from이 한국어) · stale-finish(from이 4분 영어)를 그대로 재현. 고친 뒤 quick67 7건 통과(시험용 저장 함수만 새 방식 is · select에 맞춤), pg67(PGlite, 마이그레이션 72개): restored from = 영어 4분 · 라벨/규제 value 영어, stale 반환 0 · 5분 쌍 유지, 긴 글 2조각(1,793 + 441자)으로 끝 문장까지 전달, 수정 화면 다시 읽기 변경 0, 제조사만 고친 저장은 '같은 성분은 한 번만'으로 멈추고 DB 두 줄 그대로.
 - tests/products_ko_store_1213_test.mts 11건 통과(2건 추가), 제품 시험 531건 중 530(실패 1 = places_1211, 전부터), 라벨 시험 1,086건 통과, tsc 오류 0, eslint 오류 0(경고 2, 전부터), PRODUCT_SAMPLE_MODE=1 next build 통과.
 - 미검증: 실제 AI로 긴 글 조각 번역, 팀 DB, 브라우저 화면. 06 · 07은 고치지 않음.
+- PR #67 재검토 3건 (12/13 밤, dd8a55b 위): 고치기 전 boundaries67의 incomplete · 1,800자 2건 실패와 pg_overlap67의 겹친 경우 실패(origin이 한국어)를 그대로 재현. 고친 뒤 boundaries67 6건 · quick67 7건 통과, pg_overlap67 단독 · 겹친 경우 모두 origin = 영어 4분 · 주의 문구 한국어, pg67 결과는 전과 같음(restored 영어 원문, stale 0, 다시 읽기 변경 0, 성분 두 줄 저장 멈춤).
+- tests/products_ko_store_1213_test.mts 12건 통과(1건 추가), 제품 시험 532건 중 531(실패 1 = places_1211, 전부터), 라벨 시험 1,086건 통과, tsc 오류 0, eslint 오류 0(경고 2, 전부터), PRODUCT_SAMPLE_MODE=1 next build 통과.
+- 미검증: 실제 AI의 미완료 응답 · 긴 글 조각 번역, 팀 DB, 브라우저 화면 · 엑셀.
+- 복원 안내: PGlite에서 번역을 기다릴 때마다 주의 문구를 바꿔 3번 모두 겹치게 하면 restore_version이 ok + notice를 돌려주고, 겹치지 않은 복원은 notice 없음. 되돌리기 창에 안내가 뜨는 화면은 미검증(브라우저 확인 안 함).

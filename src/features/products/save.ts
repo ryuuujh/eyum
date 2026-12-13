@@ -31,7 +31,7 @@ import type { FormTab } from './fields';
 /** 충돌 안내에서 고를 길의 재료 (12/12). latest = 최신 저장본(새 기준). overridable이 false면(구성품 삭제 · 같은 이름 추가 · 확인하는 사이 바뀐 값) 고를 수 없고 다시 열어야 한다.
  *  합친 폼은 여기서 만들어 두지 않는다: 안내 뒤에 고친 입력이 버려지지 않게 화면이 누를 때 resolve_conflict로 합친다 */
 export type SaveConflict = { latest: ProductForm; overridable: boolean; conflicts: string[] };
-export type SaveResult = { ok: true; code: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string }; conflict?: SaveConflict };
+export type SaveResult = { ok: true; code: string; notice?: string } | { ok: false; errors: string[]; duplicate?: { code: string; name: string }; conflict?: SaveConflict };
 
 /** 제품명 비교용: 띄어쓰기 · 대소문자 차이는 같은 이름으로 본다 */
 const name_key = (name: string | null | undefined) => (name ?? '').replace(/\s+/g, '').toLowerCase();
@@ -401,6 +401,8 @@ export async function restore_product(code: string, token?: string): Promise<Sav
   return { ok: true, code };
 }
 
+const RESTORE_KO_NOTICE = '되돌리기 완료. 조리방법 · 주의 문구 번역 기록은 다른 저장과 겹쳐 갱신 안 됨. 상세에서 두 칸 확인 필요';
+
 /** 변경 기록 [이 때로 되돌리기]: 그때 저장본의 값 · 확인 상태를 그대로 다시 저장한다. 되돌리기 전 값도 기록에 남아 다시 되돌릴 수 있다.
  *  수출 체크 · 진행 상태는 지금 값 유지. HS 찾기로 확정한 코드는 DB가 덮지 않는다(save_product). 같이 쓰는 구성품은 그 제품에도 반영 */
 export async function restore_version(code: string, history_id: string, base?: string, token?: string): Promise<SaveResult> {
@@ -444,13 +446,29 @@ export async function restore_version(code: string, history_id: string, base?: s
     throw e;
   }
   // 12/13: 되돌린 값이 영어 조리방법 · 주의 문구면 저장할 때와 같이 한국어로 (실패해도 되돌리기는 그대로)
-  // 번역 줄은 그때 기록의 것(영어 원문 + 한국어)을 되살린다. 그때 기록에 없으면 지금 것 중 글이 맞는 줄, 둘 다 없으면 새로 채움
-  const restored_text = { cooking_en: rows.product.cooking_en ?? null, caution_en: rows.product.caution_en ?? null };
-  await save_ko_texts(client, { id: now.product.id, ...restored_text, ko_texts: ko_texts_matching(restored_text, h.snapshot.product.ko_texts, now.product.ko_texts) },
-    [rows.product.name_ko, rows.product.name_en, ...rows.components.map((c) => c.name)].filter((n): n is string => !!n), now.product.ko_texts ?? null).catch(() => false);
+  // 번역 줄은 그때 기록의 것(영어 원문 + 한국어)을 되살린다. 그때 기록에 없으면 지금 것 중 글이 맞는 줄, 둘 다 없으면 새로 채움.
+  // 쓰는 순간의 DB 값을 다시 읽어 맞춘다: 빠진 번역을 기다리는 사이 다른 창의 목록이 번역 줄을 먼저 채우면 우리 쓰기가 0줄이 되어
+  // 그때 기록의 영어 원문이 한국어로 덮인 채 남는다 (PR #67 재검토 ①). 0줄이면 한 번 더 읽어 그때 기록의 쌍을 다시 쓴다
+  const names = [rows.product.name_ko, rows.product.name_en, ...rows.components.map((c) => c.name)].filter((n): n is string => !!n);
+  const restore_ko = async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { data, error } = await client!.from('products').select('id, cooking_en, caution_en, ko_texts').eq('id', now.product.id).maybeSingle();
+      if (error || !data) return true;   // 번역 줄 칸이 없는 DB(마이그레이션 전) 등: 맞출 것이 없음
+      const row = data as { id: string; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null };
+      if (await save_ko_texts(client, { ...row, ko_texts: ko_texts_matching(row, h.snapshot.product.ko_texts, row.ko_texts) }, names, row.ko_texts ?? null)) return true;
+    }
+    return false;   // 세 번 모두 다른 저장과 겹침
+  };
+  // 값은 되돌렸는데 번역 줄을 끝내 못 맞췄으면 성공으로만 끝내지 않고 알린다 (PR #67 재검토 ① 후속)
+  let notice: string | undefined;
+  if (client) { if (!(await restore_ko().catch(() => true))) notice = RESTORE_KO_NOTICE; }
+  else {
+    const restored_text = { cooking_en: rows.product.cooking_en ?? null, caution_en: rows.product.caution_en ?? null };
+    await save_ko_texts(client, { id: now.product.id, ...restored_text, ko_texts: ko_texts_matching(restored_text, h.snapshot.product.ko_texts, now.product.ko_texts) }, names, now.product.ko_texts ?? null).catch(() => false);
+  }
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
-  return { ok: true, code };
+  return notice ? { ok: true, code, notice } : { ok: true, code };
 }
 
 /** 12/11 채채: 이미 등록된 제품도 조리방법 · 주의 문구 한국어 값 채우기. 목록 화면이 한 번 부름 (빠진 것만, 영어 원문만 AI) → 채운 제품 수 */
