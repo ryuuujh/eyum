@@ -1,5 +1,5 @@
 'use client';
-// 부속물품 상세 화면 내용 (Claude, 11/28 캔버스 E-4): 물품 정보 + (12/7) 옵션별 CTN 입수 · 순중량 · 총중량. 가액은 서류 탭에서 다룬다.
+// 부속물품 상세 화면 내용 (Claude, 11/28 캔버스 E-4): 물품 정보 + 옵션별 개당 순중량 · 원산지 (12/13 채채: 박스 입수 · 총중량은 받지 않음). 가액은 서류 탭에서 다룬다.
 // 12/8 PR #42 리뷰: 로그인한 팀원만 읽는다(useAccessories). 저장 때 충돌을 알 수 있게 화면을 연 때의 값을 base_… 칸으로 같이 보낸다.
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -45,7 +45,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
         <h2 className={cx("mb-4 text-base font-bold")}>물품 정보</h2>
         <Base name="name" value={a.name} /><Base name="nameEn" value={a.nameEn} /><Base name="description" value={a.description} />
         {only && <><Base name="material" value={only.material} /><Base name="purpose" value={only.purpose} /></>}
-        {a.options.map((o) => <span key={o.optionId} hidden><Base name={`units_${o.optionId}`} value={o.unitsPerCtn} /><Base name={`net_${o.optionId}`} value={o.ctnNetKg} /><Base name={`gross_${o.optionId}`} value={o.ctnGrossKg} /><Base name={`origin_${o.optionId}`} value={o.origin} /></span>)}
+        {a.options.map((o) => <span key={o.optionId} hidden><Base name={`unit_g_${o.optionId}`} value={o.unitWeightG} /><Base name={`origin_${o.optionId}`} value={o.origin} /></span>)}
         <div className={cx(two)}>
           <Row label="물품 이름"><input name="name" required defaultValue={a.name} className={cx(ui.input)} /></Row>
           <Row label="영문 이름" need={!a.nameEn.trim()}><input name="nameEn" required defaultValue={a.nameEn} className={cx(ui.input)} placeholder="예: Product catalog (PL과 CI에 들어감)" /></Row>
@@ -66,19 +66,17 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
         </div>
         {only && locked(only) && <p className={cx(ui.hint)}>재질과 용도는 [HS 다시 찾기]에서 바꿈.</p>}
 
-        {/* 12/7 채채: HS와 박스(CTN) 입수 · 중량을 한 표에, 저장은 한 번 */}
+        {/* 12/7 채채: HS와 중량을 한 표에, 저장은 한 번. 12/13 채채: 박스 입수 · 총중량은 빼고 개당 순중량과 원산지만 */}
         <div id="weights" style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid #e1e5ed' }}>
-          <h2 className={cx("mb-1 text-base font-bold")}>HS · 박스(CTN) 정보</h2>
-          {weights && <p className={cx(ui.hint)} style={{ marginTop: 0, marginBottom: 8 }}>HS를 저장함. 이어서 박스 1개의 입수와 중량을 입력 필요.</p>}
+          <h2 className={cx("mb-1 text-base font-bold")}>HS · 중량 · 원산지</h2>
+          {weights && <p className={cx(ui.hint)} style={{ marginTop: 0, marginBottom: 8 }}>HS를 저장함. 이어서 개당 순중량과 원산지 입력 필요.</p>}
           {weights_error && <p role="alert" className={cx("mb-2 text-sm text-rose-700")}>{weights_error}</p>}
-          <div className={cx("overflow-x-auto")}><table className={cx("w-full text-sm")} style={{ minWidth: 860 }}>
+          <div className={cx("overflow-x-auto")}><table className={cx("w-full text-sm")} style={{ minWidth: 620 }}>
             <thead><tr className={cx("text-left text-slate-500")}>
               {a.options.length > 1 && <th className={cx(ui.td)} style={{ fontWeight: 500 }}>옵션</th>}
               <th className={cx(ui.td)} style={{ fontWeight: 500 }}>HS</th>
               <th className={cx(ui.td)} style={{ fontWeight: 500 }}>상태</th>
-              <th className={cx(ui.td)} style={{ fontWeight: 500 }}>입수 (개/CTN)</th>
-              <th className={cx(ui.td)} style={{ fontWeight: 500 }}>순중량 N.W (kg)</th>
-              <th className={cx(ui.td)} style={{ fontWeight: 500 }}>총중량 G.W (kg)</th>
+              <th className={cx(ui.td)} style={{ fontWeight: 500 }}>개당 순중량 (g)</th>
               <th className={cx(ui.td)} style={{ fontWeight: 500 }}>원산지</th>
               <th className={cx(ui.td)} />
             </tr></thead>
@@ -89,16 +87,13 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
                   <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
                   <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>{REVIEW_LABEL}{review_reason_of(o) && <span className={cx("text-slate-500")}> ({review_reason_of(o)})</span>}</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}
                     {o.hsConfirmedBy && <span className={cx("text-slate-400")}> · {o.hsConfirmedBy} {o.hsCheckedAt}</span>}</td>
-                  <td className={cx(ui.td)}><input name={`units_${o.optionId}`} type="number" min="1" step="1" defaultValue={o.unitsPerCtn ?? ''} className={cx(ui.input)} style={{ width: 120 }} aria-label="입수" /></td>
-                  <td className={cx(ui.td)}><input name={`net_${o.optionId}`} type="number" min="0" step="any" defaultValue={o.ctnNetKg ?? ''} className={cx(ui.input)} style={{ width: 120 }} aria-label="순중량" /></td>
-                  <td className={cx(ui.td)}><input name={`gross_${o.optionId}`} type="number" min="0" step="any" defaultValue={o.ctnGrossKg ?? ''} className={cx(ui.input)} style={{ width: 120 }} aria-label="총중량" /></td>
-                  <td className={cx(ui.td)}><input name={`origin_${o.optionId}`} list="accessory_origins" defaultValue={o.origin ?? ''} placeholder="대한민국" className={cx(ui.input)} style={{ width: 120 }} aria-label="원산지" /></td>
+                  <td className={cx(ui.td)}><input name={`unit_g_${o.optionId}`} type="number" min="0" step="any" defaultValue={o.unitWeightG ?? ''} placeholder="예: 45" className={cx(ui.input)} style={{ width: 120 }} aria-label="개당 순중량" /></td>
+                  <td className={cx(ui.td)}><input name={`origin_${o.optionId}`} defaultValue={o.origin ?? ''} placeholder="예: 대한민국" className={cx(ui.input)} style={{ width: 120 }} aria-label="원산지" /></td>
                   <td className={cx(ui.td)} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><Link href={`/products/accessories/${a.id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallSecondary)}>{o.hs6 ? 'HS 다시 찾기' : 'HS 찾기'}</Link></td>
                 </tr>
               ))}
             </tbody>
           </table></div>
-          <datalist id="accessory_origins">{['대한민국', '중국', '베트남', '일본', '미국'].map((c) => <option key={c} value={c} />)}</datalist>
         </div>
 
         <div className={cx("mt-4 flex items-center justify-end gap-3")}>

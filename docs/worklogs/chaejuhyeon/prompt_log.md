@@ -1036,3 +1036,13 @@
   - ⑤ data.ts LibraryComponent.trashed_only, library.ts에서 뺌.
   - 시험 tests/products_ux_1212_test.mts 4개, 명세 갱신.
 - 남은 점: ③은 실제 떡볶이떡 S 시험성적서로 확인하지 못해 어떤 주의 문구 때문인지는 추정. ④로 기존 제품마다 할 일이 1개씩 늘 수 있음.
+
+## 2026-12-13 부속물품 중량 칸 정리
+- 지시: 부속물품에서 입수 · 총중량 입력을 빼고 개당 순중량만 남김. 원산지도 입력받아 CI/PL로 넘김.
+- 바뀐 점:
+  - accessory_detail.tsx: 표의 CTN 입수 · CTN 순중량 · CTN 총중량 칸을 빼고 '개당 순중량 (g)' 칸으로. 원산지 칸은 12/12에 넣은 그대로.
+  - actions.ts save_accessory_info: 개당 순중량(unitWeightG)을 저장 · 충돌 비교. 입수 · CTN 중량은 화면에서 받지 않고 DB의 지금 값을 그대로 다시 보냄(값을 지우지 않음).
+  - 마이그레이션 20261213000100_accessory_unit_net_weight.sql: accessory_save_info가 unit_weight_g를 저장 · 확인, accessory_save_features() 추가. 이 함수가 없는 DB에서는 개당 순중량 저장을 막고 안내.
+  - accessory_info_form.tsx: 총중량 < 순중량 검사 삭제. document_fields.ts: 칸 이름 '개당 순중량 (g)'.
+- 남은 점: 서류 탭(CI/PL)은 부속물품 N.W를 CTN 순중량 ÷ CTN 입수로 계산하고, 개당 중량(unit_gross_g)은 G.W에만 씀. 개당 순중량 × 수량으로 바꾸는 일은 서류 담당 폴더라 손대지 않고 알림. 팀 DB 마이그레이션 적용은 DB 담당.
+  - 채채 추가 지시: 원산지 칸의 추천 목록(5개국)을 빼고 직접 입력만.

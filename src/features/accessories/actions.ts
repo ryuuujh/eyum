@@ -232,17 +232,17 @@ export async function save_accessory_info(id: string, f: FormData) {
   const info = { name: merge('물품 이름', 'name', a.name), nameEn: merge('영문 이름', 'nameEn', a.nameEn), description: merge('설명', 'description', a.description ?? '') };
   const only = a.options.length === 1 ? a.options[0] : null;
   const option = only ? { material: merge('재질', 'material', only.material), purpose: merge('용도', 'purpose', only.purpose) } : null;
-  // 12/7 채채: 같은 저장 버튼으로 옵션별 CTN 입수 · 순중량 · 총중량도 저장 (바뀐 옵션만, 넣으면 확인됨)
-  const weights = a.options.filter((o) => f.has(`units_${o.optionId}`)).flatMap((o) => {
+  // 12/13 채채: 박스 입수 · 총중량은 받지 않고 개당 순중량(g)만 받는다 (바뀐 옵션만, 넣으면 확인됨).
+  // 이미 저장된 입수 · CTN 중량은 지우지 않도록 지금 값을 그대로 다시 보낸다 (DB 함수가 받은 값으로 덮어쓰기 때문)
+  const weights = a.options.filter((o) => f.has(`unit_g_${o.optionId}`)).flatMap((o) => {
     const tag = a.options.length > 1 ? `${o.optionName || '기본'} ` : '';
     const next = {
-      unitsPerCtn: merge(`${tag}입수`, `units_${o.optionId}`, num(o.unitsPerCtn)),
-      ctnNetKg: merge(`${tag}순중량`, `net_${o.optionId}`, num(o.ctnNetKg)),
-      ctnGrossKg: merge(`${tag}총중량`, `gross_${o.optionId}`, num(o.ctnGrossKg)),
+      unitWeightG: merge(`${tag}개당 순중량`, `unit_g_${o.optionId}`, num(o.unitWeightG)),
+      unitsPerCtn: num(o.unitsPerCtn), ctnNetKg: num(o.ctnNetKg), ctnGrossKg: num(o.ctnGrossKg),
       // 12/12 채채: CI/PL용 원산지도 같은 표에서 (넣으면 확인됨)
       ...(f.has(`origin_${o.optionId}`) ? { origin: merge(`${tag}원산지`, `origin_${o.optionId}`, o.origin ?? '') } : {}),
     };
-    const same = next.unitsPerCtn === num(o.unitsPerCtn) && next.ctnNetKg === num(o.ctnNetKg) && next.ctnGrossKg === num(o.ctnGrossKg)
+    const same = next.unitWeightG === num(o.unitWeightG)
       && (next.origin === undefined || next.origin === (o.origin ?? ''));
     return same ? [] : [{ optionId: o.optionId, ...next }];
   });
@@ -267,7 +267,7 @@ export async function save_accessory_info(id: string, f: FormData) {
   if (payload.option && only) Object.assign(expect_option(only.optionId), { material: only.material, purpose: only.purpose, optionName: only.optionName, code: only.code ?? '', shape: only.shape, size: only.size });
   for (const w of weights) {
     const o = a.options.find((x) => x.optionId === w.optionId);
-    if (o) Object.assign(expect_option(o.optionId), { unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg, ...(w.origin !== undefined ? { origin: o.origin ?? '' } : {}) });
+    if (o) Object.assign(expect_option(o.optionId), { unitWeightG: o.unitWeightG, unitsPerCtn: o.unitsPerCtn, ctnNetKg: o.ctnNetKg, ctnGrossKg: o.ctnGrossKg, ...(w.origin !== undefined ? { origin: o.origin ?? '' } : {}) });
   }
   payload.expect = {
     id,
@@ -275,6 +275,13 @@ export async function save_accessory_info(id: string, f: FormData) {
     ...(payload.rename ? { name: a.name, nameEn: a.nameEn, description: a.description ?? '' } : {}),
     options: [...expect_options.values()],
   };
+  // 개당 순중량을 바꾸는 저장은 DB 함수가 그 칸을 아는지 먼저 본다 (마이그레이션 20261213000100 전의 DB는 값을 조용히 버린다)
+  if (weights.some((w) => w.unitWeightG !== num(a.options.find((o) => o.optionId === w.optionId)?.unitWeightG ?? null))) {
+    const features = await client.rpc('accessory_save_features');
+    if (features.error || !Array.isArray(features.data) || !features.data.includes('unit_weight_g')) {
+      back(`weights_error=${encodeURIComponent('DB가 개당 순중량을 저장하지 못해 저장 못 함 (DB 담당자에게 마이그레이션 20261213000100 적용 요청). 아무것도 바뀌지 않았음')}#weights`);
+    }
+  }
   const { error } = await client.rpc('accessory_save_info', { p: payload });
   if (error?.message.includes('accessory_changed_meanwhile')) {
     refresh(id);

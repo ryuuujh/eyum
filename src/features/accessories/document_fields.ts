@@ -16,7 +16,7 @@ type Raw = string | number | null;
 const labels: Record<FieldKey, string> = {
   item_name: "물품명", item_name_en: "영문명", option_name: "옵션명", management_code: "관리 코드",
   hs6: "HS 6자리", hsk10: "HSK 10자리", material: "재질", origin: "원산지",
-  unit_weight_g: "개당 중량 (g)", units_per_ctn: "CTN 입수", ctn_net_kg: "CTN 순중량 (kg)",
+  unit_weight_g: "개당 순중량 (g)", units_per_ctn: "CTN 입수", ctn_net_kg: "CTN 순중량 (kg)",
   ctn_gross_kg: "CTN 총중량 (kg)", ctn_l_cm: "CTN 길이 (cm)", ctn_w_cm: "CTN 너비 (cm)",
   ctn_h_cm: "CTN 높이 (cm)", unit_price: "개당 가액", currency: "통화",
 };
