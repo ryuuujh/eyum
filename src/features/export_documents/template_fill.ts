@@ -353,6 +353,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
   const formula_kept = new Set<string>();
   // 양식 수식 확인은 모든 시트의 넣을 값이 정해진 뒤 한 번에 한다 (표지 총액이 품목 시트를 참조할 수 있어서)
   const deferred: { sheet: string; addr: string; k: ColKey; want: string | number; name: string }[] = [];
+  // 품목이 없는 줄의 Case No.·CBM 칸에 양식 수식이 있으면 그 수식이 값을 내는지 나중에 확인한다 (PR #64 5차 ②)
+  const blank_formulas: { sheet: string; addr: string; name: string }[] = [];
   const ci_total = round_money(d.ci.reduce((a, x) => a + x.amt, 0), ci_cur);
   let seq = 0;
 
@@ -508,7 +510,12 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       if (!cc) return;
       const cell = ws.getCell(r, cc);
       const target = cell.master ?? cell;
-      if (is_formula(target)) { if (val !== "") expects.push({ addr: target.address, k, want: val, name }); return; }
+      if (is_formula(target)) {
+        if (val !== "") expects.push({ addr: target.address, k, want: val, name });
+        // 품목이 없는 줄: 수식은 지우지 않고 그대로 두되, 값(예전 번호·부피)을 내면 아래에서 막는다. 앞 줄이 채운 병합 칸이면 확인하지 않음
+        else if (!taken.has(target.address) && Number(target.row) === r) blank_formulas.push({ sheet: ws.name, addr: target.address, name });
+        return;
+      }
       if (val === "" && empty(target) && !taken.has(target.address)) return;
       place(r, k, target, val, val === "" ? `${name} (예전 값 "${text_of(target).trim()}" 지움)` : name);
     };
@@ -605,6 +612,15 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
     if (got == null) { formula_issues.push(`${where}: 양식 수식(=${f}) 결과를 확인할 수 없음 (외부 파일·지원하지 않는 함수·글자 결과) — CI ${e.want}`); continue; }
     if (Math.abs(got - e.want) > tol(e.k)) { formula_issues.push(`${where}: 양식 수식(=${f}) 결과 ${Number(got.toFixed(4))} ≠ CI ${e.want}`); continue; }
     placements.push({ id: `p${seq++}`, sheet: e.sheet, key: "item", name: e.name, label: `${e.addr} 수식 유지`, target: e.addr, value: got, mode: "below", on: true, formula: true });
+  }
+
+  // 품목이 없는 줄의 Case No.·CBM 수식이 값을 내면 그 값(예전 번호·부피)이 서류에 남는다 → 내려받기를 막고 그 칸을 알린다 (PR #64 5차 ②)
+  for (const e of blank_formulas) {
+    const ws = wb.getWorksheet(e.sheet)!;
+    const f = formula_of(ws.getCell(e.addr)) ?? "?";
+    const got = eval_expr(ctx, ws, f);
+    if (got == null) { formula_issues.push(`${e.sheet}!${e.addr} ${e.name}: 품목이 없는 줄에 양식 수식(=${f})이 있고 결과를 확인할 수 없음 — 양식에서 수식을 지우거나 확인`); continue; }
+    if (got !== "" && got !== 0 && got !== false && got !== undefined) formula_issues.push(`${e.sheet}!${e.addr} ${e.name}: 품목이 없는 줄인데 양식 수식(=${f})이 "${got}"를 냄 — 양식에서 수식을 지운 뒤 다시 올리기`);
   }
 
   const missing = FIELDS.filter((f) => !found.has(f.key) && f.key !== "inv_no_date" && f.key !== "currency" && !skip_field(doc_kind, f.key)).map((f) => f.name);

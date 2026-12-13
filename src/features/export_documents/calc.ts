@@ -431,7 +431,7 @@ export function acc_box_owner_counts(accessories: SourceAccessory[], rows: AccCa
     if (!(r.qty > 0) || !r.nos?.length) continue;
     const key = ctn_no_text(r.nos);
     const g = groups.get(key) ?? { n: r.nos.length, grams: new Map<string, number>() };
-    g.grams.set(r.id, (g.grams.get(r.id) ?? 0) + num(by_id.get(r.id)?.unit_net_g) * r.qty);
+    g.grams.set(r.id, (g.grams.get(r.id) ?? 0) + Math.round(num(by_id.get(r.id)?.unit_net_g) * r.qty * 1000));   // mg 정수 (더하는 순서와 무관)
     groups.set(key, g);
   }
   const out = new Map<string, number>();
@@ -507,12 +507,15 @@ export function split_kg(total: number, qtys: number[]): number[] {
  * 나머지가 같으면 ids 순(사전순)이라 목록 순서와 관계없이 같은 결과 (PR #64 4차 ③). 결과는 kg
  */
 export function alloc_cents(exact: number[], ids: string[]): number[] {
-  const clean = exact.map((v) => Number(num(v).toPrecision(12)));
-  const total = Math.round(clean.reduce((a, v) => a + v, 0));
-  const base = clean.map((v) => Math.floor(v + 1e-9));
+  // 0.01kg를 10000으로 나눈 정수 단위(1mg)로 바꿔 더한다. 소수 kg를 그대로 더하면 순서에 따라 1.1 + 1.2 + 8.2 = 10.5, 8.2 + 1.2 + 1.1 = 10.4999…가 되어
+  // 합계 반올림이 0.11 / 0.10으로 갈린다 (PR #64 5차 ①). 정수 합은 순서와 무관하고, 마지막에 한 번만 반올림한다
+  const U = 10000;
+  const mg = exact.map((v) => Math.max(0, Math.round(num(v) * U)));
+  const total = Math.floor((mg.reduce((a, v) => a + v, 0) + U / 2) / U);
+  const base = mg.map((v) => Math.floor(v / U));
   let left = total - base.reduce((a, v) => a + v, 0);
-  const order = clean.map((v, i) => i).sort((x, y) => (clean[y] - base[y]) - (clean[x] - base[x]) || (ids[x] < ids[y] ? -1 : ids[x] > ids[y] ? 1 : 0));
-  for (const i of order) { if (left <= 0) break; if (clean[i] > 0) { base[i]++; left--; } }
+  const order = mg.map((_, i) => i).sort((x, y) => (mg[y] % U) - (mg[x] % U) || (ids[x] < ids[y] ? -1 : ids[x] > ids[y] ? 1 : 0));
+  for (const i of order) { if (left <= 0) break; if (mg[i] > 0) { base[i]++; left--; } }
   return base.map((c) => c / 100);
 }
 /** split_kg와 같은 방식으로 소수 dp 자리까지 나눈다 (부피는 셋째 자리, PR #64 재재검토 ②) */
