@@ -292,3 +292,19 @@
 .reviewer_dialog label { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
 .reviewer_dialog .reviewer_input { width: 100%; box-sizing: border-box; }
 .dialog_actions { display: flex; justify-content: flex-end; gap: var(--space_2); }
+/* 2026-12-13 최유진(feature_spec §124): 근거 자료 변경 알림 상세(law_notice_panel.tsx). 처리 안 된 알림이 있을 때만 한 줄로 보이고 펼쳐서 읽는다. */
+.law_panel { padding: var(--space_2) var(--space_3); border: 1px solid #f3d9a4; border-radius: var(--radius_control); background: #fffaf0; font-size: .875rem; }
+.law_panel > summary { cursor: pointer; }
+.law_item { margin-top: var(--space_2); padding: var(--space_2) var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); }
+.law_item > summary { cursor: pointer; }
+.law_item p { margin: .35rem 0; }
+.law_ai { margin-top: var(--space_2); padding: var(--space_2) var(--space_3); border-left: 3px solid var(--color_primary); background: var(--color_info_tint); }
+.law_ai_note { font-size: var(--text_label); font-weight: 650; color: var(--color_primary); }
+.law_list { margin: .25rem 0; padding-left: 1.1rem; display: grid; gap: .35rem; }
+.law_side { display: flex; gap: .4rem; margin-top: .15rem; }
+.law_side q { quotes: none; white-space: pre-wrap; word-break: break-word; }
+.law_side_tag { flex: none; min-width: 2.2rem; color: var(--color_muted); font-size: var(--text_label); }
+.law_raw { margin-top: var(--space_2); }
+.law_raw > summary { cursor: pointer; color: var(--color_muted); }
+.law_actions { display: flex; align-items: center; gap: var(--space_3); margin-top: var(--space_2); }
+.badge_muted { background: rgb(15 23 42 / .06); color: var(--color_muted); }

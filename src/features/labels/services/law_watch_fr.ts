@@ -11,6 +11,9 @@
 // 주소·식별자는 source_urls.ts 한 곳에만 둔다(2026-12-12).
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { eu_cellar_celex_url, eu_sparql_url, eurlex_all, legifrance_ids, source_urls } from './source_urls.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { excerpt_pair, excerpt_max_parts } from './law_change_review.ts';
+import type { ChangeExcerpt } from './law_change_review';
 export const fr_watch_sparql_url = eu_sparql_url;
 export const fr_watch_cellar_url = eu_cellar_celex_url;
 export const fr_watch_ec_guidance_url = source_urls.ec_guidance_page;
@@ -45,9 +48,11 @@ export const fr_watch_sources: FrWatchSource[] = [
 //  - eu_act: version = 최신 통합본 CELEX(없으면 null), parts = 조·부속서 id → 본문 지문(통합본 본문이 Cellar에 없으면 원문 본문 — 828/2014).
 //  - ec_guidance: items = 문서 제목 | 주소.
 //  - legifrance: parts = 조항 번호 → "판 id|시행일|상태|본문 지문".
-export type FrWatchSnapshot = { source_id: FrWatchSourceId; checked_at: string; version: string | null; parts: Record<string, string>; items: string[] };
+//  - legifrance: texts = 조항 번호 → 본문(공식 공개 원문, 2026-12-13 추가 — 다음 변경 때 이전·이후 발췌를 보이려고). 예전 기록에는 없다.
+export type FrWatchSnapshot = { source_id: FrWatchSourceId; checked_at: string; version: string | null; parts: Record<string, string>; items: string[]; texts?: Record<string, string> };
 export type FrWatchChangeKind = 'new_version' | 'baseline_mismatch' | 'new_items' | 'article_changed' | 'unreadable';
-export type FrWatchChange = { source_id: FrWatchSourceId; label: string; kind: FrWatchChangeKind; summary: string; sections: string[]; url: string };
+// excerpts = 바뀐 곳의 이전·이후 본문 발췌(2026-12-13, law_change_review.ts). 이전 본문을 구할 수 없으면 없다.
+export type FrWatchChange = { source_id: FrWatchSourceId; label: string; kind: FrWatchChangeKind; summary: string; sections: string[]; url: string; excerpts?: ChangeExcerpt[] };
 
 // ───── ① EU 법령: SPARQL·Cellar ─────
 // 기본 CELEX(3yyyyXnnnn)의 통합본은 0yyyyXnnnn-YYYYMMDD. 날짜가 뒤에 붙어 문자열 최댓값이 최신이다.
@@ -82,7 +87,9 @@ const text_of = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;|
 // 2026-12-12 실제 실행: 1169/2011·1333/2008 통합본은 id="art_9"·"anx_X"가 있지만, 예전 형식 통합본(89/108·1924/2006·2018/775)은 id가 없고
 // <p class="title-article-norm">Article 2</p>·<p class="title-annex-1">ANNEXE …</p> 제목 줄로만 나뉜다 → id가 없으면 제목 줄로 나눈다.
 export function act_parts(html: string): Record<string, string> {
-  let marks = [...html.matchAll(/\bid="((?:art_[0-9]+[a-z]?)|(?:anx_[IVXL]+))"/g)].map(m => ({ id: m[1], at: m.index ?? 0 }));
+  // 2026-12-13 실제 실행: id 위치에서 자르면 앞 조각에 "id=\"art_2\">"·뒤 조각에 "<div class=…" 같은 태그 조각이 본문으로 남아
+  //  판 형식만 다른 두 통합본(2018-01-01 ↔ 2025-04-01)의 70개 조가 모두 바뀐 것으로 보였다 → id가 든 태그의 시작(<)에서 자른다.
+  let marks = [...html.matchAll(/\bid="((?:art_[0-9]+[a-z]?)|(?:anx_[IVXL]+))"/g)].map(m => ({ id: m[1], at: Math.max(0, html.lastIndexOf('<', m.index ?? 0)) }));
   if (!marks.length) {
     let annex = 0;
     marks = [...html.matchAll(/<p\b[^>]*class="(title-article-norm|title-annex-1)"[^>]*>([\s\S]*?)<\/p>/g)].flatMap(m => {
@@ -169,6 +176,14 @@ export function compare_fr_snapshot(source: FrWatchSource, prev: FrWatchSnapshot
     return added.length ? [{ ...base, kind: 'new_items', sections: added.map(i => i.split(' | ')[0]), summary: `새 안내 문서 ${added.length}건 · 기존 해설 고시를 대체하는지 확인` }] : [];
   }
   const nums = [...new Set([...Object.keys(prev.parts), ...Object.keys(next.parts)])].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
-  const changed = nums.filter(n => prev.parts[n] !== next.parts[n]).map(n => !prev.parts[n] ? `${n}(새 조항)` : !next.parts[n] ? `${n}(삭제·폐지)` : `${n}(시행 ${next.parts[n].split('|')[1] || '?'})`);
-  return changed.length ? [{ ...base, kind: 'article_changed', sections: changed, summary: `조항 변경 ${changed.length}건: ${list(changed)} · 원문을 읽고 라벨 규칙 반영 여부 확인` }] : [];
+  const changed_nums = nums.filter(n => prev.parts[n] !== next.parts[n]);
+  const changed = changed_nums.map(n => !prev.parts[n] ? `${n}(새 조항)` : !next.parts[n] ? `${n}(삭제·폐지)` : `${n}(시행 ${next.parts[n].split('|')[1] || '?'})`);
+  // 이전 본문을 아는 조항만 발췌한다(예전 기록에는 본문이 없어 "새 조항"처럼 보이지 않게 뺀다). 새 조항은 이전 본문이 빈 글자.
+  const excerpts = changed_nums.flatMap(n => {
+    const before = prev.parts[n] ? prev.texts?.[n] : '', after = next.parts[n] ? next.texts?.[n] : '';
+    if (before === undefined || after === undefined) return [];
+    const e = excerpt_pair(before, after, n, `소비법 ${n}`);
+    return e ? [e] : [];
+  }).slice(0, excerpt_max_parts);
+  return changed.length ? [{ ...base, kind: 'article_changed', sections: changed, summary: `조항 변경 ${changed.length}건: ${list(changed)} · 원문을 읽고 라벨 규칙 반영 여부 확인`, ...(excerpts.length ? { excerpts } : {}) }] : [];
 }

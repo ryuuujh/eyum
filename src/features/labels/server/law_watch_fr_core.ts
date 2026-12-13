@@ -4,8 +4,13 @@
 // - EU 법령은 SPARQL 한 번으로 7개의 최신 통합본을 받고, 통합본이 바뀐 법령(또는 첫 실행)만 Cellar 본문을 받는다.
 // - Légifrance 키가 없으면(deps.legifrance 없음) 그 출처만 'unreadable'(키 없음)로 둔다.
 // - 저장·월 1회 실행·알림 전달은 하지 않는다(DB·개발환경 담당 협의 후, 미정). 결과(snapshots·changes)를 돌려줄 뿐이다.
+// - 2026-12-13(feature_spec §124): EU 법령이 바뀌었다고 알릴 때 이전 판(지난 기록의 판, 첫 실행이면 라벨 규칙 대조 판) 본문도 받아 바뀐 조·부속서의 이전·이후 발췌를 붙인다.
+//   [확인] 근거가 인용한 조·부속서를 먼저 고른다. 이전 판을 받지 못하면 발췌 없이 알린다. 소비법은 조항 본문을 기록에 남겨 다음 변경 때 발췌한다.
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시(law_watch_core.ts와 같은 방식)
-import { act_parts, cellar_url, compare_fr_snapshot, ec_guidance_items, fr_watch_sources, fr_watch_sparql_url, legifrance_article_key, legifrance_consumer_code, legifrance_targets, parse_sparql_latest, sparql_latest_query } from '../services/law_watch_fr.ts';
+import { act_parts, cellar_url, compare_fr_snapshot, ec_guidance_items, fr_watch_sources, fr_watch_sparql_url, legifrance_article_key, legifrance_consumer_code, legifrance_targets, parse_sparql_latest, part_name, part_order, sparql_latest_query } from '../services/law_watch_fr.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { act_number, cited_parts, excerpt_pair, pick_excerpts, review_targets } from '../services/law_change_review.ts';
+import type { ChangeExcerpt } from '../services/law_change_review';
 import type { FrWatchChange, FrWatchSnapshot, FrWatchSource, FrWatchSourceId } from '../services/law_watch_fr';
 
 export type FrWatchDeps = {
@@ -44,7 +49,19 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
         const html = version ? await deps.fetch_text(cellar_url(version), headers).catch(() => deps.fetch_text(cellar_url(a.celex), headers)) : await deps.fetch_text(cellar_url(a.celex), headers);
         const parts = act_parts(html);
         if (!Object.keys(parts).length) throw new Error('Cellar 본문에서 조·부속서를 찾지 못함');
-        keep(a, { ...empty(a), version, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, deps.hash(v)])) });
+        const next: FrWatchSnapshot = { ...empty(a), version, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, deps.hash(v)])) };
+        const found = compare_fr_snapshot(a, before ?? null, next);
+        if (found.length) {
+          // 이전 판: 지난 기록의 판(통합본이 없었으면 원문), 첫 실행이면 라벨 규칙 대조 판(없으면 원문)
+          const old_celex = before ? (before.version ?? a.celex) : (a.baseline ?? a.celex);
+          const excerpts = old_celex !== (version ?? a.celex) ? await act_excerpts(a, old_celex, parts, headers, deps).catch(() => null) : null;
+          for (const c of found) {
+            if (excerpts?.list.length) c.excerpts = excerpts.list;
+            if (excerpts && c.kind === 'baseline_mismatch' && !c.sections.length) c.sections = excerpts.changed;
+          }
+        }
+        changes.push(...found);
+        snapshots[a.id] = next;
       } catch (error) { changes.push(unreadable(a, error)); }
     }
   }
@@ -59,14 +76,26 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
       } else {
         if (!deps.legifrance) throw new Error('Légifrance API 키 없음(LEGIFRANCE_CLIENT_ID·LEGIFRANCE_CLIENT_SECRET)');
         const toc = await deps.legifrance('/consult/code/tableMatieres', { textId: legifrance_consumer_code, date: at.slice(0, 10), nature: 'CODE' });
-        const parts: Record<string, string> = {};
+        const parts: Record<string, string> = {}, texts: Record<string, string> = {};
         for (const t of legifrance_targets(toc)) {
           const a = legifrance_article_key(await deps.legifrance('/consult/getArticle', { id: t.id }));
           parts[a.num] = `${a.id}|${a.date}|${a.etat}|${deps.hash(a.text)}`;
+          texts[a.num] = a.text;
         }
-        keep(s, { ...empty(s), parts });
+        keep(s, { ...empty(s), parts, texts });
       }
     } catch (error) { changes.push(unreadable(s, error)); }
   }
   return { snapshots, changes };
+}
+
+// 이전 판 본문을 받아 바뀐 조·부속서의 발췌를 만든다. changed = 본문이 달라진 곳 전체(이름), list = 고른 발췌(최대 6곳).
+async function act_excerpts(a: Extract<FrWatchSource, { kind: 'eu_act' }>, old_celex: string, parts: Record<string, string>, headers: Record<string, string>, deps: FrWatchDeps): Promise<{ changed: string[]; list: ChangeExcerpt[] }> {
+  const old = act_parts(await deps.fetch_text(cellar_url(old_celex), headers));
+  if (!Object.keys(old).length) throw new Error('이전 판 본문에서 조·부속서를 찾지 못함');
+  const keys = [...new Set([...Object.keys(old), ...Object.keys(parts)])].sort(part_order);
+  const all = keys.flatMap(k => { const e = excerpt_pair(old[k] ?? '', parts[k] ?? '', k, part_name(k)); return e ? [e] : []; });
+  const no = act_number(a.label);
+  const cited = (no && cited_parts(review_targets('fr')).acts.get(no)) || new Set<string>();
+  return { changed: all.map(e => e.name), list: pick_excerpts(all, cited) };
 }

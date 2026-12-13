@@ -7,6 +7,8 @@ import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { check_fr_label_law_sources, check_label_law_sources } from './law_watch_server';
 import { run_law_watch_job, type LawWatchJobResult } from './law_watch_job';
+import { law_review_asker } from './law_review_server';
+import { read_notice_review, type LawNoticeReview } from '../services/law_change_review';
 import { home_notices, type HomeNoticeList, type WatchNoticeRecord, type WatchNoticeRow, type WatchStateRow } from '../services/law_watch_notices';
 
 export class LawWatchStoreMissing extends Error {}
@@ -47,6 +49,7 @@ export async function run_label_law_watch(opts: { force?: boolean } = {}): Promi
     check_sg: check_label_law_sources,
     check_fr: check_fr_label_law_sources,
     hash: text => createHash('sha256').update(text).digest('hex'),
+    ask_review: law_review_asker(),
   }, opts);
 }
 
@@ -54,7 +57,7 @@ export async function run_label_law_watch(opts: { force?: boolean } = {}): Promi
 export async function list_label_law_notices(opts: { all?: boolean } = {}): Promise<HomeNoticeList> {
   const db = store_db();
   if (!db) return { available: false, unresolved: 0, notices: [] };
-  const columns = 'id, country_code, source_id, kind, change_key, title, message, url, detected_at, resolved_at';
+  const columns = 'id, country_code, source_id, kind, change_key, title, message, url, detected_at, resolved_at, review';
   // 처리 안 된 알림 전체 + (all이면) 처리한 것까지 최근 30개
   const open = db.from('label_law_notices').select(columns).is('resolved_at', null).order('detected_at', { ascending: false }).limit(200);
   const recent = opts.all ? db.from('label_law_notices').select(columns).order('detected_at', { ascending: false }).limit(30) : null;
@@ -64,4 +67,34 @@ export async function list_label_law_notices(opts: { all?: boolean } = {}): Prom
   const by_id = new Map<string, WatchNoticeRecord>();
   for (const r of [...(a.data ?? []), ...(b?.data ?? [])] as (WatchNoticeRow & WatchNoticeRecord)[]) by_id.set(r.id, r);
   return home_notices([...by_id.values()], Boolean(opts.all));
+}
+
+// ───── 라벨 탭 알림 상세(2026-12-13, feature_spec §124) ─────
+export type LawNoticeDetail = { id: string; country_code: 'SG' | 'FR'; source_id: string; kind: string; title: string; message: string; url: string | null; detected_at: string; resolved_at: string | null; resolved_by: string | null; review: LawNoticeReview | null };
+export type LawNoticeDetailList = { available: boolean; notices: LawNoticeDetail[] };
+
+/** 한 나라의 알림 상세: 처리 안 된 것 전체 + 최근 처리한 것 10개. DB 설정·표가 없으면 available=false. */
+export async function list_law_notice_details(country: 'SG' | 'FR'): Promise<LawNoticeDetailList> {
+  const db = store_db();
+  if (!db) return { available: false, notices: [] };
+  const columns = 'id, country_code, source_id, kind, title, message, url, detected_at, resolved_at, resolved_by, review';
+  const [open, done] = await Promise.all([
+    db.from('label_law_notices').select(columns).eq('country_code', country).is('resolved_at', null).order('detected_at', { ascending: false }).limit(100),
+    db.from('label_law_notices').select(columns).eq('country_code', country).not('resolved_at', 'is', null).order('resolved_at', { ascending: false }).limit(10),
+  ]);
+  if (table_missing(open.error) || table_missing(done.error)) return { available: false, notices: [] };
+  if (open.error || done.error) throw new Error('label_law_notice_read');
+  const rows = [...(open.data ?? []), ...(done.data ?? [])] as (Omit<LawNoticeDetail, 'review'> & { review: unknown })[];
+  return { available: true, notices: rows.map(r => ({ ...r, review: read_notice_review(r.review) })) };
+}
+
+/** [확인 완료]: 처리 안 된 알림 하나에 처리 시각·처리한 사람(로그인 이메일)을 남긴다. 이미 처리했거나 없으면 false. */
+export async function resolve_law_notice(id: string, by: string): Promise<boolean> {
+  const db = store_db();
+  if (!db) throw new LawWatchStoreMissing('db_not_configured');
+  const { data, error } = await db.from('label_law_notices').update({ resolved_at: new Date().toISOString(), resolved_by: by.slice(0, 200) })
+    .eq('id', id).is('resolved_at', null).select('id');
+  if (table_missing(error)) throw new LawWatchStoreMissing('migration_not_applied');
+  if (error) throw new Error('label_law_notice_resolve');
+  return (data?.length ?? 0) > 0;
 }

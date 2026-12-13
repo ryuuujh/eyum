@@ -27,7 +27,8 @@ async function read_source(source: LawWatchSource, deps: LawWatchDeps, html_of: 
   const pages = await deps.extract_pages(await deps.fetch_bytes(pdf_url));
   if (!pages.length || pages.every(p => !p.trim())) throw new Error('PDF에서 글자를 읽지 못함');
   const contents = pages.slice(0, 4).find(p => /\bCONTENTS\b/i.test(p));
-  return { ...base, pdf_url, amendment: latest_amendment(pages[0] ?? ''), page_hashes: pages.map(p => deps.hash(page_key(p))), sections: contents ? contents_sections(contents) : [] };
+  // 2026-12-13: 쪽별 본문도 남긴다(다음 변경 때 이전·이후 발췌, feature_spec §124).
+  return { ...base, pdf_url, amendment: latest_amendment(pages[0] ?? ''), page_hashes: pages.map(p => deps.hash(page_key(p))), sections: contents ? contents_sections(contents) : [], page_texts: pages.map(page_key) };
 }
 
 export async function run_law_watch(prev: Partial<Record<LawWatchSourceId, LawWatchSnapshot>>, deps: LawWatchDeps, sources: LawWatchSource[] = law_watch_sources): Promise<LawWatchRun> {

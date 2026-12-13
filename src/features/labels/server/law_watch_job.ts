@@ -5,6 +5,9 @@ import type { FrWatchChange, FrWatchSnapshot } from '../services/law_watch_fr';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { notice_rows, previous_snapshots, state_rows, watch_due } from '../services/law_watch_notices.ts';
 import type { WatchNoticeRow, WatchStateRow } from '../services/law_watch_notices';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { review_targets, verify_law_review } from '../services/law_change_review.ts';
+import type { LawReviewInput } from '../services/law_change_review';
 
 type Run<S, C> = { snapshots: Partial<Record<string, S>>; changes: C[] };
 export type LawWatchJobDeps = {
@@ -15,11 +18,15 @@ export type LawWatchJobDeps = {
   check_sg: (prev: Partial<Record<string, LawWatchSnapshot>>) => Promise<Run<LawWatchSnapshot, LawWatchChange>>;
   check_fr: (prev: Partial<Record<string, FrWatchSnapshot>>) => Promise<Run<FrWatchSnapshot, FrWatchChange>>;
   hash: (text: string) => string;
+  /** 2026-12-13(§124): 바뀐 곳 발췌를 AI에 보내 정리를 받는다(서버의 OpenAI 호출). 없으면 AI 정리 없이 발췌만 남긴다. */
+  ask_review?: (input: LawReviewInput) => Promise<{ raw: unknown; model: string }>;
   now?: () => Date;
 };
+// 한 번 실행에 AI 정리를 받는 알림 수 상한(개정이 몰려도 호출이 늘지 않게). 넘친 알림은 발췌만 남는다.
+export const law_review_max_calls = 6;
 export type LawWatchJobResult =
   | { ran: false; reason: 'not_due' }
-  | { ran: true; checked: number; failed: number; changes: number; new_notices: number };
+  | { ran: true; checked: number; failed: number; changes: number; new_notices: number; reviewed: number };
 
 export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: boolean } = {}): Promise<LawWatchJobResult> {
   const now = (deps.now ?? (() => new Date()))();
@@ -39,11 +46,27 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
   const fr_run = fr.status === 'fulfilled' ? fr.value : failed_all('FR', fr.reason);
   const rows = [...state_rows('SG', sg_run.snapshots, now), ...state_rows('FR', fr_run.snapshots, now)];
   await deps.save_states(rows);
-  const notices = [...notice_rows('SG', sg_run.changes, now, deps.hash), ...notice_rows('FR', fr_run.changes, now, deps.hash)];
+  const notices: WatchNoticeRow[] = [...notice_rows('SG', sg_run.changes, now, deps.hash), ...notice_rows('FR', fr_run.changes, now, deps.hash)];
+  // 발췌가 있는 알림만 AI 정리를 받는다. AI가 실패해도 알림·발췌는 그대로 남긴다(AI 답은 검증 후에만 붙인다).
+  let calls = 0;
+  for (const [i, row] of notices.entries()) {
+    if (!row.review || !deps.ask_review) continue;
+    if (calls >= law_review_max_calls) { row.review = { ...row.review, ai_error: '이번 실행의 AI 정리 상한을 넘어 발췌만 남김' }; continue; }
+    calls += 1;
+    const change = [...sg_run.changes, ...fr_run.changes][i];
+    const input: LawReviewInput = { country: row.country_code, source_label: change.label, change_summary: change.summary, excerpts: row.review.excerpts, checks: review_targets(row.country_code === 'FR' ? 'fr' : 'sg') };
+    try {
+      const { raw, model } = await deps.ask_review(input);
+      const ai = verify_law_review(raw, input, { model, created_at: now.toISOString() });
+      row.review = { ...row.review, ai, ai_error: ai ? null : 'AI 답 형식이 달라 정리를 쓰지 않음' };
+    } catch (e) {
+      row.review = { ...row.review, ai_error: `AI 정리 실패(${e instanceof Error ? e.message.slice(0, 120) : '알 수 없는 오류'}) · 발췌로 직접 확인` };
+    }
+  }
   const new_notices = notices.length ? await deps.insert_notices(notices) : 0;
   const failed = [...sg_run.changes, ...fr_run.changes].filter(c => c.kind === 'unreadable').length;
   // 이번에 읽기에 성공한 출처 = 마지막 성공 시각이 바뀐 출처(실패한 출처는 지난 시각 그대로)
   const before = new Map(states.map(s => [s.source_id, s.checked_at]));
   const checked = rows.filter(r => r.checked_at && r.checked_at !== before.get(r.source_id)).length;
-  return { ran: true, checked, failed, changes: notices.length, new_notices };
+  return { ran: true, checked, failed, changes: notices.length, new_notices, reviewed: calls };
 }

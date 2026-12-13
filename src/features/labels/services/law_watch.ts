@@ -11,6 +11,9 @@
 
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { source_urls } from './source_urls.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { excerpt_pair, excerpt_max_parts } from './law_change_review.ts';
+import type { ChangeExcerpt } from './law_change_review';
 
 export const law_watch_interval_days = 30;
 const SFA_LABELLING_PAGE = source_urls.sfa_labelling_page;
@@ -35,9 +38,11 @@ export type LawWatchSnapshot = {
   page_hashes: string[];       // PDF 쪽별 본문 지문(공백 정리 후 SHA-256)
   sections: LawWatchSection[]; // PDF 목차(절 이름 → 시작 쪽)
   items: string[];             // 의견 수렴 페이지의 식품규정 개정안 제목
+  page_texts?: string[];       // PDF 쪽별 본문(공백 정리). 2026-12-13 추가 — 다음 변경 때 이전·이후 발췌를 보이려고. 예전 기록에는 없다.
 };
 export type LawWatchChangeKind = 'amendment' | 'pdf_changed' | 'pdf_moved' | 'page_updated' | 'new_items' | 'unreadable';
-export type LawWatchChange = { source_id: LawWatchSourceId; label: string; kind: LawWatchChangeKind; summary: string; sections: string[]; url: string };
+// excerpts = 바뀐 쪽의 이전·이후 본문 발췌(2026-12-13, law_change_review.ts). 이전 본문이 기록에 없으면 없다.
+export type LawWatchChange = { source_id: LawWatchSourceId; label: string; kind: LawWatchChangeKind; summary: string; sections: string[]; url: string; excerpts?: ChangeExcerpt[] };
 
 const months: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 const month_re = /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+(\d{4})\b/gi;
@@ -123,8 +128,15 @@ export function compare_snapshot(source: LawWatchSource, prev: LawWatchSnapshot 
     const pages = changed_pages(prev.page_hashes, next.page_hashes);
     const sections = [...new Set(pages.map(p => section_for_page(next.sections.length ? next.sections : prev.sections, p)).filter((s): s is string => Boolean(s)))];
     const where = pages.length ? ` · 바뀐 쪽: ${pages_text(pages)}${prev.page_hashes.length !== next.page_hashes.length ? ` (전체 ${prev.page_hashes.length}쪽 → ${next.page_hashes.length}쪽)` : ''}` : '';
-    if (next.amendment && next.amendment !== prev.amendment) out.push({ ...base, kind: 'amendment', sections, summary: `개정 이력 새 항목 ${next.amendment}(이전 ${prev.amendment ?? '없음'})${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인` });
-    else if (pages.length) out.push({ ...base, kind: 'pdf_changed', sections, summary: `본문 변경(개정 이력 그대로)${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인` });
+    // 바뀐 쪽 발췌: 이전 기록에 쪽 본문이 있을 때만(앞쪽부터 최대 6쪽). 쪽이 밀리면 뒤쪽이 모두 바뀐 것으로 보일 수 있다.
+    const excerpts = prev.page_texts && next.page_texts ? pages.flatMap(p => {
+      const sec = section_for_page(next.sections.length ? next.sections : prev.sections, p);
+      const e = excerpt_pair(prev.page_texts![p - 1] ?? '', next.page_texts![p - 1] ?? '', `p${p}`, `${p}쪽${sec ? ` (${sec})` : ''}`);
+      return e ? [e] : [];
+    }).slice(0, excerpt_max_parts) : [];
+    const ex = excerpts.length ? { excerpts } : {};
+    if (next.amendment && next.amendment !== prev.amendment) out.push({ ...base, kind: 'amendment', sections, summary: `개정 이력 새 항목 ${next.amendment}(이전 ${prev.amendment ?? '없음'})${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인`, ...ex });
+    else if (pages.length) out.push({ ...base, kind: 'pdf_changed', sections, summary: `본문 변경(개정 이력 그대로)${where} · 바뀐 절을 읽고 라벨 규칙 반영 여부 확인`, ...ex });
     else if (prev.pdf_url && next.pdf_url && prev.pdf_url !== next.pdf_url) out.push({ ...base, kind: 'pdf_moved', sections: [], summary: `PDF 주소만 바뀜(내용 같음) · 라벨 탭 출처 링크(basis_links.ts·law_confirm.ts) 갱신 필요` });
   } else {
     const added = next.items.filter(i => !prev.items.includes(i));

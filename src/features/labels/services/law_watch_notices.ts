@@ -7,6 +7,9 @@ import { law_watch_interval_days, law_watch_sources } from './law_watch.ts';
 import type { FrWatchChange, FrWatchSourceId } from './law_watch_fr';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { fr_watch_sources } from './law_watch_fr.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { home_message, read_notice_review } from './law_change_review.ts';
+import type { LawNoticeReview } from './law_change_review';
 
 export type WatchCountry = 'SG' | 'FR';
 export type WatchSourceId = LawWatchSourceId | FrWatchSourceId;
@@ -50,7 +53,8 @@ export function state_rows(country: WatchCountry, snapshots: Partial<Record<stri
 }
 
 // 알림 행(label_law_notices). 같은 (출처, 종류, change_key)는 DB가 한 번만 남긴다.
-export type WatchNoticeRow = { country_code: WatchCountry; source_id: string; kind: string; change_key: string; title: string; message: string; url: string | null };
+// review = 2026-12-13 바뀐 곳의 이전·이후 발췌와 AI 정리(law_change_review.ts, feature_spec §124). 발췌가 없으면 null.
+export type WatchNoticeRow = { country_code: WatchCountry; source_id: string; kind: string; change_key: string; title: string; message: string; url: string | null; review: LawNoticeReview | null };
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** 바뀐 점 → 알림 행. 읽기 실패는 같은 달에 한 번만(매일 다시 시도해도 알림은 한 달에 한 번), 나머지는 내용 지문으로 같은 변경을 알아본다. */
@@ -64,6 +68,7 @@ export function notice_rows(country: WatchCountry, changes: (LawWatchChange | Fr
     // 요약에 이미 들어 있는 항목(예: 조항 번호)은 다시 붙이지 않는다
     message: clip([c.summary, ...c.sections.filter(x => !c.summary.includes(x)).slice(0, 8)].join(' · '), 4000),
     url: /^https:\/\//.test(c.url) ? clip(c.url, 500) : null,
+    review: c.excerpts?.length ? { excerpts: c.excerpts, ai: null, ai_error: null } : null,
   }));
 }
 
@@ -83,7 +88,8 @@ export function home_notices(records: WatchNoticeRecord[], all: boolean): HomeNo
       id: r.id,
       source_tab: 'labels',
       title: r.title,
-      message: r.message,
+      // AI 정리가 있으면 짧은 한 줄(요약 첫 문장 · 해당 여부 · [확인] 영향 줄 수), 자세한 내용은 라벨 탭에서
+      message: home_message(r.message, read_notice_review(r.review)),
       detected_at: r.detected_at,
       state: r.resolved_at ? 'resolved' : 'unread',
       // 라벨 탭의 해당 나라 화면으로(앱 안 주소만 — HOME이 바깥 주소는 버린다). 원문 주소는 message·DB url에 있다.

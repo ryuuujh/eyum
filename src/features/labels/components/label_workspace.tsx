@@ -38,6 +38,7 @@ import { LabelHeader, ProductTabs } from './label_header';
 import { ReviewerDialog } from './reviewer_dialog';
 import { LabelSheet } from './label_sheet';
 import { ReviewResult } from './review_result';
+import { LawNoticePanel } from './law_notice_panel';
 import styles from '../../../app/labels/labels.module.css';
 
 const pack_names = { unit: '개별포장', outer: '외박스' } as const;
@@ -728,6 +729,8 @@ function LabelWorkspaceBody({ country_code, work_key, account }: { country_code?
       <LabelHeader pack={pack} on_pack={switch_pack} can_export={Boolean(export_rows)&&!stale&&!blocked&&!source_conflicts.length} on_pdf_actual={part=>{if(!key)return;set_actual_open({part,key});set_actual_checks({content:false,same_pack:false,covers_all:false,same_view:false});set_actual_problem([]);}}/>
     </div>
     {!country_code&&<p className={styles.notice}>상단에서 수출국을 선택해 주세요.</p>}
+    {/* 2026-12-13(feature_spec §124): 근거 자료 변경 알림 상세 — 처리 안 된 알림이 있을 때만 한 줄로 보인다. */}
+    {country_code&&<LawNoticePanel country={country_code}/>}
     {error&&<p role="alert" className={styles.warn}>{error} · 기존 조회 결과는 보존됩니다. <button type="button" className={styles.btn_small} disabled={busy||!code} onClick={()=>void read_product()}>다시 조회</button></p>}
     {busy&&<p role="status" className={styles.muted}>제품 데이터를 확인하고 있습니다.</p>}
     <div className={styles.split}>

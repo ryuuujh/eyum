@@ -98,7 +98,7 @@ test('실행: 때가 아니면 확인 안 함(force면 함)', async () => {
 
 test('실행: 첫 실행은 12개 출처 저장 · 알림 없음', async () => {
   const { deps, log } = fake_deps();
-  assert.deepEqual(await run_law_watch_job(deps), { ran: true, checked: 12, failed: 0, changes: 0, new_notices: 0 });
+  assert.deepEqual(await run_law_watch_job(deps), { ran: true, checked: 12, failed: 0, changes: 0, new_notices: 0, reviewed: 0 });
   assert.deepEqual(log.sg_prev, {}); assert.equal(log.saved.length, 12); assert.equal(log.notices.length, 0);
 });
 

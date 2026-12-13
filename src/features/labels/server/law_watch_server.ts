@@ -4,6 +4,7 @@
 // 2026-12-12: FR(check_fr_label_law_sources) 추가 — EU 출판국 SPARQL·Cellar(공개 API, 인증 없음), EU 집행위 안내 문서 페이지, Légifrance API(PISTE OAuth).
 //  Légifrance 키는 서버 환경변수(LEGIFRANCE_CLIENT_ID·LEGIFRANCE_CLIENT_SECRET)에서만 읽고 브라우저·오류 문구·기록에 내보내지 않는다.
 //  LEGIFRANCE_API_ENV=production이면 운영 주소, 없으면 샌드박스 주소(2026-12-12 받은 키는 샌드박스에서만 인증됨 — 운영 키는 PISTE에서 운영 앱 등록 후).
+//  2026-12-13: 운영 키는 받지 않고 샌드박스 키로 운영한다. 샌드박스 소비법 목차에 2026-11-20 시행 개정까지 들어 있음을 확인했다(feature_spec §123).
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { extractText, getDocumentProxy } from 'unpdf';
