@@ -7,7 +7,8 @@ import OpenAI from 'openai';
 import { mask_for_ai, restore_masks } from '@/lib/sanitize';
 import type { Product } from './types';
 
-export type KoText = { from: string; text: string; ai: boolean };
+// full: 원문을 끝까지 번역한 값 (12/13 PR #67 검토: 전에는 앞 2,000자만 번역해 긴 글의 뒷부분이 빠졌다)
+export type KoText = { from: string; text: string; ai: boolean; full?: boolean };
 export type KoTexts = { cooking?: KoText | null; caution?: KoText | null };
 export const KO_TEXT_FIELDS = { cooking: 'cooking_en', caution: 'caution_en' } as const;
 type KoKey = keyof typeof KO_TEXT_FIELDS;
@@ -27,20 +28,55 @@ function name_list(names: string[] = []) {
 
 export type TranslateCore = { ok: true; text: string } | { ok: false; error: string };
 
-/** 영어 → 한국어 (권한 확인은 부르는 쪽이 함). 주소 · 전화는 가려서 보냄 */
-export async function translate_core(text: string, names: string[] = []): Promise<TranslateCore> {
-  const t = clean(text).slice(0, 2000);
-  if (!/[A-Za-z]/.test(t)) return { ok: false, error: '해석할 영어 문구 없음' };
-  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return { ok: false, error: 'AI 키가 없어 해석을 보여 줄 수 없음' };
+const ONE_CALL = 2000, PIECE = 1800, LONGEST = 12000;
+
+/** 긴 글을 문장 끝에서 나눈 조각 (조각마다 PIECE자 이하). 끝의 빈칸 · 줄 나눔은 조각에 붙여 둔다 */
+export function text_pieces(t: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  for (let part of t.split(/(?<=[.!?。]\s|\n)/)) {
+    while (part.length > PIECE) { if (cur) { out.push(cur); cur = ''; } out.push(part.slice(0, PIECE)); part = part.slice(PIECE); }
+    if (cur.length + part.length > PIECE) { out.push(cur); cur = ''; }
+    cur += part;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+async function translate_once(t: string, names: string[]): Promise<TranslateCore> {
   const m = mask_for_ai(t);
   try {
-    const res = await new OpenAI().responses.create({ model: process.env.OPENAI_MODEL, instructions: INSTRUCTIONS + mask_for_ai(name_list(names)).text, input: m.text, store: false });
+    const res = await new OpenAI().responses.create({ model: process.env.OPENAI_MODEL!, instructions: INSTRUCTIONS + mask_for_ai(name_list(names)).text, input: m.text, store: false });
     const out = res.output_text.trim();
     return out ? { ok: true, text: restore_masks(out, m.masks).text } : { ok: false, error: '해석 실패. 다시 시도' };
   } catch (e) {
     return { ok: false, error: e instanceof OpenAI.RateLimitError ? 'AI 사용량 한도 도달. 잠시 후 다시 시도' : '해석 실패. 다시 시도' };
   }
 }
+
+/** 영어 → 한국어 (권한 확인은 부르는 쪽이 함). 주소 · 전화는 가려서 보냄.
+ *  긴 글은 문장 끝에서 나눠 조각마다 번역하고, 한 조각이라도 실패하면 전체 실패 (앞부분만 번역한 값을 내지 않음) */
+export async function translate_core(text: string, names: string[] = []): Promise<TranslateCore> {
+  const t = clean(text);
+  if (!/[A-Za-z]/.test(t)) return { ok: false, error: '해석할 영어 문구 없음' };
+  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) return { ok: false, error: 'AI 키가 없어 해석을 보여 줄 수 없음' };
+  if (t.length > LONGEST) return { ok: false, error: '문구가 너무 길어 해석하지 않음. 원문 확인' };
+  if (t.length <= ONE_CALL) return translate_once(t, names);
+  let out = '';
+  for (const piece of text_pieces(t)) {
+    const body = piece.trim();
+    const gap = /\n\s*$/.test(piece) ? piece.match(/\n[\s]*$/)![0].replace(/[^\n]/g, '') : ' ';
+    if (!body) { out += gap; continue; }
+    if (!/[A-Za-z]/.test(body)) { out += body + gap; continue; }
+    const r = await translate_once(body, names);
+    if (!r.ok) return r;
+    out += r.text + gap;
+  }
+  return out.trim() ? { ok: true, text: out.trim() } : { ok: false, error: '해석 실패. 다시 시도' };
+}
+
+/** 앞부분만 번역했을 수 있는 옛 값 (긴 원문인데 끝까지 번역했다는 표시가 없음) → 쓰지 않고 다시 번역 */
+const maybe_partial = (s: KoText) => s.ai && clean(s.from).length > ONE_CALL && !s.full;
 
 /** 지금 원문에 맞는 한국어 값. 원문이 한국어면 그대로, 번역이 옛 원문 것이면 null */
 export function ko_text_of(p: Pick<Product, 'cooking_en' | 'caution_en'> & { ko_texts?: KoTexts | null }, key: KoKey): KoText | null {
@@ -49,7 +85,7 @@ export function ko_text_of(p: Pick<Product, 'cooking_en' | 'caution_en'> & { ko_
   const saved = p.ko_texts?.[key];
   // 본래 칸이 이미 번역한 한국어면 저장된 줄(from = 영어 원문)을 그대로 둔다
   if (has_hangul(src)) return saved && saved.text === src ? saved : { from: src, text: src, ai: false };
-  return saved && saved.from === src && saved.text ? saved : null;
+  return saved && saved.from === src && saved.text && !maybe_partial(saved) ? saved : null;
 }
 
 /** 본래 칸에 넣을 한국어: 본래 칸이 영어이고 맞는 번역이 있을 때만 (없으면 null = 그대로 둠) */
@@ -92,37 +128,45 @@ export async function build_ko_texts(p: Pick<Product, 'cooking_en' | 'caution_en
     const have = ko_text_of(p, k);
     if (have) { out[k] = have; continue; }
     const r = await translate_core(src, names);
-    out[k] = r.ok ? { from: src, text: r.text, ai: true } : null;
+    out[k] = r.ok ? { from: src, text: r.text, ai: true, full: true } : null;
   }
   return out;
 }
 
-type Done = PromiseLike<{ error: { code?: string; message?: string } | null }>;
-type Writer = { from: (t: 'products') => { update: (v: { ko_texts?: KoTexts; cooking_en?: string; caution_en?: string }) => { eq: (c: 'id', v: string) => Done & { eq: (c: 'cooking_en' | 'caution_en', v: string) => Done } } } };
+/** 되돌린 글에 맞는 번역 줄을 고른다: 앞에 준 것(그때 기록)부터 보고, 글과 맞는 줄이 없으면 비운다.
+ *  지금 제품의 번역 줄을 그대로 넘기면 되돌린 한국어 글이 '원문'으로 적혀 영어 원문을 잃는다 (PR #67 검토 ②) */
+export function ko_texts_matching(p: Pick<Product, 'cooking_en' | 'caution_en'>, ...candidates: (KoTexts | null | undefined)[]): KoTexts {
+  const out: KoTexts = {};
+  for (const k of Object.keys(KO_TEXT_FIELDS) as KoKey[]) {
+    out[k] = candidates.map((c) => c?.[k]).find((s) => !!s && ko_text_of({ ...p, ko_texts: { [k]: s } }, k) === s) ?? null;
+  }
+  return out;
+}
 
-/** 번역을 채워 저장하고, 번역된 칸은 본래 칸도 한국어로 바꾼다. DB에 칸이 없거나(마이그레이션 전) 실패해도 저장을 막지 않음 → false */
-export async function save_ko_texts(client: unknown, product: Pick<Product, 'id' | 'cooking_en' | 'caution_en'> & { ko_texts?: KoTexts | null }, names: string[] = []): Promise<boolean> {
+type Failed = { code?: string; message?: string } | null;
+type Query = { eq: (c: string, v: string) => Query; is: (c: string, v: null) => Query; select: (c: 'id') => PromiseLike<{ data: unknown[] | null; error: Failed }> };
+type Writer = { from: (t: 'products') => { update: (v: { ko_texts: KoTexts; cooking_en?: string; caution_en?: string }) => Query } };
+
+/** 번역을 채워 저장하고, 번역된 칸은 본래 칸도 한국어로 바꾼다. DB에 칸이 없거나(마이그레이션 전) 실패해도 저장을 막지 않음 → false.
+ *  번역 줄과 본래 칸은 한 번에, 두 본래 칸이 번역을 시작할 때 값 그대로일 때만 쓴다. 그 사이 누가 고쳤으면 아무것도 안 쓰고 false
+ *  (다음에 목록을 열 때 새 글로 다시 채움). 전에는 번역 줄을 먼저 덮어 새 글의 영어 원문 기록이 옛 원문으로 돌아갔다 (PR #67 검토 ①) */
+export async function save_ko_texts(client: unknown, product: Pick<Product, 'id' | 'cooking_en' | 'caution_en'> & { ko_texts?: KoTexts | null }, names: string[] = [],
+  stored: KoTexts | null | undefined = product.ko_texts): Promise<boolean> {   // stored: 지금 DB의 번역 줄 (product.ko_texts와 다를 때만 넘김. 되돌리기)
   const next = await build_ko_texts(product, names);
   const swap: { cooking_en?: string; caution_en?: string } = {};
   for (const k of Object.keys(KO_TEXT_FIELDS) as KoKey[]) {
     const ko = ko_swap_of({ ...product, ko_texts: next }, k);
     if (ko) swap[KO_TEXT_FIELDS[k]] = ko;
   }
-  if (!Object.keys(swap).length && JSON.stringify(next) === JSON.stringify(product.ko_texts ?? {})) return true;
+  if (!Object.keys(swap).length && JSON.stringify(next) === JSON.stringify(stored ?? {})) return true;
   if (!client) { Object.assign(product as { ko_texts?: KoTexts }, { ko_texts: next }, swap); return true; }
   try {
-    const { error } = await (client as Writer).from('products').update({ ko_texts: next }).eq('id', product.id);
-    if (error) return false;
-    // 본래 칸은 번역한 원문이 그대로일 때만 바꾼다 (번역하는 사이 다른 사람이 고친 글을 옛 번역으로 덮지 않게)
-    let ok = true;
-    for (const k of Object.keys(KO_TEXT_FIELDS) as KoKey[]) {
-      const col = KO_TEXT_FIELDS[k];
-      const ko = swap[col];
-      const src = product[col];
-      if (!ko || !src) continue;
-      const r = await (client as Writer).from('products').update({ [col]: ko }).eq('id', product.id).eq(col, src);
-      if (r.error) ok = false;
+    let q = (client as Writer).from('products').update({ ko_texts: next, ...swap }).eq('id', product.id);
+    for (const col of Object.values(KO_TEXT_FIELDS)) {
+      const was = product[col];
+      q = was == null ? q.is(col, null) : q.eq(col, was);
     }
-    return ok;
+    const { data, error } = await q.select('id');
+    return !error && (data?.length ?? 0) > 0;
   } catch { return false; }
 }

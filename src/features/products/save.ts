@@ -21,7 +21,7 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
-import { needs_ko_fill, needs_ko_swap, save_ko_texts, type KoTexts } from './ko_text';
+import { ko_texts_matching, needs_ko_fill, needs_ko_swap, save_ko_texts, type KoTexts } from './ko_text';
 import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, purge_trashed, PurgeNotReady, trash_product } from './history';
 import { detached_components, history_base, rows_from_snapshot } from './history_view';
 const HISTORY_FAILED = '변경 기록(저장 전 값)을 남기지 못해 저장하지 않음. 입력값은 유지됨. 잠시 뒤 다시 저장, 계속되면 DB 담당자에게 변경 기록 기능(20261209000100) 확인 요청';
@@ -281,7 +281,8 @@ async function detail_from_form(f: ProductForm): Promise<ProductDetail> {
   const before = f.isNew ? null : await get_product_detail(f.code);
   const r = to_rows({ ...f, p: { ...f.p, name_ko: f.p.name_ko || '새 제품' } }, before);
   return {
-    product: { ...r.product, created_at: '', updated_at: '' } as ProductDetail['product'],
+    // 번역 줄도 같이 넘긴다: 입력칸 글이 저장된 한국어 그대로면 같은 영어 자료를 다시 읽어도 변경으로 내놓지 않게 (PR #67 검토 05)
+    product: { ...r.product, ko_texts: before?.product.ko_texts ?? null, created_at: '', updated_at: '' } as ProductDetail['product'],
     components: r.links.map((l) => {
       const n = r.nutrition.find((x) => x.component_id === l.component_id);
       const { component_id: _id, ...nutrition } = n ?? { component_id: '' };
@@ -443,8 +444,10 @@ export async function restore_version(code: string, history_id: string, base?: s
     throw e;
   }
   // 12/13: 되돌린 값이 영어 조리방법 · 주의 문구면 저장할 때와 같이 한국어로 (실패해도 되돌리기는 그대로)
-  await save_ko_texts(client, { id: now.product.id, cooking_en: rows.product.cooking_en ?? null, caution_en: rows.product.caution_en ?? null, ko_texts: now.product.ko_texts ?? null },
-    [rows.product.name_ko, rows.product.name_en, ...rows.components.map((c) => c.name)].filter((n): n is string => !!n)).catch(() => false);
+  // 번역 줄은 그때 기록의 것(영어 원문 + 한국어)을 되살린다. 그때 기록에 없으면 지금 것 중 글이 맞는 줄, 둘 다 없으면 새로 채움
+  const restored_text = { cooking_en: rows.product.cooking_en ?? null, caution_en: rows.product.caution_en ?? null };
+  await save_ko_texts(client, { id: now.product.id, ...restored_text, ko_texts: ko_texts_matching(restored_text, h.snapshot.product.ko_texts, now.product.ko_texts) },
+    [rows.product.name_ko, rows.product.name_en, ...rows.components.map((c) => c.name)].filter((n): n is string => !!n), now.product.ko_texts ?? null).catch(() => false);
   revalidatePath('/products');
   revalidatePath(`/products/${code}`);
   return { ok: true, code };

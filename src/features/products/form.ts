@@ -4,13 +4,17 @@ import { NUTRIENT_KEYS, type Component, type FieldStatus, type FieldStatusValue,
   type Product, type ProductExport, type SteamState, type TriState, type WaitReason } from '@/features/products/types';
 import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
-import { extra_nutrient_valid, nutrient_label, nutrient_name_key } from './extra_nutrition';
+import { extra_nutrient_valid, nutrient_label, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
 
 // 12/13 채채: 영어로 저장된 추가 성분명도 화면에서는 한국어로 (아는 이름만, 저장하면 한국어로 남음)
-// 영어 · 한국어 이름으로 같은 성분이 두 줄이면 먼저 적힌 줄만 둔다 (합산도 먼저 적힌 줄을 씀)
+// 영어 · 한국어 이름으로 같은 성분이 두 줄이고 수치 · 단위 · 기준 · 출처까지 같으면 한 줄로 보인다.
+// 하나라도 다르면 두 줄 다 둔다: 한 줄을 조용히 지우면 다른 칸만 고쳐 저장해도 그 수치와 출처가 사라진다 (PR #67 검토 ④).
+// 두 줄이 남으면 저장 전 검사가 '같은 성분은 한 번만'으로 멈추고, 담당자가 남길 줄을 고른다
+const same_extra = (a: ExtraNutrient, b: ExtraNutrient) =>
+  nutrient_name_key(a.name) === nutrient_name_key(b.name) && a.value === b.value && a.unit === b.unit && a.basis === b.basis && a.source.trim() === b.source.trim();
 const ko_extra = (rows: Component['extra_nutrition'] | null | undefined) => (rows ?? [])
-  .filter((row, i, all) => all.findIndex((x) => nutrient_name_key(x.name) === nutrient_name_key(row.name)) === i)
+  .filter((row, i, all) => all.findIndex((x) => same_extra(x, row)) === i)
   .map((row) => ({ ...row, name: nutrient_label(row.name) }));
 
 /** 묶은 칸(포장 크기 등)의 보여 줄 값: 하나라도 있으면 "150 × 90 × 60" (빈 칸은 ?) */

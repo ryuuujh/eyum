@@ -6,14 +6,18 @@ import { extra_nutrition_totals, nutrient_label, nutrient_name_key, set_extra_nu
 
 const EN = 'Boil for 4 minutes.';
 const KO = '4분간 끓인다.';
-// update(값).eq('id', …)[.eq(칸, 원문)] 을 받아 적는다. guard = 본래 칸을 바꿀 때 건 조건(번역한 원문)
-const fake_client = () => {
-  const calls: { set: Record<string, unknown>; guard?: [string, string] }[] = [];
+// update(값).eq('id', …).eq|is(칸, 번역을 시작할 때 값) … .select('id') 를 받아 적는다. guard = 두 본래 칸에 건 조건
+const fake_client = (hit = true) => {
+  const calls: { set: Record<string, unknown>; guard: Record<string, string | null> }[] = [];
   return { calls, from: () => ({ update: (set: Record<string, unknown>) => {
-    const call: (typeof calls)[number] = { set };
+    const call: (typeof calls)[number] = { set, guard: {} };
     calls.push(call);
-    const done = Promise.resolve({ error: null });
-    return { eq: () => Object.assign(done, { eq: (col: string, v: string) => { call.guard = [col, v]; return done; } }) };
+    const q = {
+      eq: (col: string, v: string) => { if (col !== 'id') call.guard[col] = v; return q; },
+      is: (col: string, v: null) => { call.guard[col] = v; return q; },
+      select: () => Promise.resolve({ data: hit ? [{ id: 'x' }] : [], error: null }),
+    };
+    return q;
   } }) };
 };
 
@@ -24,11 +28,12 @@ test('번역이 이미 있는 영어 값: AI 없이 본래 칸을 한국어로 �
   assert.equal(ko_swap_of(row, 'cooking'), KO);
   const c = fake_client();
   assert.equal(await save_ko_texts(c, row), true);
-  // 본래 칸은 '지금도 번역한 원문 그대로일 때만' 바꾼다 (번역하는 사이 다른 사람이 고친 글을 덮지 않음)
+  // 번역 줄과 본래 칸을 한 번에, 두 본래 칸이 번역을 시작할 때 값 그대로일 때만 쓴다 (PR #67 검토 ①)
   assert.deepEqual(c.calls, [
-    { set: { ko_texts: { cooking: { from: EN, text: KO, ai: true }, caution: null } } },
-    { set: { cooking_en: KO }, guard: ['cooking_en', EN] },
+    { set: { ko_texts: { cooking: { from: EN, text: KO, ai: true }, caution: null }, cooking_en: KO }, guard: { cooking_en: EN, caution_en: null } },
   ]);
+  // 그 사이 누가 글을 고쳐 바뀐 줄이 없으면 실패로 돌려준다 (성공 건수로 세지 않음)
+  assert.equal(await save_ko_texts(fake_client(false), row), false);
 
   // 바꾼 뒤: 화면 · 엑셀은 한국어, 다른 탭에 줄 원문은 영어, 다시 저장해도 더 바뀌지 않음
   const after = { ...row, cooking_en: KO };
@@ -117,7 +122,7 @@ test('같은 영어 자료를 다시 읽어도 조리방법을 바뀐 값으로 
   assert.deepEqual(read(KO), []);
 });
 
-test('추가 성분: 영어 · 한국어 이름으로 두 줄이면 수정 화면에는 한 줄만, 읽기 화면 이름표도 한국어', async () => {
+test('추가 성분: 영어 · 한국어 이름으로 두 줄이면 값까지 같을 때만 한 줄로, 수치나 출처가 다르면 두 줄 다 둔다', async () => {
   const S = await import('../src/features/products/sample.ts');
   const { to_form } = await import('../src/features/products/form.ts');
   const base = S.sample_products[0];
@@ -125,11 +130,16 @@ test('추가 성분: 영어 · 한국어 이름으로 두 줄이면 수정 화�
   const row = (name: string, value: number): ExtraNutrient => ({ name, value, unit: 'mg', basis: '100g', source: `${name} ${value} mg` });
   const d = {
     product: base, exportInfo: null, packaging: [], labelTexts: [], ingredients: [], statuses: [],
-    components: pc.map((l, i) => ({ component: { ...S.sample_components.find((c) => c.id === l.component_id)!, extra_nutrition: i === 0 ? [row('Vitamin A', 10), row('비타민 A', 12), row('Lycopene', 3)] : [] },
+    components: pc.map((l, i) => ({ component: { ...S.sample_components.find((c) => c.id === l.component_id)!, extra_nutrition: i === 0 ? [row('Vitamin A', 10), { ...row('Vitamin A', 10), name: '비타민 A' }, row('비타민 A', 12), row('Lycopene', 3)] : [] },
       nutrition: S.sample_nutrition[l.component_id] ?? null, amount: l.amount, unit: l.unit, quantity: l.quantity, sort_order: l.sort_order })),
   } as never;
-  const names = to_form(d).comps[0].extra_nutrition!.map((r) => `${r.name}=${r.value}`);
-  assert.deepEqual(names, ['비타민 A=10', 'Lycopene=3']);
+  const { validate } = await import('../src/features/products/form.ts');
+  const form = to_form(d);
+  const names = form.comps[0].extra_nutrition!.map((r) => `${r.name}=${r.value}`);
+  // 10mg 두 줄(이름만 영어 · 한국어)은 한 줄, 12mg 줄은 그대로 남는다 (PR #67 검토 ④: 전에는 12mg 줄과 출처가 사라졌다)
+  assert.deepEqual(names, ['비타민 A=10', '비타민 A=12', 'Lycopene=3']);
+  // 남은 두 줄은 저장 전 검사가 멈춰 담당자가 고르게 한다 (조용히 지우지 않음)
+  assert.ok(validate(form).some((e) => /같은 성분은 한 번만/.test(typeof e === 'string' ? e : e.message)));
 });
 
 test('엑셀 정리본: 조리방법 · 주의 문구가 한국어로 나온다 (본래 칸이 아직 영어여도 번역이 있으면 한국어)', async () => {
@@ -150,4 +160,37 @@ test('엑셀 정리본: 조리방법 · 주의 문구가 한국어로 나온다 
   wb.getWorksheet('표시 정보')!.eachRow((row) => row.eachCell((c) => cells.push(String(c.value ?? ''))));
   assert.ok(cells.includes(KO) && cells.includes('냉동 보관.'), cells.join(' | '));
   assert.ok(!cells.includes(EN) && !cells.includes('Keep frozen.'));
+});
+
+// ── 12/13 PR #67 검토 (정현님): 기존 값 보존 ──
+const { ko_texts_matching, text_pieces, translate_core } = await import('../src/features/products/ko_text.ts');
+
+test('검토 ②: 되돌린 글에는 그때 기록의 번역 줄(영어 원문 + 한국어)을 되살린다', () => {
+  const old = { cooking: { from: EN, text: KO, ai: true }, caution: null } as KoTexts;
+  const now = { cooking: { from: 'Boil for 5 minutes.', text: '5분간 끓인다.', ai: true }, caution: null } as KoTexts;
+  // 되돌린 본래 칸이 그때의 한국어 → 그때 줄을 고른다 (지금 줄을 넘기면 한국어가 원문으로 적힌다)
+  const restored = { cooking_en: KO, caution_en: null };
+  assert.deepEqual(ko_texts_matching(restored, old, now), old);
+  assert.equal(ko_original_of({ ...restored, ko_texts: ko_texts_matching(restored, old, now) }, 'cooking'), EN);
+  // 그때 기록에 번역 줄이 없으면(옛 기록) 지금 줄 중 글이 맞는 것만, 없으면 비움
+  assert.deepEqual(ko_texts_matching(restored, undefined, now), { cooking: null, caution: null });
+  assert.deepEqual(ko_texts_matching({ cooking_en: '5분간 끓인다.', caution_en: null }, undefined, now), now);
+});
+
+test('검토 ③: 2,000자 넘는 글도 끝 문장까지 번역하고, 한 조각이라도 실패하면 본래 칸을 바꾸지 않는다', async () => {
+  const tail = 'DO NOT HEAT IN MICROWAVE.';
+  const raw = 'Stir gently. '.repeat(170) + tail;
+  const pieces = text_pieces(raw);
+  assert.ok(pieces.length >= 2 && pieces.every((x) => x.length <= 1800));
+  assert.equal(pieces.join(''), raw);   // 빠지는 글자 없음
+  // 앞부분만 번역한 옛 값(끝까지 번역 표시 없음)은 쓰지 않는다 → 다시 번역 대상
+  const partial = { cooking_en: raw, caution_en: null, ko_texts: { cooking: { from: raw, text: '살살 젓는다.', ai: true } } as KoTexts };
+  assert.equal(ko_text_of(partial, 'cooking'), null);
+  assert.equal(needs_ko_swap(partial), false);
+  assert.equal(needs_ko_fill(partial), true);
+  assert.ok(ko_text_of({ ...partial, ko_texts: { cooking: { from: raw, text: '살살 젓는다.', ai: true, full: true } } }, 'cooking'));
+  // 12,000자를 넘으면 번역하지 않는다 (원문 유지)
+  process.env.OPENAI_API_KEY = 'offline'; process.env.OPENAI_MODEL = 'none';
+  try { assert.equal((await translate_core('Stir gently. '.repeat(1000))).ok, false); }
+  finally { delete process.env.OPENAI_API_KEY; delete process.env.OPENAI_MODEL; }
 });
