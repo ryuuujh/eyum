@@ -46,7 +46,7 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k} 검�
 });
 test('생산분 입력 후 갱신된 근거도 같은 기준으로 집계·중복 제거',()=>{
  const p=product(),{nutrition,evidence,review}=ctx(p,'fr','unit');
- const input={...empty_production(p,'fr','unit'),batch_id:'B',export_id:'E',manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-01-01'),date_type:'best_before',lot:entry('L-1'),local_parties:[{country:'FR',name:entry('Importer'),address:entry('Paris'),role:'importer'}]};
+ const input={...empty_production(p,'fr','unit'),output_checks:{fr_date_ddm:true},batch_id:'B',export_id:'E',manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-01-01'),date_type:'best_before',lot:entry('L-1'),local_parties:[{country:'FR',name:entry('Importer'),address:entry('Paris'),role:'importer'}]};
  const pr=review_production(p,'fr','unit',input),o=build_output(p,attach_production(generate_draft(p,'fr','unit'),pr),review,nutrition,evidence,pr);
  const s=summarize_checks(o.evidence);assert.equal(s.total,14);
  for(const id of ['A06','A09','A10'])assert.equal(o.evidence.checks.find(x=>x.id===id).status,'review');
@@ -61,11 +61,11 @@ test('패널에 없는 문장이 섞인 그룹은 숨기지 않음',()=>{
 
 test('생산분 요약: 미입력·확인 전·확인됨과 사업자 수',()=>{
  const p=product(),e=empty_production(p,'fr','unit'),before=structuredClone(e);
- assert.deepEqual(production_summary(e),['제조일 미입력','실제 기한 미입력','LOT 미입력','현지 사업자 0명','제조원 주소 미입력']);
+ assert.deepEqual(production_summary(e),['제조일 미입력','실제 기한 미입력','LOT 미입력','현지 사업자 0명','제조원 미입력']);
  assert.deepEqual(e,before);
  const i={...e,manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-01-01',false),lot:entry('L-1'),local_parties:[{country:'FR',name:entry('A'),address:entry('B'),role:'importer'},{country:'DE',name:entry('C'),address:entry('D'),role:'food_business_operator'}],exporter:{country:'KR',name:entry('X'),address:entry('Y')}};
  const s=production_summary(i);
- assert.ok(s.includes('제조일 확인됨'));assert.ok(s.includes('실제 기한 확인 전'));assert.ok(s.includes('LOT 확인됨'));assert.ok(s.includes('현지 사업자 2명'));assert.ok(s.includes('수출자 입력됨'));
+ assert.ok(s.includes('제조일 확인됨'));assert.ok(s.includes('실제 기한 확인 전'));assert.ok(s.includes('LOT 확인됨'));assert.ok(s.includes('현지 사업자 1명'),'2026-12-11: 한 곳만 사용');assert.ok(s.includes('제조원 입력됨'),'2026-12-13: [제조원 (선택)]');
  const legacy={...e,importer:{country:'FR',name:entry('A'),address:entry('B')},operator:{country:'FR',name:entry('A'),address:entry('B'),role:'importer'}};
  assert.ok(production_summary(legacy).includes('현지 사업자 2명'));
  const pr=review_production(p,'fr','unit',{...i,batch_id:'B',export_id:'E'});
@@ -121,7 +121,7 @@ test('싱가포르 Regulation 5 같은 반복 조항 요약은 한 번만, 다�
 test('라벨 필수 사항: 빨간 칸과 같은 원인은 숨기고, 빨간 칸으로 드러나지 않는 입력 오류는 조치 필요에 표시',()=>{
  const p=product(),{nutrition,evidence,review}=ctx(p,'sg','unit');
  const party=(country)=>({role:'importer',name:entry('SG Foods'),address:entry('1 Road'),country});
- const make=(extra)=>{const input={...empty_production(p,'sg','unit'),batch_id:'B',export_id:'E',date_type:'use_by',...extra};const pr=review_production(p,'sg','unit',input);return build_output(p,attach_production(generate_draft(p,'sg','unit'),pr),review,nutrition,evidence,pr);};
+ const make=(extra)=>{const input={...empty_production(p,'sg','unit'),output_checks:{fr_date_ddm:true},batch_id:'B',export_id:'E',date_type:'use_by',...extra};const pr=review_production(p,'sg','unit',input);return build_output(p,attach_production(generate_draft(p,'sg','unit'),pr),review,nutrition,evidence,pr);};
  // 1) 아무것도 입력 안 함: 생산분 사유는 모두 빨간 칸과 같은 원인 → 조치 필요에 없음
  const o1=make({});
  const r1=label_review_result(base_input(o1.evidence,o1.review,{missing_inputs:['제조일','로트 번호','현지 사업자']}));
@@ -135,10 +135,11 @@ test('라벨 필수 사항: 빨간 칸과 같은 원인은 숨기고, 빨간 칸
  const o3=make({manufactured_at:entry('2026-11-01'),expiry_at:entry('2026-10-01'),lot:entry('L1'),local_parties:[party('SG')]});
  const r3=label_review_result(base_input(o3.evidence,o3.review));
  assert.ok(r3.action.find(a=>a.id==='input_errors').lines.some(l=>/날짜 순서|기한/.test(l)));
- // 4) 수출자는 선택: 입력하지 않았으면 표시하지 않고, 입력했는데 라벨에 쓸 수 없으면 표시
- assert.ok(!r3.action.find(a=>a.id==='input_errors').lines.some(l=>/수출자/.test(l)));
- const r4=label_review_result(base_input(o3.evidence,o3.review,{exporter_entered:true}));
- assert.ok(r4.action.find(a=>a.id==='input_errors').lines.some(l=>/수출자/.test(l)));
+ // 4) 제조원(2026-12-13: 예전 수출자 칸)은 선택: 입력하지 않았으면 표시하지 않고, 입력했는데 라벨에 쓸 수 없으면 표시
+ assert.ok(!r3.action.find(a=>a.id==='input_errors').lines.some(l=>/수출자|제조원/.test(l)));
+ const o4=make({manufactured_at:entry('2026-11-01'),expiry_at:entry('2026-10-01'),lot:entry('L1'),local_parties:[party('SG')],exporter:{country:'KR',name:entry('Hyeum'),address:entry('')}});
+ const r4=label_review_result(base_input(o4.evidence,o4.review,{exporter_entered:true}));
+ assert.ok(r4.action.find(a=>a.id==='input_errors').lines.some(l=>/제조원/.test(l)));
 });
 test('직접 수정한 문구는 참고(조치 아님)로, 없으면 표시 안 함',()=>{
  const p=product(),{evidence,review}=ctx(p,'sg','unit');
@@ -167,11 +168,13 @@ test('같은 사유 묶기: "대상: 사유"는 사유별로 모으고 문장은
 test('저장 제한 기준: 빈칸과 같은 원인은 제외, 날짜 순서·사업자 소재국 오류는 포함, 수출자는 입력했을 때만',()=>{
  const p=product(),{nutrition,evidence,review}=ctx(p,'sg','unit');
  const party=(country)=>({role:'importer',name:entry('SG Foods'),address:entry('1 Road'),country});
- const reasons=(extra)=>{const input={...empty_production(p,'sg','unit'),batch_id:'B',export_id:'E',date_type:'use_by',...extra};const pr=review_production(p,'sg','unit',input);return build_output(p,attach_production(generate_draft(p,'sg','unit'),pr),review,nutrition,evidence,pr).review.groups.find(g=>g.id==='production').reasons;};
+ const reasons=(extra)=>{const input={...empty_production(p,'sg','unit'),output_checks:{fr_date_ddm:true},batch_id:'B',export_id:'E',date_type:'use_by',...extra};const pr=review_production(p,'sg','unit',input);return build_output(p,attach_production(generate_draft(p,'sg','unit'),pr),review,nutrition,evidence,pr).review.groups.find(g=>g.id==='production').reasons;};
  assert.deepEqual(production_input_errors(['제조일','로트 번호','현지 사업자'],reasons({})),[],'빈칸뿐이면 입력 오류 없음(빨간 칸이 저장을 막음)');
  const ok=reasons({manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-10-31'),lot:entry('L1'),local_parties:[party('SG')]});
  assert.deepEqual(production_input_errors([],ok),[],'올바른 입력이면 오류 없음(수출자 미입력은 선택)');
- assert.ok(production_input_errors([],ok,true).some(r=>/수출자/.test(r)),'수출자를 입력했는데 쓸 수 없으면 오류');
+ const half=reasons({manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-10-31'),lot:entry('L1'),local_parties:[party('SG')],exporter:{country:'KR',name:entry('Hyeum'),address:entry('')}});
+ assert.ok(production_input_errors([],half,true).some(r=>/제조원/.test(r)),'제조원을 입력했는데 쓸 수 없으면 오류(2026-12-13: 예전 수출자 칸)');
+ assert.ok(!production_input_errors([],half,false).some(r=>/제조원/.test(r)));
  assert.ok(production_input_errors([],reasons({manufactured_at:entry('2026-11-01'),expiry_at:entry('2026-10-01'),lot:entry('L1'),local_parties:[party('SG')]})).some(r=>/날짜 순서|기한/.test(r)));
  assert.ok(production_input_errors([],reasons({manufactured_at:entry('2026-11-01'),expiry_at:entry('2027-10-31'),lot:entry('L1'),local_parties:[party('KR')]})).some(r=>/현지 사업자|수입자|책임사업자/.test(r)));
  // 라벨 검토 결과도 같은 목록

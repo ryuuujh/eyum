@@ -7,8 +7,8 @@ import { generate_draft, edit_draft, replace_draft, draft_key, source_signature 
 const fixture=()=>JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'));
 const mapped=()=>map_product(validate_product(fixture()));
 const row=(d,k)=>d.rows.find(r=>r.key===k);
-for(const country of ['fr','sg'])for(const pack of ['unit','outer'])test(`${country} ${pack} 초안`,()=>{const p=mapped(),d=generate_draft(p,country,pack);assert.equal(d.country,country);assert.equal(d.pack,pack);assert.equal(d.key,draft_key(p,country,pack));assert.ok(row(d,'product_name').text);assert.equal(row(d,'net_weight').text,'');assert.equal(row(d,'ingredients').text,'');assert.equal(row(d,'nutrition').text,'');assert.equal(row(d,'origin').text,'');assert.equal(new Set(d.rows.map(r=>r.key)).size,d.rows.length);});
-test('프랑스 제한 어휘',()=>assert.equal(row(generate_draft(mapped(),'fr','unit'),'product_name').text,'Tteokbokki de test'));
+for(const country of ['fr','sg'])for(const pack of ['unit','outer'])test(`${country} ${pack} 초안`,()=>{const p=mapped(),d=generate_draft(p,country,pack);assert.equal(d.country,country);assert.equal(d.pack,pack);assert.equal(d.key,draft_key(p,country,pack));assert.equal(Boolean(row(d,'product_name').text),country==='sg');   /* 4단계: FR 제품명은 번역 전 빈 칸 */assert.equal(row(d,'net_weight').text,'');assert.equal(row(d,'ingredients').text,'');assert.equal(row(d,'nutrition').text,'');assert.equal(row(d,'origin').text,'');assert.equal(new Set(d.rows.map(r=>r.key)).size,d.rows.length);});
+test('프랑스 제품명은 고정 이름표 없이 번역 전 빈 칸(4단계: known_names 삭제)',()=>{const r=row(generate_draft(mapped(),'fr','unit'),'product_name');assert.equal(r.text,'');assert.equal(r.status,'pending');assert.equal(row(generate_draft(mapped(),'sg','unit'),'product_name').text,'Test Tteokbokki');});
 test('싱가포르 등록 영문',()=>assert.equal(row(generate_draft(mapped(),'sg','unit'),'product_name').text,'Test Tteokbokki'));
 test('외박스 개별 보관문구 자동 복제 금지',()=>assert.equal(row(generate_draft(mapped(),'fr','outer'),'storage').text,''));
 test('원자료 불변',()=>{const p=mapped(),before=structuredClone(p);generate_draft(p,'fr','unit');assert.deepEqual(p,before);});

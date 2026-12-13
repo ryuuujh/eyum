@@ -18,9 +18,9 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k}: 새 
  // 예전 저장본 호환: empty_production(칸 없음 = 입력함) 의미는 그대로
  const legacy=empty_production(p,c,k);assert.equal(legacy.manufactured_enabled,undefined);assert.ok(required_missing(legacy,'12개월',true).includes('제조일'));
 });
-test('화면 연결: 새 생산분·입력 초기화는 initial_production, 잠긴 칸은 회색, 소재국 입력칸은 없음(값은 기본값으로 내부 검증에만)',()=>{
+test('화면 연결: 새 생산분·입력 초기화는 initial_production, 2026-12-11 회색 잠금 없음, 소재국 입력칸은 없음(값은 기본값으로 내부 검증에만)',()=>{
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes('carried_context??initial_production(selected,country_code,pack)')&&ws.includes('ensure_ids(initial_production(selected,country_code,pack))'));
- assert.ok(css.includes('.checked_field input:disabled'));
+ assert.ok(!css.includes('.checked_field input:disabled'),'2026-12-11 담당자 요청: 회색으로 채우지 않음');
  const form=src('components/production_form.tsx');assert.ok(!form.includes('CountryInput')&&!form.includes('소재국<'));
 });

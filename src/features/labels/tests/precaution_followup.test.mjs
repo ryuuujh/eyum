@@ -11,7 +11,7 @@ import {build_ai_request,build_note_request,validate_ai_response,apply_ai_result
 import {storage_condition_problems,negation_clause_problems,temperature_problems} from '../services/ai_checks.ts';
 import {note_needs_translation,note_untranslated,note_can_retry,note_issue_text,note_retry_ms,apply_note_to_drafts,edit_note_final} from '../services/precaution_note.ts';
 import {label_review_result} from '../services/review_display.ts';
-import {print_label} from '../services/label_export.ts';
+import {mark_untranslated} from '../services/label_export.ts';
 import {check_ai_access,ai_request_hash} from '../server/ai_access.ts';
 const countries=['fr','sg'],packs=['unit','outer'];
 const src_file=file=>readFileSync(new URL(`../${file}`,import.meta.url),'utf8');
@@ -115,9 +115,8 @@ test('미번역 판정: 직접 입력 원문·제품 관리 원문(번역 대기
 test('인쇄 복사본: 미번역 주의 문구에는 "[번역 필요 · 미번역 원문]"을 앞에 붙이고 원문은 지우지 않으며, 번역된 문구에는 붙이지 않는다',()=>{
  const make=marked=>{const prepended=[],removed=[];const el={prepend:x=>prepended.push(x.textContent),removeAttribute:n=>removed.push(n)};
   const copy={querySelectorAll:sel=>({forEach:f=>{if(sel==='[data-label-untranslated]'&&marked)f(el);}}),querySelector:()=>null,children:[]};return {copy,prepended,removed};};
- const run=(c)=>{globalThis.document={createElement:()=>({style:{},append(){},remove(){}}),head:{append(){}},body:{append(){}},title:'t'};globalThis.window={print(){},addEventListener(){},removeEventListener(){}};
-  const r=print_label({cloneNode:()=>c.copy},{product_name:'x',country:'fr',pack:'unit',area:null,now:new Date('2026-12-07T00:00:00Z')});delete globalThis.document;delete globalThis.window;return r;};
- const a=make(true);assert.equal(run(a).ok,true);assert.deepEqual(a.prepended,['[번역 필요 · 미번역 원문] ']);assert.deepEqual(a.removed,['data-label-untranslated']);
+ const run=(c)=>{globalThis.document={createElement:()=>({style:{},setAttribute(){}})};mark_untranslated(c.copy);delete globalThis.document;};   // 4단계: A4 print_label 삭제 → 실규격 PDF가 쓰는 mark_untranslated를 직접 검사
+ const a=make(true);run(a);assert.deepEqual(a.prepended,['[번역 필요 · 미번역 원문] ']);assert.deepEqual(a.removed,['data-label-untranslated']);
  const b=make(false);run(b);assert.deepEqual(b.prepended,[]);
  const sheet=src_file('components/label_sheet.tsx');assert.ok(sheet.includes("'data-label-untranslated': ''")&&sheet.includes('untranslated={row_untranslated(row, country_code)}'));   // 12/8: 모든 번역 대상 줄이 같은 판정으로 표식을 붙임
  assert.ok(src_file('services/label_export.ts').includes("[data-label-untranslated]")&&src_file('services/label_export.ts').includes('[번역 필요 · 미번역 원문] '));

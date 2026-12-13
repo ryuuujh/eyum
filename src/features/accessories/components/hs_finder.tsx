@@ -98,7 +98,7 @@ export function HsFinder({ target }: { target?: Target }) {
       const token = await account_access_token().catch(() => undefined);
       const result = await save_accessory_hs(qq, pick, target ? { id: target.id, option_id: target.optionId, base: { material: target.material, purpose: target.purpose, name: target.name, hs6: target.hs6 ?? null, hsk10: target.hsk10 ?? null, state: target.state } } : undefined, token);
       if (!result.ok) { setMessage(result.message); return; }
-      // 12/7 채채: HS를 고른 뒤 순중량 · 총중량도 받는다 (PL이 가져감)
+      // 12/7 채채: HS를 고른 뒤 중량도 받는다 (PL이 가져감). 12/13: 개당 순중량 · 원산지
       router.push(`/products/accessories/${result.id}?weights=1#weights`);
     } catch { setMessage('저장됐는지 확인 못 함, 부속물품 목록에서 확인 필요'); }
   });

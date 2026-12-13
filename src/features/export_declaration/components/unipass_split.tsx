@@ -75,7 +75,7 @@ export function UnipassSplit({ children }: { children: ReactNode }) {
         <div className={s.spacer} />
         {split && (
           <button type="button" className={`${s.btn} ${s.split_toggle}`} aria-expanded={open} onClick={() => set_split((x) => (x ? { ...x, open: !x.open } : x))}>
-            {open ? "UNI-PASS 접기" : "UNI-PASS 옆에 열기"}
+            {open ? "UNI-PASS 접기" : "UNI-PASS 띄우기"}
           </button>
         )}
         {open && <button type="button" className={`${s.btn} ${s.split_toggle}`} onClick={() => set_frame_key((k) => k + 1)}>UNI-PASS 첫 화면으로</button>}

@@ -24,7 +24,7 @@ import { TemplatePreview, TemplateUploadButton, type Template, type TemplateApi 
 import { CiPreview, PlPreview } from "./doc_preview";
 import { fit_pl_page } from "../print_fit";
 import { DateField, MarkMissing, TextArea, TextField } from "./fields";
-import { AccessoryCard, PalletCard, ProductTable } from "./item_tables";
+import { AccessoryCard, ProductTable } from "./item_tables";
 import { PiImportPanel, set_path, type PiApply } from "./pi_import_panel";
 import { pi_price_check_after } from "../pi_import";
 import s from "../cipl.module.css";
@@ -402,8 +402,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     // 선택지가 없는 나라(싱가포르·프랑스 외, 12/08): 입력하면 후보(UN/LOCODE)가 뜨고, 후보에 없는 값도 그대로. 예시 글씨 없음(12/08 요청). 서류에는 ", 국가명"을 붙인다
     if (!options.length && city) {
       const places = path === "dest" ? dest_places : pod_places;
-      return <TextField label={label} value={current}
-        suggest={places.length ? (typed) => match_places(places, typed, 20, country) : undefined}
+      // 칸에는 서류와 같이 "SHANGHAI, CHINA"로 보인다 (12/12 요청). 저장값은 도시만 (onCommit에서 ", 국가명"을 뗀다)
+      const full = (c: string) => (c ? `${c}, ${address_format(country).country}` : "");
+      return <TextField label={label} value={full(current)}
+        suggest={places.length ? (typed) => match_places(places, dest_city(typed, country), 20, country).map((o) => ({ ...o, value: full(o.value) })) : undefined}
         onCommit={(v) => update((d) => { d[path] = dest_city(v.trim().toUpperCase(), country); d.dest_country = country; if (d.legacy_terms && terms_field(incoterm_code(d.legacy_terms)) === path) d.legacy_terms = ""; }, `CI/PL 수정: ${label}`)} />;
     }
     const list = options.includes(current) || !current ? options : [...options, current];
@@ -656,7 +658,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           <b>다른 탭에서 이 CI/PL이 수정되었습니다.</b>
           <div className={s.row} style={{ marginTop: 6 }}>
             <span>현재 탭의 내용이 최신이 아니어서 자동 저장과 엑셀·PDF 저장이 중지되었습니다. 적용할 내용을 선택하세요.</span>
-            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store(store_for ?? "local")); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
+            <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => { set_store(load_store(store_for ?? "local", { latest: true })); set_seen_country(null); set_stale(false); show("최신 내용을 불러왔습니다."); }}>최신 내용 불러오기</button>
             <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={async () => {
               if (!(await dialog({ title: "현재 탭 내용으로 저장하시겠습니까?", text: "다른 탭에서 수정한 내용은 현재 탭 내용으로 대체됩니다.", ok: "현재 탭 내용으로 저장", cancel: true }))) return;
               save_store(store, store_for ?? "local"); set_stale(false);
@@ -805,7 +807,6 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       </details>
 
       <ProductTable lines={lines} update={update} currency={doc_currency(doc)} onCurrency={(c) => void change_currency(c)} pallet_on={doc.pallet.on} />
-      <PalletCard doc={doc} lines={lines} update={update} />
       <AccessoryCard lines={acc} doc={doc} available={source.accessories_available} update={update}
         ack={doc.no_accessories_ok} saved_count={saved_acc} onRetry={reload_source}
         onAck={(v) => update((d) => { d.no_accessories_ok = v; }, v ? "이 송장은 부속물품 없이 작성 확인" : "부속물품 없이 작성 확인 취소")} />

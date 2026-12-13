@@ -16,7 +16,7 @@ export type LabelDraft = { key: string; source_signature: string; country: Label
 
 // 12/10(최종 개발 마무리 9): 제품 관리의 보관·조리 문구는 개별포장 기준 값이다. 외박스에는 자동으로 옮기지 않고(다른 포장의 값을 임의로 확정하지 않음) 이유를 분명히 남긴다.
 // 외박스에 필요하면 이 화면에서 직접 입력하고, 개별포장 값은 항목명 팝업의 "참고"에서 볼 수 있다. 외박스 보관·조리는 조건부 항목이라 비어 있어도 최종 저장을 막지 않는다.
-const outer_unit_basis_reason = (kind: '보관' | '조리'): string => `제품 관리의 ${kind} 문구는 개별포장 기준 값이라 외박스에 자동 적용하지 않음 · 외박스에 표시하려면 직접 입력(개별포장 값은 항목명 팝업의 참고에서 확인)`;
+const outer_unit_basis_reason = (kind: '보관'): string => `제품 관리의 ${kind} 문구는 개별포장 기준 값이라 외박스에 자동 적용하지 않음 · 외박스에 표시하려면 직접 입력(개별포장 값은 항목명 팝업의 참고에서 확인)`;
 // 초안은 국가·제품·포장별로 격리한다. DB 저장이나 법적 승인으로 간주하지 않는다.
 export function draft_key(product: MappedProduct, country: LabelCountry, pack: LabelPack): string {
   return JSON.stringify([product.source.item_id, product.source.code, country, pack]);
@@ -24,7 +24,8 @@ export function draft_key(product: MappedProduct, country: LabelCountry, pack: L
 export function source_signature(product: MappedProduct): string { return JSON.stringify(product.source); }
 const names = {
   product_name: ['Dénomination', 'Product name', '제품명'],
-  net_weight: ['Quantité nette', 'Net quantity', '내용량'],
+  // 2026-12-12(담당자 요청): SG 줄 제목 Net quantity → Net weight. 액체(mL·L)는 아래에서 Net volume.
+  net_weight: ['Quantité nette', 'Net weight', '내용량'],
   count: ['Nombre d’unités', 'Units per carton', '입수량'],
   unit_quantity: ['Quantité par unité', 'Net quantity per unit', '개별 내용량'],
   gross: ['Poids brut', 'Gross weight', '총중량'],
@@ -45,18 +46,14 @@ const names = {
 } as const;
 type RowKey = keyof typeof names;
 
-// 검토용 제한 어휘: 등록 원문과 일치할 때만 사용. 일반 AI 번역은 아직 연결하지 않는다.
-const known_names: Record<string, { fr: string; ko: string }> = {
-  'Test Tteokbokki': { fr: 'Tteokbokki de test', ko: '테스트 떡볶이' },
-};
 export function generate_draft(product: MappedProduct, country: LabelCountry, pack: LabelPack): LabelDraft {
   const rows: DraftRow[] = [];
   function add(key: RowKey, value = '', meaning: string | null = null, reason = '원자료 및 국가별 적용 조건 확인 필요') {
     const n = names[key]; rows.push({ key, title: n[country === 'fr' ? 0 : 1], label_ko: n[2], text: value, meaning, status: value ? 'candidate' : 'pending', reason });
   }
   const en = product.product_name.en;
-  const known = typeof en === 'string' && Object.hasOwn(known_names, en) ? known_names[en] : undefined;
-  const name = typeof en === 'string' ? (country === 'sg' ? en : known?.ko === product.product_name.ko ? known.fr : '') : '';
+  // 2026-12-10 최유진(4단계): 테스트 제품 한 개만 위한 고정 프랑스어 이름표(known_names)를 지웠다. FR 제품명은 AI 번역·직접 입력으로만 채운다.
+  const name = typeof en === 'string' && country === 'sg' ? en : '';
   add('product_name', name, name ? product.product_name.ko : null, name ? '등록 제품명 기반 검토용 문구 · 법정 식품명 확인 필요' : '확인된 제품명 또는 현지어 번역 필요');
   const raw = product.net_content.confirmed;
   const amount = raw && typeof raw === 'object' && 'value' in raw && 'unit' in raw ? raw : null;
@@ -68,6 +65,8 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
     add('net_weight', '', null, '외박스 순중량 및 입수량 확인 필요');
     add('gross', '', null, '외박스 총중량 확인 필요');
   } else add('net_weight', quantity, quantity || null, quantity ? '등록 내용량 후보 · 표시 기준 확인 필요' : '총 내용량 미확정 또는 등록값 불일치');
+  // 액체 내용량(mL·L)에 "Net weight"를 붙이면 단위와 맞지 않아 SG는 "Net volume"으로 둔다.
+  if (country === 'sg' && valid_amount && (amount.unit === 'mL' || amount.unit === 'L')) for (const r of rows) if (r.key === 'net_weight') r.title = 'Net volume';
   // 원재료 순서, 하위 구조, 첨가물 및 알레르기 법적 표기는 STEP 5에서 검증한다.
   add('ingredients', '', null, pack === 'outer' ? '외박스 전용 문안 및 표시 조건 확인 필요' : product.components.some(c => !c.ingredients_confirmed || !c.ingredients.length) || !product.components.length ? '원재료 확인 필요 — 전체 목록 출력 보류' : '원재료 순서·현지어·첨가물 검토 후 표시');
   add('allergens', '', null, '등록 후보와 교차접촉 및 완전성 별도 확인');
@@ -83,7 +82,8 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
   const country_made = typeof product.manufacturing_country === 'string' && product.manufacturing_country.trim() ? product.manufacturing_country : null;
   const origin_reason = country_made ? `제품 관리 완제품 제조국(확인됨): ${country_made} · 제조국은 법적 원산지와 별개 · 원산지 확인 후 입력 필요` : '법적 원산지 확인 필요 · 제품 관리 제조국 미확인';
   for (const key of ['instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator'] as const) {
-    if (key === 'origin') add(key, '', null, origin_reason); else if (key === 'instructions' && pack === 'outer') add(key, '', null, outer_unit_basis_reason('조리')); else add(key);
+    // 2026-12-12(담당자 결정 — 외박스에도 개별포장 조리 방법 자동 적용): 조리 방법은 제품(내용물)에 대한 문구라 외박스에도 같은 제품 관리 값을 채운다(source_fill). 보관 방법은 그대로 외박스 직접 입력.
+    if (key === 'origin') add(key, '', null, origin_reason); else add(key);
   }
   add('nutrition', '', null, pack === 'outer' ? '외박스 영양표 적용 조건 확인 필요' : '국가별 영양표 및 기준량 검증 전 출력 보류');
   return { key: draft_key(product,country,pack), source_signature: source_signature(product), country, pack, rows, edited: false };

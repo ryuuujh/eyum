@@ -518,9 +518,9 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
               <PText k="manufacturer_name" label="완제품 제조원" />
               <PText k="finished_country" label="완제품 제조국" />
               <PText k="food_type_kr" label="완제품 식품유형" />
-            </div>
-            <Optional names={['완제품 품목보고번호', '내용량 비고', '1회 제공량', '한 봉 몇 회']}>
               <PText k="report_no" label="완제품 품목보고번호" />
+            </div>
+            <Optional names={['내용량 비고', '1회 제공량', '한 봉 몇 회']}>
               <PText k="net_content_note" label="내용량 비고" />
               <PText k="serving_desc" label="1회 제공량" />
               <PText k="servings_per_pack" label="한 봉 몇 회" />
