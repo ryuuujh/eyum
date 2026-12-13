@@ -291,11 +291,11 @@ export async function save_accessory_info(id: string, f: FormData) {
     ...(payload.rename ? { name: a.name, nameEn: a.nameEn, description: a.description ?? '' } : {}),
     options: [...expect_options.values()],
   };
-  // 개당 순중량을 바꾸는 저장은 DB 함수가 그 칸을 아는지 먼저 본다 (마이그레이션 20261213000100 전의 DB는 값을 조용히 버린다)
+  // 개당 순중량을 바꾸는 저장은 DB 함수가 그 칸을 아는지 먼저 본다 (마이그레이션 20261213000300 전의 DB는 값을 조용히 버린다)
   if (weights.some((w) => w.unitWeightG !== undefined)) {
     const features = await client.rpc('accessory_save_features');
     if (features.error || !Array.isArray(features.data) || !features.data.includes('unit_weight_g')) {
-      back(`weights_error=${encodeURIComponent('DB가 개당 순중량을 저장하지 못해 저장 못 함 (DB 담당자에게 마이그레이션 20261213000100 적용 요청). 아무것도 바뀌지 않았음')}#weights`);
+      back(`weights_error=${encodeURIComponent('DB가 개당 순중량을 저장하지 못해 저장 못 함 (DB 담당자에게 마이그레이션 20261213000300 적용 요청). 아무것도 바뀌지 않았음')}#weights`);
     }
   }
   const { error } = await client.rpc('accessory_save_info', { p: payload });

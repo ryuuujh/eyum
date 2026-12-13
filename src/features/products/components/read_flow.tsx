@@ -12,7 +12,7 @@ import { BatchFlow, type Prepared } from './batch_flow';
 import { FILE_ACCEPT, IMAGE_GUIDANCE, IMAGE_READ_NOTE, IMAGE_SEND_NOTICE, MAX_UPLOAD_BYTES, READ_FAILED, TOO_BIG, is_image_file, material_file_issue } from './upload_limits';
 import { shrink_image } from './shrink_image';
 import { ImageCropper, type Piece } from './image_cropper';
-import { fill_summary, find_holds, bulk_caution, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
+import { fill_summary, find_holds, caution_rows, COND_HOLD, SRC_HOLD, TRUST_HOLD, UNIT_HOLD } from '@/features/products/holds';
 import type { Change } from '@/features/products/change';
 import { PICK_ONE, import_exclusions, import_value_issue, validate_import_selection, type ImportExclusion } from '@/features/products/import_validation';
 import type { ProductForm } from '@/features/products/form';
@@ -64,6 +64,7 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   const [picked, setPicked] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [hold, setHold] = useState<Record<string, string>>({});
+  const [only_caution, setOnlyCaution] = useState(false);   // 12/13: 주의 문구가 붙은 줄만 보기 (보기만 바뀌고 체크는 그대로)
   const [excluded_kind, setExcludedKind] = useState<'product' | undefined>();   // 이름 검사로 제외됨 → '이 제품 자료가 맞아요'로 다시 읽기 (12/8)
   const [source, setSource] = useState('메일 · 메모 글');
   const [selected_product, setSelectedProduct] = useState<number>();
@@ -240,15 +241,15 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
   const hard_issue = (c: Change) => { const issue = blocked.get(c) ?? import_value_issue(c); return issue && issue !== PICK_ONE ? issue : undefined; };
   // 전체 선택: 담당자가 푼 자료(TRUST_HOLD)도 포함, 적용 제외 줄은 뺀다 (12/8 채채)
   const selectable = (c: Change) => (!hold[c.key] || hold[c.key] === TRUST_HOLD) && !hard_issue(c);
-  // 12/12 채채: 주의 문구가 붙은 줄은 전체 선택에 안 들어가 하나하나 눌러야 했다 → 따로 한 번에 고르는 단추
-  const caution_keys = changes.filter((c) => bulk_caution(hold[c.key]) && !hard_issue(c)).map((c) => c.key);
-  const caution_all = caution_keys.length > 0 && caution_keys.every((key) => picked.includes(key));
+  // 12/13 정현님 검토: 주의 줄은 한 번에 고르지 않고, 주의 줄만 모아 보며 하나씩 고른다
+  const caution = caution_rows(changes, hold);
+  const shown = only_caution ? caution : changes;
   return (
     <div>
       <div className={cx("mb-2 flex flex-wrap items-center justify-between gap-2")}>
       <h3 className={cx("text-sm font-bold")}>읽은 값 <span className={cx("font-normal text-slate-500")}>{changes.length}개 · 적용 {applicable.length}개 · 제외 {exclusions.length}개</span></h3>
-      {caution_keys.length > 0 && <button type="button" title="주의 문구를 읽고 값이 맞을 때 선택" className={cx(ui.btnSmallSecondary)}
-        onClick={() => setPicked((x) => [...x.filter((key) => !caution_keys.includes(key)), ...(caution_all ? [] : caution_keys)])}>{caution_all ? `주의 줄 ${caution_keys.length}개 선택 해제` : `주의 줄 ${caution_keys.length}개도 선택`}</button>}
+      {(only_caution || caution.length > 0) && <button type="button" aria-pressed={only_caution} className={cx(ui.btnSmallSecondary)}
+        onClick={() => setOnlyCaution((x) => !x)}>{only_caution ? '전체 항목 보기' : `주의 항목 ${caution.length}개만 보기`}</button>}
       </div>
       {changes.length === 0 ? (
         <p className={cx("rounded-lg bg-white px-4 py-6 text-center text-sm text-slate-500 ring-1 ring-slate-200")}>자료에서 읽은 값 없음</p>
@@ -257,12 +258,12 @@ export function ReadFlow({ target, file, scope, onPicked, applyLabel, onBack, on
           <table className={cx("w-full min-w-[640px] text-sm")}>
             <thead className={cx("bg-slate-50 text-left text-slate-500")}>
               <tr>
-                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="적용할 수 있는 항목 모두 선택" title="적용 제외 줄은 빼고 모두 선택" checked={picked.length > 0 && changes.filter(selectable).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter(selectable).map((c) => c.key) : [])} /></th>
+                <th className={cx("w-10 px-3 py-2")}><input type="checkbox" aria-label="적용할 수 있는 항목 모두 선택" title={only_caution ? "주의 항목만 볼 때는 하나씩 선택" : "적용 제외 줄은 빼고 모두 선택"} disabled={only_caution} checked={picked.length > 0 && changes.filter(selectable).every((c) => picked.includes(c.key))} onChange={(e) => setPicked(e.target.checked ? changes.filter(selectable).map((c) => c.key) : [])} /></th>
                 {['구성품', '항목', '지금 값', '새 값', '자료 속 근거'].map((h) => <th key={h} className={cx("px-3 py-2 font-medium")}>{h}</th>)}
               </tr>
             </thead>
             <tbody>
-              {changes.map((c) => (
+              {shown.map((c) => (
                 <tr key={c.key} className={cx("border-t border-slate-100 align-top")}>
                   <td className={cx("px-3 py-2")}><input type="checkbox" disabled={Boolean(hard_issue(c)) || hold[c.key] === UNIT_HOLD || hold[c.key] === SRC_HOLD || hold[c.key] === COND_HOLD} checked={picked.includes(c.key) && !hard_issue(c)} onChange={() => setPicked((x) => (x.includes(c.key) ? x.filter((k) => k !== c.key) : [...x, c.key]))} /></td>
                   <td className={cx("whitespace-nowrap px-3 py-2 text-slate-600")}>{c.scope}</td>

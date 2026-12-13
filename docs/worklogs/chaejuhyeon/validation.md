@@ -913,3 +913,7 @@
 - 수정 전 재현: bulk_caution('다른 제품(가상 라면) 자료일 가능성') = true, 원재료 [판독 불가] 주의 · 자동 합친 구성품 주의도 true. DB 함수에 개당 순중량 'NaN' · 'Infinity' · '1e400' · '0x10' · '1e3' · '+45' · '45.123456789' · '99999999999999999999'가 저장됨(PGlite).
 - 수정 후: 넓힌 입력 56개(통과 11, 막힘 45) 새는 것 0 · 잘못 막힌 것 0, DB 함수 모양 검사가 화면 규칙과 같음(시험으로 고정). 주의 문구 40개 중 허용 6개만 통과. purge_trashed_product: 휴지통 제품 삭제, 되살린 제품 · 목록 제품 · 없는 코드 거절, anon 권한 없음(PGlite, 마이그레이션 63개 적용 오류 0).
 - 천 단위 쉼표: '1,000' → 1000, '12,345.5' → 12345.5 저장 모양. '45,5' · '1,00' · '1,0000' · '10,000,000'은 거절(시험 3건 통과).
+
+## 2026-12-13 PR #65 검토 반영 (정현님)
+- 수정 전 확인: a6074b1의 read_flow · batch_flow에 picked를 한 번에 바꾸는 [주의 줄 N개도 선택] 단추가 있음. purge_trashed는 DB 함수가 없으면 조회 뒤 delete_product를 부름(코드).
+- 수정 후: tests/products_ux_1212_test.mts 5건(주의 항목만 보기는 줄만 거르고 bulk_caution 없음, DB 함수 없는 DB에서 영구 삭제는 purge_trashed_product 한 번만 부르고 PurgeNotReady) · tests/accessory_unit_weight_1213_test.mts 3건 통과.

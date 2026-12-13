@@ -24,7 +24,7 @@ test('개당 순중량: 쉼표는 세 자리마다 찍힌 천 단위만 뗀다',
 });
 
 test('개당 순중량: DB 함수가 화면과 같은 규칙으로 거른다', () => {
-  const sql = fs.readFileSync(new URL('../supabase/migrations/20261213000100_accessory_unit_net_weight.sql', import.meta.url), 'utf8');
+  const sql = fs.readFileSync(new URL('../supabase/migrations/20261213000300_accessory_unit_net_weight.sql', import.meta.url), 'utf8');
   const m = sql.match(/unit_text !~ '([^']+)'/);
   assert.ok(m, 'DB 함수에 모양 검사가 있어야 함');
   const db = new RegExp(m![1].replace(/\[0-9\]/g, '\\d'));
