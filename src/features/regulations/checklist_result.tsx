@@ -216,6 +216,9 @@ function ReviewOverview({ snapshot, actions, archived }: {
         <li key={task.action}><span className={result.owner}>{task.owner}</span><strong>{task.action}</strong></li>
       )}</ol> : <p className={styles.note}>현재 입력을 기준으로 추가로 확인할 사항이 없어요.</p>}
     </div>
+    {/* 2026-12-14(채주현, 전체 UI 24차): 보관함 상세에서는 오른쪽 칸 맨 위에 [준비 상태 수정] 자리(#history_basis_tools)를 두고 그 아래에 정보 칸 */}
+    <div className={result.basis_col}>
+    {archived && <div id="history_basis_tools" className={result.basis_tools} />}
     <aside className={result.basis}>
       <h3>검토에 사용한 정보</h3>
       <dl className={styles.facts}>
@@ -227,6 +230,7 @@ function ReviewOverview({ snapshot, actions, archived }: {
         <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
       </details>
     </aside>
+    </div>
   </div>;
   if (archived) return info;
 

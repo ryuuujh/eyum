@@ -354,8 +354,6 @@ export function ReviewHistory({ account, country }: { account: ReviewAccount; co
       </div> : detail ? <div className={styles.history_body} data-history-detail={detail.summary.id}>
         <div className={styles.history_title_row}>
           <h3 className={styles.history_title} data-history-title>{title_of(detail.summary)}</h3>
-          {/* 2026-12-14(채주현, 전체 UI 22차): [준비 상태 수정]·[새 이력으로 저장]·[취소]를 이 제목 줄 단추들과 한 줄에 둔다(ArchivePreparation이 여기로 portal) */}
-          <span id="history_detail_tools" className={styles.history_tools} />
           {detail.status === "ready" && <button type="button" className={styles.history_print} data-history-print
             onClick={() => print(detail.summary)}>PDF 출력</button>}
           {detail.version && (detail.status === "ready" || detail.summary.owner_id === account.user_id) && <button type="button" className={styles.history_delete} data-history-delete
@@ -476,9 +474,8 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
 }) {
   const mine = summary.owner_id === store.user_id;
   const [editing, set_editing] = useState(false);
-  // 제목 줄의 단추 자리. 자리를 못 찾으면(시험·인쇄 등) 원래 자리에 그린다
   const [tool_slot, set_tool_slot] = useState<HTMLElement | null>(null);
-  useEffect(() => { queueMicrotask(() => set_tool_slot(document.getElementById("history_detail_tools"))); }, []);
+  useEffect(() => { queueMicrotask(() => set_tool_slot(document.getElementById("history_basis_tools"))); }, []);
   const [edits, set_edits] = useState(new Map<string, boolean>());
   const [files, set_files] = useState(new Map<string, File>());
   const [file_errors, set_file_errors] = useState(new Map<string, string>());
@@ -597,24 +594,32 @@ function ArchivePreparation({ store, summary, snapshot, filter, set_filter, evid
     ? { ...evidence, attach: (item, file) => team_change(item.entry, file) }
     : editing ? { ...evidence, attach: (item, file) => choose_file(item.entry, file),
         selection: { files, errors: file_errors, cancel: entry => choose_file(entry) } } : evidence;
-  const edit_tools = <div className={styles.actions} data-history-edit-tools>{editing ? <>
-      <small>변경한 서류 {changed_count}건</small>
-      <button type="button" disabled={busy || !changed_count} onClick={copy}>새 이력으로 저장</button>
-      <button type="button" disabled={busy} onClick={cancel_edit}>취소</button>
-    </> : <button type="button" disabled={copying} onClick={() => set_editing(true)}>준비 상태 수정</button>}</div>;
+  // 2026-12-14(채주현, 전체 UI 23차): [준비 상태 수정]은 제목 줄 단추들 아래 줄에 두고, 수정 중의 [새 이력으로 저장]·[취소]는
+  // 목록 아래에 붙어 따라오는 줄(history_edit_bar)에 둔다 — 아래까지 체크한 뒤 저장하러 다시 올라가지 않게
+  // 2026-12-14(채주현, 전체 UI 24차): [준비 상태 수정]은 오른쪽 '검토에 사용한 정보' 칸 바로 위(#history_basis_tools, checklist_result.tsx)에 둔다.
+  // 그 자리를 못 찾으면 '준비 상태·증빙 변경 이력' 줄 오른쪽 끝(history_log_row)에 보인다
+  const edit_start = <button type="button" disabled={copying} onClick={() => set_editing(true)}>준비 상태 수정</button>;
   return <>
-    {mine ? (tool_slot ? createPortal(edit_tools, tool_slot) : edit_tools)
-      : <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
+    {!mine && <p className={styles.note}>체크하거나 증빙을 첨부하면 이 팀원 이력에 바로 저장돼요.</p>}
     {mine && editing && <p className={styles.note}>체크한 내용과 첨부·교체한 파일은 새 이력에만 저장돼요. 원본은 그대로 유지돼요.</p>}
     {(busy || copying) && <p role="status">저장 중…</p>}
     {message && <p role="status">{message}</p>}
     {error && <p role="alert">{error} {retry && <button type="button" onClick={() => void run(retry)}>다시 시도</button>}
       <button type="button" onClick={reload}>이력 다시 열기</button></p>}
-    <ChangeLog key={revision} store={store} id={summary.id} evidence={evidence} />
+    <div className={styles.history_log_row}>
+      <ChangeLog key={revision} store={store} id={summary.id} evidence={evidence} />
+      {mine && !editing && !tool_slot && <div className={`${styles.actions} ${styles.history_edit_start}`}>{edit_start}</div>}
+    </div>
+    {mine && !editing && tool_slot && createPortal(edit_start, tool_slot)}
     <fieldset className={styles.archive_checklist} disabled={busy} aria-label="저장된 검토 결과">
       <SavedResult snapshot={preview} filter={filter} set_filter={set_filter} set_ready={editing || !mine ? change_ready : undefined}
         evidence={actions} />
     </fieldset>
+    {mine && editing && <div className={`${styles.actions} ${styles.history_edit_bar}`} data-history-edit-tools>
+      <small>변경한 서류 {changed_count}건</small>
+      <button type="button" disabled={busy || !changed_count} onClick={copy}>새 이력으로 저장</button>
+      <button type="button" disabled={busy} onClick={cancel_edit}>취소</button>
+    </div>}
   </>;
 }
 

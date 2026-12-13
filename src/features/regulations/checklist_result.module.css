@@ -386,3 +386,10 @@
 .question_link { border-color: #eceeed; border-radius: 10px; padding: 8px 12px; }
 .row > summary { min-height: 48px; }
 .layout p, .list_head p, .list_head + p, .row p, .row li { max-width: none; }
+
+/* 12/14 24차: 오른쪽 칸 = (보관함 상세) [준비 상태 수정] 자리 + 검토에 사용한 정보 */
+.basis_col { display: grid; align-content: start; gap: 10px; min-width: 0; }
+/* 단추 자리 높이(54) + 간격(10) = 왼쪽 '수출 검토 결과'·'남은 확인 사항' 머리 높이(64) → 정보 칸 윗선이 왼쪽 목록 첫 줄 선과 같은 높이. 수정 중(단추 없음)에도 자리는 남긴다 */
+.basis_tools { display: flex; justify-content: flex-end; align-items: flex-start; height: 54px; }
+.basis_tools button { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; }
+.basis_tools button:disabled { opacity: .55; }
