@@ -3,6 +3,7 @@
 --   (20261213000100·000200은 제품 관리 브랜치에서 이미 씀). 비교 기준과 알림을 한 번에 저장하는 함수(label_law_watch_save)를 더했고,
 --   service_role 권한은 먼저 모두 회수한 뒤 필요한 것만 다시 준다.
 -- 2026-12-13 유정현 확정: 20261213000300이 제품 관리 쪽 번호와 겹쳐 파일 번호를 20261213000600으로 다시 바꿨다(내용은 그대로).
+-- 2026-12-13 PR #59 재검토 ②: 비교 기준에 버전(revision)을 더하고, 저장 함수가 저장 시점에 버전을 다시 확인한다(동시에 돈 두 실행 중 늦게 끝난 쪽이 최신 기준을 과거 값으로 덮어쓰지 않게).
 -- 이 파일은 작성만 했고 어떤 환경에도 적용하지 않았다(팀 개발 DB 포함). 적용 절차는 docs/db_rules.md를 따른다.
 -- 앱 코드: src/features/labels/server/law_watch_store.ts · law_watch_job.ts, src/app/api/labels/law_watch/route.ts, src/app/api/labels/notices/route.ts
 -- 명세: src/features/labels/feature_spec.md §104
@@ -26,6 +27,7 @@ create table if not exists public.label_law_watch_snapshots (
   snapshot     jsonb null check (snapshot is null or jsonb_typeof(snapshot) = 'object'),  -- 한 번도 읽지 못한 출처는 null
   checked_at   timestamptz null,              -- 마지막으로 읽기에 성공한 시각
   attempted_at timestamptz not null default now(),  -- 마지막으로 확인을 시도한 시각(실패 포함)
+  revision     bigint not null default 1 check (revision >= 1),  -- 비교 기준 버전. 저장 함수가 덮어쓸 때마다 1씩 올린다(2026-12-13 PR #59 재검토 ②)
   check ((snapshot is null) = (checked_at is null))
 );
 
@@ -34,7 +36,7 @@ create table if not exists public.label_law_notices (
   country_code text not null check (country_code in ('SG', 'FR')),
   source_id    text not null check (source_id ~ '^[a-z0-9_]{1,40}$'),
   kind         text not null check (kind ~ '^[a-z_]{1,40}$'),
-  change_key   text not null check (char_length(change_key) between 1 and 200),  -- 같은 변경을 알아보는 값(같은 변경은 한 번만). 2026-12-13: 바뀐 뒤 내용 지문도 넣어 같은 쪽·조항이 다시 바뀌면 새 알림
+  change_key   text not null check (char_length(change_key) between 1 and 200),  -- 같은 변경을 알아보는 값(같은 변경은 한 번만). 2026-12-13: 바뀐 뒤 내용 지문도 넣어 같은 쪽·조항이 다시 바뀌면 새 알림. 바뀌기 전 기준(이전 확인 시각·내용)도 넣어 예전 내용으로 되돌아간 변경(A → B → C → B)도 새 알림(PR #59 재검토 ①)
   title        text not null check (char_length(title) between 1 and 200),
   message      text not null check (char_length(message) between 1 and 4000),
   url          text null check (url is null or (url ~ '^https://' and char_length(url) <= 500)),  -- 공식 원문 주소
@@ -50,8 +52,14 @@ create index if not exists label_law_notices_open on public.label_law_notices (d
 
 -- 비교 기준과 알림을 한 트랜잭션으로 저장한다(2026-12-13 유정현 검토 ②).
 --   p_notices: 새 알림 행 배열. 같은 (source_id, kind, change_key)가 이미 있으면 건너뛴다.
---   p_states: 출처별 비교 기준 행 배열(source_id 기준 덮어쓰기).
+--   p_states: 출처별 비교 기준 행 배열(source_id 기준 덮어쓰기). 각 행의 base_revision = 부르는 쪽이 비교 기준으로 읽었던 버전(행이 없었으면 0).
 --   돌려주는 값: 새로 남긴 알림 수. 둘 중 하나라도 실패하면 함수 전체가 취소되어 아무것도 저장되지 않는다.
+--   2026-12-13 PR #59 재검토 ②(동시에 돈 두 실행): 저장 시점에 비교 기준 버전을 다시 확인한다.
+--     1) 저장을 한 번에 하나씩만 하도록 트랜잭션 잠금(pg_advisory_xact_lock)을 잡는다. 먼저 잡은 저장이 끝나야(커밋) 다음 저장이 버전을 읽는다
+--        (기본 격리 수준 read committed에서는 잠금을 얻은 뒤의 문장이 방금 커밋된 값을 본다. 첫 실행처럼 행이 아직 없는 경우도 같은 잠금으로 막는다).
+--     2) p_states의 행 하나라도 지금 버전(행이 없으면 0)이 base_revision과 다르면 아무것도 쓰지 않고 -1을 돌려준다(알림도 남기지 않음).
+--        base_revision이 없는 행도 다른 것으로 본다(버전 확인 없이 덮어쓰는 호출을 받지 않음).
+--     3) 같으면 알림과 비교 기준을 저장하고 덮어쓴 행의 revision을 1 올린다(새 행은 1).
 --   security invoker: 부르는 쪽(service_role)의 표 권한으로만 동작한다.
 create or replace function public.label_law_watch_save(p_states jsonb, p_notices jsonb)
 returns integer
@@ -61,9 +69,18 @@ set search_path = pg_catalog, public
 as $$
 declare
   inserted integer := 0;
+  stale integer := 0;
 begin
   if jsonb_typeof(p_states) is distinct from 'array' or jsonb_typeof(p_notices) is distinct from 'array' then
     raise exception 'label_law_watch_save: p_states and p_notices must be arrays';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('public.label_law_watch_save', 0));
+  select count(*) into stale
+  from jsonb_to_recordset(p_states) as s(source_id text, base_revision bigint)
+  left join public.label_law_watch_snapshots cur on cur.source_id = s.source_id
+  where coalesce(cur.revision, 0) is distinct from coalesce(s.base_revision, -1);
+  if stale > 0 then
+    return -1;
   end if;
   with ins as (
     insert into public.label_law_notices (country_code, source_id, kind, change_key, title, message, url, review)
@@ -77,7 +94,8 @@ begin
   select s.source_id, s.country_code, s.snapshot, s.checked_at, s.attempted_at
   from jsonb_to_recordset(p_states) as s(source_id text, country_code text, snapshot jsonb, checked_at timestamptz, attempted_at timestamptz)
   on conflict (source_id) do update
-    set country_code = excluded.country_code, snapshot = excluded.snapshot, checked_at = excluded.checked_at, attempted_at = excluded.attempted_at;
+    set country_code = excluded.country_code, snapshot = excluded.snapshot, checked_at = excluded.checked_at, attempted_at = excluded.attempted_at,
+        revision = public.label_law_watch_snapshots.revision + 1;
   return inserted;
 end;
 $$;

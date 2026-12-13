@@ -19,7 +19,20 @@ export const watch_source_ids: Record<WatchCountry, WatchSourceId[]> = {
 };
 
 // 출처별 저장 행(label_law_watch_snapshots). snapshot이 null이면 한 번도 읽지 못한 출처.
-export type WatchStateRow = { source_id: string; country_code: WatchCountry; snapshot: Record<string, unknown> | null; checked_at: string | null; attempted_at: string };
+// revision = DB가 저장할 때마다 1씩 올리는 비교 기준 버전(2026-12-13 PR #59 재검토 ②). 읽어 온 행에만 있다.
+export type WatchStateRow = { source_id: string; country_code: WatchCountry; snapshot: Record<string, unknown> | null; checked_at: string | null; attempted_at: string; revision?: number };
+// 저장할 행: base_revision = 이 실행이 비교 기준으로 읽었던 버전(행이 없었으면 0). DB 함수가 저장 시점의 버전과 다르면 아무것도 저장하지 않는다.
+export type WatchSaveRow = Omit<WatchStateRow, 'revision'> & { base_revision: number };
+/** save_run이 돌려주는 값: 이 실행이 읽은 뒤 다른 실행이 먼저 저장해 비교 기준이 바뀌었음(아무것도 저장하지 않음). */
+export const law_watch_save_conflict = -1;
+/** 저장할 행에 읽었던 버전을 붙인다. 버전을 읽지 못한 행(값 없음·숫자 아님)과 없던 행은 0. */
+export function with_base_revision(rows: WatchStateRow[], loaded: WatchStateRow[]): WatchSaveRow[] {
+  const by_id = new Map(loaded.map(r => [r.source_id, r.revision]));
+  return rows.map(r => {
+    const v = by_id.get(r.source_id);
+    return { source_id: r.source_id, country_code: r.country_code, snapshot: r.snapshot, checked_at: r.checked_at, attempted_at: r.attempted_at, base_revision: typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0 };
+  });
+}
 
 const day_ms = 24 * 60 * 60 * 1000;
 // 읽기에 실패한 출처를 다시 시도하는 간격. 예약 실행기가 하루 한 번보다 자주 불러도 하루에 한 번까지만 다시 시도한다.
@@ -59,7 +72,9 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 /** 바뀐 점 → 알림 행. 읽기 실패는 같은 달에 한 번만(매일 다시 시도해도 알림은 한 달에 한 번), 나머지는 내용 지문으로 같은 변경을 알아본다.
  *  2026-12-13(유정현 검토 ③): 지문에 바뀐 뒤 내용(c.fingerprint — 바뀐 쪽·조항의 새 본문 지문 등)을 넣는다.
- *  예전에는 종류·요약·바뀐 곳 이름만 넣어, 같은 문서의 같은 쪽이 연속으로 바뀌면 두 번째 변경이 같은 알림으로 보여 남지 않았다. */
+ *  예전에는 종류·요약·바뀐 곳 이름만 넣어, 같은 문서의 같은 쪽이 연속으로 바뀌면 두 번째 변경이 같은 알림으로 보여 남지 않았다.
+ *  2026-12-13(PR #59 재검토 ①): c.fingerprint에 바뀌기 전 기준(이전 확인 시각·이전 내용)도 들어 있어, 예전 내용으로 되돌아간 변경(A → B → C → B)도 키가 달라 새 알림이 된다.
+ *  같은 키가 다시 나오는 경우는 같은 기준에서 같은 변경을 두 번 본 때뿐이다(동시에 돈 두 실행 등 — DB가 한 번만 남긴다). */
 export function notice_rows(country: WatchCountry, changes: (LawWatchChange | FrWatchChange)[], now: Date, hash: (text: string) => string): WatchNoticeRow[] {
   return changes.map(c => ({
     country_code: country,

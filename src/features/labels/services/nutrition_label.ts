@@ -55,7 +55,8 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   // 12/10(실제 팀 제품 검증): 외박스도 같은 조건을 충족할 때만 같은 제품 단위 수치를 보여 준다.
   const usable = reasons.length === 0;
   // 2026-12-10(최유진): 영양표가 통째로 보류된 이유(식이섬유 없음·1회 제공량 미제공 등)를 검토 결과 "조치 필요"에 보이도록 따로 돌려준다.
-  const label_held_reasons = usable ? [] : [...reasons];
+  //  2026-12-13(PR #59 재검토): 표 전체는 낼 수 있는데 필수 항목 하나만 비어도(예: 단백질) 이 목록에 넣는다 — 아래 rows를 만든 뒤 채운다.
+  const label_held_reasons: string[] = usable ? [] : [...reasons];
   // 2026-12-13(담당자 결정, feature_spec §125): 외박스는 물류·수출용(박스째 소비자 판매 없음)으로 정해 "외박스 용도 및 영양표 적용 범위 확인 필요" 사유를 없앴다.
   //  외박스 영양표는 개별포장과 같은 제품 수치·같은 조건으로 나온다.
   const ok = (x: number | null): x is number => usable && valid(x);
@@ -85,6 +86,11 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   // "[Confirmation required]"로 인쇄하지 않는다. 필수 항목 값이 없거나 패널 전체가 보류면 지금처럼 모든 줄을 확인 필요로 둔다. FR은 부속서 XV 필수 7종 + 식이섬유(탄수화물 계산에 필요) 그대로.
   const sg_required = ['energy', 'protein_g', 'fat_g', 'carb_g'];
   const shown_rows = !fr && usable && sg_required.every(k => rows.find(r => r.key === k)?.value !== null) ? rows.filter(r => r.value !== null) : rows;
+  // 2026-12-13(PR #59 재검토): 필수 항목(SG 열량·단백질·지방·탄수화물 — 식품규정 8A(1) / FR 부속서 XV 필수 7종과 탄수화물 계산에 쓰는 식이섬유) 값이 하나라도 없으면
+  //  영양표가 필수인 라벨의 최종 저장·실제 부착용 출력을 막을 이유로 돌려준다. 예전에는 표 전체가 보류일 때만 이유가 있어, 단백질 하나만 빈 제품은
+  //  "미확인 영양성분 존재"로만 남고 필수 영양정보 차단 사유(label_held_reasons)가 비어 최종 저장이 열렸다.
+  const required_missing = usable ? rows.filter(r => (fr || sg_required.includes(r.key)) && r.value === null).map(r => r.ko) : [];
+  if (required_missing.length) label_held_reasons.push(`필수 영양성분 값 없음(${required_missing.join('·')}) · 제품 관리 영양자료 입력`);
   if (shown_rows.some(r => r.value === null)) reasons.push('미확인 영양성분 존재');
   // 현행 API에는 확인된 음료 분류, 조제 후 100mL 및 감미료 정보 계약이 없다.
   // 2026-12-12: Nutri-Grade(식품규정 184A~D)는 포장 음료 대상 — 100 mL 기준(액체) 제품만 확인 사유로 남긴다.

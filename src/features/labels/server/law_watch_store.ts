@@ -33,12 +33,13 @@ export async function run_label_law_watch(opts: { force?: boolean } = {}): Promi
   if (!db) throw new LawWatchStoreMissing('db_not_configured');
   return run_law_watch_job({
     load_states: async () => {
-      const { data, error } = await db.from('label_law_watch_snapshots').select('source_id, country_code, snapshot, checked_at, attempted_at');
+      const { data, error } = await db.from('label_law_watch_snapshots').select('source_id, country_code, snapshot, checked_at, attempted_at, revision');
       if (table_missing(error)) throw new LawWatchStoreMissing('migration_not_applied');
       if (error) throw new Error('label_law_watch_read');
       return (data ?? []) as WatchStateRow[];
     },
     // 2026-12-13(유정현 검토 ②): 비교 기준과 알림을 DB 함수 label_law_watch_save 한 번(한 트랜잭션)으로 저장한다.
+    // 2026-12-13(PR #59 재검토 ②): states의 각 행에 읽었던 버전(base_revision)이 들어 있다. DB 함수가 저장 시점의 버전과 다르면 아무것도 저장하지 않고 -1을 돌려준다.
     save_run: async (states, notices) => {
       const { data, error } = await db.rpc('label_law_watch_save', { p_states: states, p_notices: notices });
       if (table_missing(error) || function_missing(error)) throw new LawWatchStoreMissing('migration_not_applied');

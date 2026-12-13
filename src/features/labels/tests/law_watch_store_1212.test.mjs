@@ -218,7 +218,7 @@ test('③ 같은 쪽·조항이 연속으로 바뀌어도 바뀐 뒤 내용이 �
   assert.notEqual(notice_rows('FR', [a], NOW, hash)[0].change_key, notice_rows('FR', [b], NOW, hash)[0].change_key);
   const eu = fr_watch_sources.find(s => s.kind === 'eu_act');
   const esnap = (version, art) => ({ source_id: eu.id, checked_at: NOW.toISOString(), version, parts: { art_9: art }, items: [] });
-  assert.match(compare_fr_snapshot(eu, esnap('v1', 'x'), esnap('v2', 'y'))[0].fingerprint, /^v2\|art_9:y$/);
+  assert.match(compare_fr_snapshot(eu, esnap('v1', 'x'), esnap('v2', 'y'))[0].fingerprint, /^v2\|art_9:y\|이전 [^|]+\|v1\|art_9:x$/, "2026-12-13 재검토 ①: 바뀌기 전 기준(이전 확인 시각·판·조 지문)도 들어감");
 });
 
 test('④ 두 표 모두 service_role 권한을 먼저 회수한 뒤 조회·추가·수정만 부여 · 저장 함수 실행은 service_role만', () => {

@@ -3,8 +3,8 @@
 import type { LawWatchChange, LawWatchSnapshot } from '../services/law_watch';
 import type { FrWatchChange, FrWatchSnapshot } from '../services/law_watch_fr';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { notice_rows, previous_snapshots, state_rows, watch_due } from '../services/law_watch_notices.ts';
-import type { WatchNoticeRow, WatchStateRow } from '../services/law_watch_notices';
+import { law_watch_save_conflict, notice_rows, previous_snapshots, state_rows, watch_due, with_base_revision } from '../services/law_watch_notices.ts';
+import type { WatchNoticeRow, WatchSaveRow, WatchStateRow } from '../services/law_watch_notices';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { review_targets, verify_law_review } from '../services/law_change_review.ts';
 import type { LawReviewInput } from '../services/law_change_review';
@@ -13,8 +13,10 @@ type Run<S, C> = { snapshots: Partial<Record<string, S>>; changes: C[] };
 export type LawWatchJobDeps = {
   load_states: () => Promise<WatchStateRow[]>;
   /** 2026-12-13(유정현 검토 ②): 비교 기준(states)과 알림(notices)을 한 번에(한 트랜잭션) 저장하고 새로 남긴 알림 수를 돌려준다.
-   *  같은 (출처, 종류, change_key) 알림은 건너뛴다. 실패하면 둘 다 저장되지 않아 다음 실행이 같은 변경을 다시 찾는다. */
-  save_run: (states: WatchStateRow[], notices: WatchNoticeRow[]) => Promise<number>;
+   *  같은 (출처, 종류, change_key) 알림은 건너뛴다. 실패하면 둘 다 저장되지 않아 다음 실행이 같은 변경을 다시 찾는다.
+   *  2026-12-13(PR #59 재검토 ②): 저장할 행마다 이 실행이 읽었던 비교 기준 버전(base_revision)을 함께 보낸다. 저장 시점의 버전이 다르면
+   *  (이 실행이 도는 동안 다른 실행이 먼저 저장함) 아무것도 저장하지 않고 law_watch_save_conflict(-1)를 돌려준다. */
+  save_run: (states: WatchSaveRow[], notices: WatchNoticeRow[]) => Promise<number>;
   check_sg: (prev: Partial<Record<string, LawWatchSnapshot>>) => Promise<Run<LawWatchSnapshot, LawWatchChange>>;
   check_fr: (prev: Partial<Record<string, FrWatchSnapshot>>) => Promise<Run<FrWatchSnapshot, FrWatchChange>>;
   hash: (text: string) => string;
@@ -26,6 +28,8 @@ export type LawWatchJobDeps = {
 export const law_review_max_calls = 6;
 export type LawWatchJobResult =
   | { ran: false; reason: 'not_due' }
+  // 이 실행이 도는 동안 다른 실행이 먼저 저장함 → 이 실행의 결과(비교 기준·알림)는 버린다. 먼저 저장된 결과가 새 기준이고, 다음 실행이 그 기준과 비교한다.
+  | { ran: false; reason: 'superseded' }
   | { ran: true; checked: number; failed: number; changes: number; new_notices: number; reviewed: number };
 
 export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: boolean } = {}): Promise<LawWatchJobResult> {
@@ -64,7 +68,10 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
       row.review = { ...row.review, ai_error: `AI 정리 실패(${e instanceof Error ? e.message.slice(0, 120) : '알 수 없는 오류'}) · 발췌로 직접 확인` };
     }
   }
-  const new_notices = await deps.save_run(rows, notices);
+  // 2026-12-13(PR #59 재검토 ②): 예전에는 늦게 끝난 실행이 먼저 저장된 최신 비교 기준을 자기가 읽었던 예전 기준의 결과로 덮어썼다
+  //  (실패한 나라는 예전 기록을 그대로 다시 써서 최신 기록이 과거 값으로 돌아갔다). 이제 읽었던 버전을 함께 보내 저장 시점에 다시 확인한다.
+  const new_notices = await deps.save_run(with_base_revision(rows, states), notices);
+  if (new_notices <= law_watch_save_conflict) return { ran: false, reason: 'superseded' };
   const failed = [...sg_run.changes, ...fr_run.changes].filter(c => c.kind === 'unreadable').length;
   // 이번에 읽기에 성공한 출처 = 마지막 성공 시각이 바뀐 출처(실패한 출처는 지난 시각 그대로)
   const before = new Map(states.map(s => [s.source_id, s.checked_at]));
