@@ -50,7 +50,7 @@ const FIELDS: { key: FieldKey; name: string; re: RegExp }[] = [
 
 /** 박스 수를 넣을 수 있는 PL 줄: 제품, 12/07부터의 부속물품(입수 칸이 숫자). 예전 저장본의 부속물품 줄(박스 번호 배정, 입수 "")은 아님 */
 // 부속물품 혼합 박스(12/08)는 첫 부속물품 줄(box_span)에만 박스 수가 있다
-const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number" || !!pl.box_span);
+const boxed = (pl: DocData["pl"][number] | undefined): pl is DocData["pl"][number] => !!pl && (!pl.acc || typeof pl.pks === "number" || !!pl.box_span || Number(pl.box) > 0);
 const pairs_value = (pairs: [string, string][], label: string) => pairs.find(([l]) => l.toLowerCase().startsWith(label.toLowerCase()))?.[1] ?? "";
 const kg = (n: number) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} KG`;
 const money_text = (n: number, cur: string) => {
@@ -272,7 +272,7 @@ export type ItemTable = { sheet: string; header_row: number; columns: string[]; 
  */
 export type Scan = { placements: Placement[]; tables: ItemTable[]; missing: string[]; empty_values: string[]; sheets: string[]; formula_issues: string[]; formula_kept: string[] };
 
-type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw";
+type ColKey = "no" | "desc" | "hs" | "qty" | "unit" | "price" | "amount" | "ctn" | "nw" | "gw" | "cbm" | "case_no";
 const COLS: [ColKey, RegExp][] = [
   ["no", /^(no|item no|s\/n|seq)$/],
   ["desc", /^(description( of goods)?|goods description|commodity|item|items|product|product name|description of goods\s*\/\s*hs code)$/],
@@ -285,7 +285,12 @@ const COLS: [ColKey, RegExp][] = [
   ["ctn", /^(ctns?|cartons?|packages?|no\.? of (ctns|cartons|packages)|box(es)?|pkgs?)$/],
   ["nw", /^(n\.?\s*w\.?|net weight|net wt|n\.?w\.?\s*\(kg\))$/],
   ["gw", /^(g\.?\s*w\.?|gross weight|gross wt|g\.?w\.?\s*\(kg\))$/],
+  // PR #64 3차 ⑤: 부피·박스 번호 칸도 찾아 새 값으로 채운다 (예전에는 찾지 않아 양식에 있던 CBM 15·Case No. 88이 그대로 남음)
+  ["cbm", /^(cbm|m3|m³|measurement|meas|volume|cbm\s*\(.*\)|measurement\s*\(.*\)|volume\s*\(.*\))$/],
+  ["case_no", /^(case\s*(no|number|#)|c\s*\/\s*no|ctn\s*(no|number|#)|carton\s*(no|number|#)|package\s*(no|number))$/],
 ];
+/** 품목 줄에 예전 값이 있어도 새 값으로 바꾸는 칸 (빈 줄 세기에서 빼고, 남는 줄의 예전 값은 지움) */
+const OVERWRITE: ColKey[] = ["cbm", "case_no"];
 
 const BOX_HEAD = /\b(ctns?|cartons?|box(es)?|cases?|pkgs?|packages?)\b|박스|상자|카톤/;
 
@@ -348,6 +353,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
   const formula_kept = new Set<string>();
   // 양식 수식 확인은 모든 시트의 넣을 값이 정해진 뒤 한 번에 한다 (표지 총액이 품목 시트를 참조할 수 있어서)
   const deferred: { sheet: string; addr: string; k: ColKey; want: string | number; name: string }[] = [];
+  // 품목이 없는 줄의 Case No.·CBM 칸에 양식 수식이 있으면 그 수식이 값을 내는지 나중에 확인한다 (PR #64 5차 ②)
+  const blank_formulas: { sheet: string; addr: string; name: string }[] = [];
   const ci_total = round_money(d.ci.reduce((a, x) => a + x.amt, 0), ci_cur);
   let seq = 0;
 
@@ -380,7 +387,8 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       const numbered = (r: number, cc: number) => cc === table.cols.no && /^\d{1,3}$/.test(norm(text_of(ws.getCell(r, cc))));
       for (let r = table.row + 1; r <= ws.rowCount; r++) {
         // 금액 칸의 =C10*D10 같은 수식도 빈 줄로 센다 (값이 아니라 양식에 미리 넣은 계산식)
-        const row_text = col_list.filter((cc) => !numbered(r, cc) && !is_formula(ws.getCell(r, cc))).map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
+        const over = OVERWRITE.map((k) => table.cols[k]).filter((x): x is number => !!x);
+        const row_text = col_list.filter((cc) => !numbered(r, cc) && !over.includes(cc) && !is_formula(ws.getCell(r, cc))).map((cc) => norm(text_of(ws.getCell(r, cc)))).join(" ");
         const any_total = (() => { let tt = false; ws.getRow(r).eachCell((c) => { if (/^(sub\s*)?total|합계/.test(norm(text_of(c)))) tt = true; }); return tt; })();
         if (any_total) { total_row = r; break; }
         if (row_text.trim()) break;
@@ -462,21 +470,77 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
     // 첫 부속물품 줄에 혼합 박스 수(단위 CTN), 나머지 부속물품 줄은 비우고, 개 수는 품명 뒤 "(100 EA, mixed carton)", 단가는 비우고 금액만
     // (#39 4차 리뷰: 같은 칸에 박스 수와 개 수(PCS)가 섞이고 칸 합계가 총 박스 수와 안 맞음. 12/08 담당자 선택)
     const loose = (pl: DocData["pl"][number] | undefined) => !!pl && pl.acc && typeof pl.pks !== "number";
-    const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc && x.box_span ? Number(x.box) || 0 : 0), 0);
+    const mixed_boxes = d.pl.reduce((a, x) => a + (x.acc ? Number(x.box) || 0 : 0), 0);
     const mixed = table.box_qty && kind !== "PL";
-    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 첫 부속물품 줄에 혼합 박스 수만 넣고, 개 수는 품명 뒤 "(N EA, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
+    if (mixed && d.pl.some(loose)) notes.push(`부속물품은 혼합 박스${mixed_boxes ? ` ${mixed_boxes}개` : ""}에 섞어 담아 품목별 박스 수가 없습니다. 수량(CTN) 칸에는 부속물품마다 그 물품이 맡은 박스 수(섞어 담은 박스는 그 박스에서 순중량이 큰 물품)만 넣고, 개 수는 품명 뒤 "(N EA, mixed carton)"으로 적었습니다. 부속물품 단가 칸은 비우고 금액만 넣었습니다.`);
     tables.push({ sheet: ws.name, header_row: table.row, columns: (Object.keys(cols) as ColKey[]), capacity, items: n, kind, notes });
     // 양식 수식 칸은 값을 넣지 않고, 아래에서 그 수식이 낼 값이 CI 값과 같은지 확인한다
     const expects: { addr: string; k: ColKey; want: string | number; name: string }[] = [];
+    // 병합 칸(여러 줄에 걸친 Case No.·CBM 등)은 맨 위 칸 하나에 값이 들어간다. 한 칸에는 한 번만 넣고, 아래 줄이 앞 줄 값을 덮거나 지우지 않게 한다.
+    // 두 품목의 서로 다른 값이 같은 병합 칸에 들어가야 하면 한 값만 맞게 나가므로 내려받기를 막는다 (PR #64 4차 ②)
+    // 숫자 칸(수량·중량·CBM·금액 등)은 다른 줄의 값이 한 병합 칸에 들어가면 값이 같아도 한 줄 값만 보여 합계가 틀려진다.
+    // 글자 칸(Case No.·단위 등)은 같은 값이면 병합해도 맞다(같은 박스에 섞어 담은 물품의 Case No.)
+    const TEXT_KEYS: ColKey[] = ["case_no", "unit", "hs"];
+    const taken = new Map<string, { pm: Placement; r: number }>();
+    const place = (r: number, k: ColKey, target: Cell, val: string | number, name: string): void => {
+      const prev = taken.get(target.address);
+      if (prev) {
+        if (prev.pm.value === "" && val !== "") { prev.pm.value = val; prev.pm.name = name; prev.r = r; return; }
+        if (val === "" || prev.r === r) return;
+        if (TEXT_KEYS.includes(k) && String(prev.pm.value) === String(val)) return;
+        formula_issues.push(`${ws.name}!${target.address} 병합 칸: ${prev.pm.name} "${prev.pm.value}"와 ${name} "${val}"가 한 칸에 들어가야 함 — 양식에서 이 칸의 병합을 풀고 다시 올리기`);
+        return;
+      }
+      const pm: Placement = { id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true };
+      taken.set(target.address, { pm, r });
+      placements.push(pm);
+    };
     const put = (r: number, k: ColKey, val: string | number, name: string) => {
       const cc = cols[k];
       if (!cc || val === "" || val == null) return;
       const cell = ws.getCell(r, cc);
       const target = cell.master ?? cell;
       if (is_formula(target)) { if (k !== "no") expects.push({ addr: target.address, k, want: val, name }); return; }
-      if (!empty(target)) return;
-      placements.push({ id: `p${seq++}`, sheet: ws.name, key: "item", name, label: `${r}행`, target: target.address, value: val, mode: "below", on: true });
+      if (!empty(target) && !taken.has(target.address)) return;
+      place(r, k, target, val, name);
     };
+    // 부피·Case No. 칸은 예전 값이 있어도 새 값으로 바꾸고, 넣을 값이 없으면 예전 값을 지운다 (PR #64 3차 ⑤)
+    const put_over = (r: number, k: ColKey, val: string | number, name: string) => {
+      const cc = cols[k];
+      if (!cc) return;
+      const cell = ws.getCell(r, cc);
+      const target = cell.master ?? cell;
+      if (is_formula(target)) {
+        if (val !== "") expects.push({ addr: target.address, k, want: val, name });
+        // 품목이 없는 줄: 수식은 지우지 않고 그대로 두되, 값(예전 번호·부피)을 내면 아래에서 막는다. 앞 줄이 채운 병합 칸이면 확인하지 않음
+        else if (!taken.has(target.address) && Number(target.row) === r) blank_formulas.push({ sheet: ws.name, addr: target.address, name });
+        return;
+      }
+      if (val === "" && empty(target) && !taken.has(target.address)) return;
+      place(r, k, target, val, val === "" ? `${name} (예전 값 "${text_of(target).trim()}" 지움)` : name);
+    };
+    for (let i = 0; i < (kind === "CI" ? 0 : capacity); i++) {   // 부피·박스 번호는 PL 정보
+      const r = table.row + 1 + i, pl = d.pl[i];
+      if (i < n) {
+        put_over(r, "cbm", pl?.cbm ? Number(pl.cbm.toFixed(3)) : "", `품목 ${i + 1} CBM`);
+        put_over(r, "case_no", pl?.case_no ?? "", `품목 ${i + 1} Case No.`);
+      } else {
+        put_over(r, "cbm", "", `${r}행 CBM`);
+        put_over(r, "case_no", "", `${r}행 Case No.`);
+      }
+    }
+    // 자동으로 채우지 않는 칸(Remark 등)에 예전 값이 남아 있으면 알린다 (새 송장에 예전 값이 섞여 나가지 않게, PR #64 3차 ⑤)
+    const known = new Set(Object.values(cols) as number[]);
+    const left: string[] = [];
+    for (let i = 0; i < capacity; i++) {
+      const r = table.row + 1 + i;
+      ws.getRow(r).eachCell({ includeEmpty: false }, (c, col) => {
+        if (known.has(col) || (c.master && c.master.address !== c.address) || is_formula(c)) return;
+        const t = text_of(c).trim();
+        if (t) left.push(`${c.address} "${t.length > 20 ? `${t.slice(0, 20)}…` : t}"`);
+      });
+    }
+    if (left.length) notes.push(`품목 표에서 자동으로 채우지 않는 칸에 예전 값이 남아 있습니다: ${left.slice(0, 8).join(", ")}${left.length > 8 ? ` 외 ${left.length - 8}칸` : ""}. 이번 송장과 맞는지 확인하고, 아니면 양식에서 지운 뒤 다시 올리세요.`);
     for (let i = 0; i < Math.min(n, capacity); i++) {
       const r = table.row + 1 + i, ci = d.ci[i], pl = d.pl[i];
       put(r, "no", i + 1, `품목 ${i + 1} No.`);
@@ -485,7 +549,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       put(r, "hs", pl?.hs ?? "", `품목 ${i + 1} HS`);
       put(r, "qty", ci?.qty ?? pl?.pack ?? "", `품목 ${i + 1} 수량`);
       // 박스 단위 표의 부속물품: 혼합 박스 수가 있는 첫 줄만 CTN, 나머지는 수량이 비어 단위도 비운다
-      if (mixed && loose(pl)) { if (pl!.box_span) put(r, "unit", "CTN", `품목 ${i + 1} 단위`); }
+      if (mixed && loose(pl)) { if (Number(pl!.box) > 0) put(r, "unit", "CTN", `품목 ${i + 1} 단위`); }
       else put(r, "unit", ci?.unit ?? pl?.unit ?? "", `품목 ${i + 1} 단위`);
       if (kind !== "PL" && money_ok) {
         // 수량 칸이 박스 단위("Quantity (CTN)")면 단가도 박스당 (개당 단가 × 입수). 입수가 없는 줄(12/07 전 저장한 부속물품, 12/08부터 혼합 박스에 담는 부속물품)은 단가를 비운다
@@ -495,7 +559,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       }
       // "Quantity (CTN)"처럼 박스 수가 수량인 표는 CI 양식에서도 박스 수를 넣는다 (#20 리뷰: 수량이 비고 단가·금액만 들어감)
       // 부속물품은 12/08부터 혼합 박스 수를 첫 부속물품 줄에만 넣는다 (12/07 저장본은 품목별 박스 수). 예전 저장본의 부속물품 줄(박스 번호 배정)은 넣지 않는다
-      if (mixed && loose(pl)) { if (pl!.box_span) put(r, "ctn", pl!.box, `품목 ${i + 1} 혼합 박스 수`); }
+      if (mixed && loose(pl)) { if (Number(pl!.box) > 0) put(r, "ctn", pl!.box, `품목 ${i + 1} 부속물품 박스 수`); }
       else if (kind !== "CI" || table.box_qty) { if (boxed(pl)) put(r, "ctn", pl.box, `품목 ${i + 1} 박스 수`); }
       if (kind !== "CI") {
         put(r, "nw", pl?.nw ?? "", `품목 ${i + 1} N.W`);
@@ -520,6 +584,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
       put(total_row, "qty", tot((i) => d.ci[i]?.qty ?? d.pl[i]?.pack ?? 0), "합계 수량");
       if (kind !== "CI" || table.box_qty) put(total_row, "ctn", tot((i) => (boxed(d.pl[i]) ? Number(d.pl[i].box) || 0 : 0)), "합계 박스");
       if (kind !== "CI") {
+        put_over(total_row, "cbm", Number(d.pl.reduce((a, x) => a + (x.cbm ?? 0), 0).toFixed(3)), "합계 CBM");
         put(total_row, "nw", tot((i) => d.pl[i]?.nw ?? 0), "합계 N.W");
         put(total_row, "gw", Math.round((tot((i) => d.pl[i]?.gw ?? 0) + (d.pallet_kg ?? 0)) * 100) / 100, "합계 G.W");   // 빈 팔레트 무게는 합계에만 (12/11)
       }
@@ -537,7 +602,7 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
   });
   const ctx: Ctx = { wb, planned };
   const dp = currency_info(ci_cur).dp;
-  const tol = (k: ColKey) => (k === "amount" ? 0.5 / 10 ** dp : k === "price" ? 0.00005 : k === "nw" || k === "gw" ? 0.005 : 1e-9);
+  const tol = (k: ColKey) => (k === "amount" ? 0.5 / 10 ** dp : k === "price" ? 0.00005 : k === "nw" || k === "gw" ? 0.005 : k === "cbm" ? 0.0005 : 1e-9);
   for (const e of deferred) {
     const ws = wb.getWorksheet(e.sheet)!;
     const f = formula_of(ws.getCell(e.addr)) ?? "?";
@@ -547,6 +612,15 @@ export async function scan_template(buf: ArrayBuffer, v: FillValues, d0: DocData
     if (got == null) { formula_issues.push(`${where}: 양식 수식(=${f}) 결과를 확인할 수 없음 (외부 파일·지원하지 않는 함수·글자 결과) — CI ${e.want}`); continue; }
     if (Math.abs(got - e.want) > tol(e.k)) { formula_issues.push(`${where}: 양식 수식(=${f}) 결과 ${Number(got.toFixed(4))} ≠ CI ${e.want}`); continue; }
     placements.push({ id: `p${seq++}`, sheet: e.sheet, key: "item", name: e.name, label: `${e.addr} 수식 유지`, target: e.addr, value: got, mode: "below", on: true, formula: true });
+  }
+
+  // 품목이 없는 줄의 Case No.·CBM 수식이 값을 내면 그 값(예전 번호·부피)이 서류에 남는다 → 내려받기를 막고 그 칸을 알린다 (PR #64 5차 ②)
+  for (const e of blank_formulas) {
+    const ws = wb.getWorksheet(e.sheet)!;
+    const f = formula_of(ws.getCell(e.addr)) ?? "?";
+    const got = eval_expr(ctx, ws, f);
+    if (got == null) { formula_issues.push(`${e.sheet}!${e.addr} ${e.name}: 품목이 없는 줄에 양식 수식(=${f})이 있고 결과를 확인할 수 없음 — 양식에서 수식을 지우거나 확인`); continue; }
+    if (got !== "" && got !== 0 && got !== false && got !== undefined) formula_issues.push(`${e.sheet}!${e.addr} ${e.name}: 품목이 없는 줄인데 양식 수식(=${f})이 "${got}"를 냄 — 양식에서 수식을 지운 뒤 다시 올리기`);
   }
 
   const missing = FIELDS.filter((f) => !found.has(f.key) && f.key !== "inv_no_date" && f.key !== "currency" && !skip_field(doc_kind, f.key)).map((f) => f.name);

@@ -16,10 +16,11 @@ const { pl_fit_zoom, PL_MIN_ZOOM } = await import('@/features/export_documents/p
 
 // pallet_ship_1211_test와 같은 가상 제품: A 80박스(G.W 286.4) · B 10박스(35.8), 빈 팔레트 20kg × 3개 = 60kg
 const base = { code: 'A', name_ko: '가', name_en: 'Rice cake A', net_content: 180, net_unit: 'g', hs6: '190230', hsk10: null, hs_pending: null,
-  units_per_ctn: 16, ctn_net_kg: 2.88, ctn_gross_kg: 3.58, ctn_size_cm: { l: 40, w: 30, h: 20 }, pallet_ctn: 40, pallet_size_cm: { l: 120, w: 100 } };
+  units_per_ctn: 16, ctn_net_kg: 2.88, ctn_gross_kg: 3.58, ctn_size_cm: { l: 40, w: 30, h: 20 }, pallet_ctn: 40, pallet_size_cm: { l: 120, w: 100 }, pallet_h_cm: 15, pallet_kg: 20 };
 const products = [base, { ...base, code: 'B', name_ko: '나', name_en: 'Rice cake B', pallet_ctn: 20, pallet_layers: 4 }];
 const items = { A: { ctn: 0, price: 1, pack: 16 * 80 }, B: { ctn: 0, price: 1, pack: 16 * 10 } };
-const doc = () => { const d = fresh_doc() as Record<string, unknown>; d.items = items; d.pallet = { on: true, l: null, w: null, h: 15, kg: 20 }; return d as never; };
+// 12/13: 빈 팔레트 높이·무게는 제품 관리 값(CI/PL 팔레트 칸 삭제)
+const doc = () => { const d = fresh_doc() as Record<string, unknown>; d.items = items; d.pallet = { on: true, l: null, w: null, h: null, kg: null }; return d as never; };
 const lines = product_lines(products as never, { currency: 'USD', items } as never);
 
 /** 합계 줄 G.W가 =SUM(품목 줄)인 PL 양식. rows = 품목 줄 수 */

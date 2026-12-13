@@ -1,4 +1,5 @@
-// 12/11 팔레트로 선적: CI/PL 탭에서 팔레트 크기·높이·무게를 넣고 켜면 PL CBM은 팔레트 부피, G.W에 빈 팔레트 무게 (Node 24, 공용 DB·네트워크 없음)
+// 12/11 팔레트로 선적: 켜면 PL CBM은 팔레트 부피, G.W에 빈 팔레트 무게 (Node 24, 공용 DB·네트워크 없음)
+// 12/13: CI/PL 팔레트 칸을 없애 팔레트 크기·빈 팔레트 높이·무게는 제품 관리 값만 쓴다. 예전 저장본의 송장별 값은 읽지 않는다.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
@@ -14,16 +15,18 @@ const { text_width } = await import('@/features/export_documents/col_widths');
 
 // 박스 40×30×20cm, 16개 든 박스 순 2.88 / 총 3.58kg. A: 팔레트 적재 40(단 수 없음), B: 적재 20 · 4단
 const base = { code: 'A', name_ko: '가', name_en: 'Rice cake A', net_content: 180, net_unit: 'g', hs6: '190230', hsk10: null, hs_pending: null,
-  units_per_ctn: 16, ctn_net_kg: 2.88, ctn_gross_kg: 3.58, ctn_size_cm: { l: 40, w: 30, h: 20 }, pallet_ctn: 40, pallet_size_cm: { l: 120, w: 100 } };
+  units_per_ctn: 16, ctn_net_kg: 2.88, ctn_gross_kg: 3.58, ctn_size_cm: { l: 40, w: 30, h: 20 }, pallet_ctn: 40, pallet_size_cm: { l: 120, w: 100 }, pallet_h_cm: 15, pallet_kg: 20 };
 const products = [base, { ...base, code: 'B', name_ko: '나', name_en: 'Rice cake B', pallet_ctn: 20, pallet_layers: 4 }];
 const items = { A: { ctn: 0, price: 1, pack: 16 * 80 }, B: { ctn: 0, price: 1, pack: 16 * 10 } };
 const make = (pallet: object) => {
   const d = fresh_doc() as Record<string, unknown>;
   d.items = items;
-  d.pallet = { on: true, l: null, w: null, h: 15, kg: 20, ...pallet };
+  d.pallet = { on: true, l: null, w: null, h: null, kg: null, ...pallet };
   return d as never;
 };
 const lines = product_lines(products as never, { currency: 'USD', items } as never);
+// 제품 관리에 빈 팔레트 높이·무게가 없는 경우
+const no_hk = product_lines(products.map((p) => ({ ...p, pallet_h_cm: null, pallet_kg: null })) as never, { currency: 'USD', items } as never);
 
 test('적재 높이 = 빈 팔레트 높이 + 단 수 × 박스 높이, 크기는 비우면 제품 관리 팔레트 크기', () => {
   const plan = pallet_plan(lines);
@@ -78,25 +81,25 @@ test('켜면 PL Dimension·CBM이 팔레트 기준, 빈 팔레트 무게는 줄�
   assert.equal(ws.getCell('E28').value, null);
 });
 
-test('CI/PL 팔레트 칸을 비우면 제품 관리 빈 팔레트 높이·무게, 넣으면 그 값 · 제품마다 다르면 안내 (12/11)', () => {
+test('제품 관리 빈 팔레트 높이·무게를 쓰고, 예전 저장본의 송장별 값은 읽지 않음 · 제품마다 다르면 저장 막힘 (12/11 · 12/13 · PR #64 3차)', () => {
   const { cipl_issues } = calc;
-  const ps = products.map((p) => ({ ...p, pallet_h_cm: 15, pallet_kg: 20 }));
+  const ps = products;
   const ls = product_lines(ps as never, { currency: 'USD', items } as never);
   const plan = pallet_plan(ls);
   const blank = make({ h: null, kg: null });
   const { geo, missing } = pallet_geometry(blank, ls, plan);
   assert.deepEqual(missing, []);
-  assert.deepEqual([geo!.base_h, geo!.kg, geo!.groups.map((g) => g.h)], [15, 20, [115, 55]]);   // 위 시험(송장 칸 15·20)과 같음
+  assert.deepEqual([geo!.base_h, geo!.kg, geo!.groups.map((g) => g.h)], [15, 20, [115, 55]]);
   assert.equal((form_data(blank, 'fr' as never, ls, []) as never as { pallet_kg: number }).pallet_kg, 60);
   assert.deepEqual(output_blockers(blank, ls, []).filter((m) => m.startsWith('팔레트')), []);
   assert.deepEqual(pallet_size_of(blank, ls).from, ['l', 'w', 'h', 'kg']);
-  // 송장 칸에 넣으면 그 값
-  assert.equal(pallet_geometry(make({ h: 12, kg: 30 }), ls, plan).geo!.kg, 30);
-  // 제품마다 무게가 다르면 첫 제품 값 + 안내 (저장은 막지 않음)
+  // 예전 저장본에 송장별 값이 남아 있어도 읽지 않음(화면에서 고칠 수 없는 값이 서류에 찍히지 않게)
+  assert.deepEqual([pallet_geometry(make({ l: 100, w: 80, h: 12, kg: 30 }), ls, plan).geo!.kg, pallet_geometry(make({ l: 100, w: 80, h: 12, kg: 30 }), ls, plan).geo!.l], [20, 120]);
+  // 제품마다 무게가 다르면 저장을 막는다 (PR #64 3차 ④: 제품 순서에 따라 총중량이 달라지므로. 예전에는 첫 제품 값 + 안내)
   const mix = product_lines([ps[0], { ...ps[1], pallet_kg: 25 }] as never, { currency: 'USD', items } as never);
-  assert.equal(pallet_geometry(blank, mix, pallet_plan(mix)).geo!.kg, 20);
-  assert.ok(cipl_issues(blank, 'fr' as never, mix, []).some((m) => m.includes('팔레트 1개 무게이(가) 제품마다 달라')));
-  assert.ok(!cipl_issues(make({ kg: 22 }), 'fr' as never, mix, []).some((m) => m.includes('제품마다 달라')));
+  assert.ok(output_blockers(blank, mix, []).some((m) => m.startsWith('팔레트 1개 무게가 제품마다 다름')));
+  assert.ok(output_blockers(make({ kg: 22 }), mix, []).some((m) => m.startsWith('팔레트 1개 무게가 제품마다 다름')), '송장 값으로는 막힘이 풀리지 않음');
+  void cipl_issues;
 });
 
 test('PL 계산 설명 (12/11 요청): 팔레트 CBM · Dimension은 팔레트 크기와 적재 높이, 중량은 박스 값 × 박스 수 · 덜 찬 박스는 나눠 계산', () => {
@@ -152,19 +155,19 @@ test('혼합 팔레트 높이: 박스 크기가 같으면 품목을 합쳐 층�
 
 test('켰는데 팔레트 정보가 비었거나 높이를 못 구하면 저장을 막음', () => {
   const b = (pallet: object, ls = lines) => output_blockers(make(pallet), ls, []).filter((m) => m.startsWith('팔레트'));
-  assert.deepEqual(b({ h: null, kg: null }), ['팔레트 정보 미입력: 빈 팔레트 높이, 팔레트 1개 무게']);
+  assert.deepEqual(b({}, no_hk), ['팔레트 정보 미입력: 빈 팔레트 높이, 팔레트 1개 무게 (제품 관리 › 수출 · 물류 › 팔레트)']);
   assert.deepEqual(b({}), []);
   const no_size = product_lines([{ ...base, ctn_size_cm: null }] as never, { currency: 'USD', items } as never);
   assert.match(b({}, no_size)[0], /팔레트 적재 높이 계산 불가: 가/);
-  assert.deepEqual(b({ on: false, h: null }), []);
+  assert.deepEqual(b({ on: false }, no_hk), []);
 });
 
 test('체크만 하면 Dimension은 바로 팔레트 크기 (높이·무게를 넣기 전에도), 팔레트 무게는 넣은 뒤 G.W에 (12/11)', () => {
-  const D = form_data(make({ h: null, kg: null }), 'fr' as never, lines, []) as never as { pl: Record<string, unknown>[] };
+  const D = form_data(make({}), 'fr' as never, no_hk, []) as never as { pl: Record<string, unknown>[] };
   // 빈 팔레트 높이 없이 박스 높이만: A 5단 100cm, B 2단 40cm
   assert.deepEqual(D.pl.map((x) => [x.dim, x.cbm, x.gw]), [['120×100×100', 2.4, 286.4], ['120×100×40', 0.48, 35.8]]);
   assert.equal((D as { pallet_kg?: number }).pallet_kg, undefined);   // 무게를 넣기 전에는 더하지 않음
-  assert.deepEqual(output_blockers(make({ h: null, kg: null }), lines, []).filter((m) => m.startsWith('팔레트')), ['팔레트 정보 미입력: 빈 팔레트 높이, 팔레트 1개 무게']);
+  assert.deepEqual(output_blockers(make({}), no_hk, []).filter((m) => m.startsWith('팔레트')), ['팔레트 정보 미입력: 빈 팔레트 높이, 팔레트 1개 무게 (제품 관리 › 수출 · 물류 › 팔레트)']);
 });
 
 test('수출신고서 총중량도 PL TOTAL G.W와 같게 빈 팔레트 무게 포함 (12/11)', async () => {
@@ -174,4 +177,20 @@ test('수출신고서 총중량도 PL TOTAL G.W와 같게 빈 팔레트 무게 �
   const off = find(build_declaration({ doc: make({ on: false }), country: 'fr', lines, acc: [], cipl_blocked: false } as never));
   assert.equal(on, '382.20');
   assert.equal(off, '322.20');
+});
+
+test('팔레트별 PL의 부속물품 줄: Case No. 표기, No.(CI 품목 번호)는 같은 물품이 처음 나오는 줄에만 (12/13)', async () => {
+  const { accessory_lines } = calc;
+  const { normalize_doc } = await import('@/features/export_documents/storage');
+  const acc = (id: string) => ({ option_id: id, name_ko: `부속 ${id}`, option_name: '', name_en: `ACC ${id}`, hs6: '491110', hsk10: '4911100000', hs_pending: null,
+    units_per_ctn: 100, ctn_net_kg: 10, ctn_gross_kg: 11, ctn_size_cm: null });
+  const src = [acc('X'), acc('Y')];
+  const doc = normalize_doc({ ...(make({}) as object), accessories: { X: { qty: 0, price: 0 }, Y: { qty: 0, price: 0 } },
+    acc_cartons: [{ ctn: '1', id: 'X', qty: 13 }, { ctn: '1', id: 'Y', qty: 5 }, { ctn: '2', id: 'X', qty: 5 }, { ctn: '2', id: 'Y', qty: 2 }] });
+  const D = form_data(doc, 'fr' as never, lines, accessory_lines(src as never, doc)) as never as { pl: Record<string, unknown>[] };
+  const accs = D.pl.filter((x) => x.acc);
+  // 제품 2품목 뒤라 X = 3, Y = 4. 2번 박스에서는 번호를 비움
+  assert.deepEqual(accs.map((x) => [x.item_no ?? '', x.desc]), [
+    [3, 'ACC X (Case No. 1)'], [4, 'ACC Y (Case No. 1)'], ['', 'ACC X (Case No. 2)'], ['', 'ACC Y (Case No. 2)'],
+  ]);
 });
