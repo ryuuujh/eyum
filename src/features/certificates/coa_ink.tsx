@@ -251,13 +251,13 @@ export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_c
         <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "pen"} onClick={() => on_pen({ ...pen, tool: "pen" })}>
           ✎ 펜
         </button>
-        <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "eraser"} onClick={() => on_pen({ ...pen, tool: "eraser" })} title="지울 획 위를 누르거나 문지르기">
+        <button type="button" className={styles.button_ghost} aria-pressed={pen.tool === "eraser"} onClick={() => on_pen({ ...pen, tool: "eraser" })}>
           지우개
         </button>
       </span>
       <span className={styles.pen_bar_group}>
         {pen_colors.map((item) => (
-          <button key={item.value} type="button" className={`${styles.button_ghost} ${styles.pen_color}`} aria-pressed={pen.tool === "pen" && pen.color === item.value} onClick={() => on_pen({ ...pen, tool: "pen", color: item.value })} title={item.label} aria-label={item.label}>
+          <button key={item.value} type="button" className={`${styles.button_ghost} ${styles.pen_color}`} aria-pressed={pen.tool === "pen" && pen.color === item.value} onClick={() => on_pen({ ...pen, tool: "pen", color: item.value })} aria-label={item.label}>
             <span className={styles.pen_swatch} style={{ background: item.value }} />
           </button>
         ))}
@@ -279,7 +279,7 @@ export function PenBar({ pen, on_pen, can_undo, on_undo, has_ink, on_clear, on_c
       </span>
       {/* 그리기를 끝내는 단추는 다른 동작과 떼어 줄 오른쪽 끝에 */}
       <span className={`${styles.pen_bar_group} ${styles.pen_bar_close}`}>
-        <button type="button" className={styles.button_ghost} onClick={on_close} title="Esc">
+        <button type="button" className={styles.button_ghost} onClick={on_close}>
           펜 끄기
         </button>
       </span>
