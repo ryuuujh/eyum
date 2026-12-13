@@ -1108,8 +1108,9 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     const now = session.current;
     if (!now) return;
     if (move_only && edit.kind === "text") {
-      const before = place_text(blocks_live.current, now.place);
-      if (before === null || !only_moved(before, edit.text)) return refuse();
+      // 글자만 있는 글과 견준다 (직전 글과 견주면 여러 번에 나눠 눌러 값 안에 빈칸을 남길 수 있었음)
+      const plain = place_text(plain_view(blocks_live.current), now.place);
+      if (plain === null || !only_moved(plain, edit.text)) return refuse();
     }
     now.caret = edit.kind === "text" ? edit.caret : caret;
     const out = apply_preview_edit(blocks_live.current, now.place, edit, move_only);

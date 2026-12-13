@@ -3,7 +3,7 @@
 // 이 파일은 화면(틀 안 문서)과 떨어진 규칙만 둔다: 틀 안 글 읽기·커서 자리 세기, 키 하나가 문서를 어떻게 바꾸는지, 바꾼 문서 만들기.
 // 정렬 단추는 두지 않는다 (담당자 결정: "그냥 정렬 말고 키보드로 직접 옮기는 거")
 
-import { only_spacing_changed, with_position, space_lines, space_lines_max, table_spans, text_align_of, type DocBlock } from "./coa_document";
+import { position_only, with_position, space_lines, space_lines_max, table_spans, text_align_of, type DocBlock } from "./coa_document";
 
 /** 틀 안 문서의 노드 가운데 여기서 쓰는 부분 (DOM Node가 그대로 맞는다) */
 export type EditNode = { nodeType: number; nodeName: string; nodeValue: string | null; childNodes: ArrayLike<EditNode> };
@@ -232,11 +232,9 @@ export function apply_preview_edit(blocks: DocBlock[], place: EditPlace, edit: K
  * 글자를 넣거나 지운 것은 아니다 (글은 편집 화면에서 — 대조 색을 보면서 고치게).
  * 숫자는 빈칸으로 쪼개거나 붙일 수 없다 ('12 mg' → '1 2 mg', '1 000' → '1000' — 값이 달라진다)
  */
-export function only_moved(before: string, after: string) {
-  // 줄 나눔만 넣거나 뺀 것은 어디서든 받는다 (2026-12-13 담당자 결정 — "문서에서는 글을 수정 못 하고 이용자가 의도해 위치를 조정한 것":
-  // 숫자·단위·로트 번호 가운데도 Enter로 나눌 수 있다. 글자는 그대로이고 검사는 글자만 있는 글을 본다). 빈칸은 지금처럼 값 안에 넣지 못한다
-  const no_breaks = (text: string) => text.replace(/\n/g, "");
-  return no_breaks(before) === no_breaks(after) || only_spacing_changed(before, after);
+export function only_moved(plain: string, after: string) {
+  // 견주는 글은 직전 글이 아니라 글자만 있는 글이다 (position_only — 여러 번에 나눠 눌러도 값 안에 빈칸이 남지 않게)
+  return position_only(plain, after);
 }
 
 /** 대조 결과 자리('칸 id' 또는 '표 id:행:열') → 미리보기에서 찾을 자리. 그 밖의 자리(쪽 표시 등)는 null */

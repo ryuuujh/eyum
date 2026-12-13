@@ -3266,6 +3266,28 @@ function gaps_of(text: string) {
 }
 
 /**
+ * 문서 화면의 위치 조정으로 받아도 되는 글인지: 글자만 있는 글(plain)과 글자가 같고, 달라진 것이 아래뿐일 때.
+ *   · 줄 나눔은 어디서든 넣고 뺄 수 있다 (2026-12-13 담당자 결정 — 값 가운데도, 원본에 있던 줄 나눔을 붙이는 것도 담당자 몫)
+ *   · 빈칸·탭은 only_spacing_changed와 같다: 값 안에 넣거나 숫자를 붙이지 못한다
+ * 직전 글이 아니라 글자만 있는 글과 견준다 (PR #66 세 번째 재검토 — 직전 글과 견주면 Enter → Spacebar → 줄 지우기로 '12'가 '1 2'가 됐음):
+ * 줄 나눔을 뺀 나머지 빈칸만으로 값이 그대로인지 본다
+ */
+export function position_only(plain: string, after: string) {
+  const was = gaps_of(plain);
+  const now = gaps_of(after);
+  if (was.chars.join("") !== now.chars.join("")) return false;
+  let rest = "";
+  now.gaps.forEach((gap, index) => {
+    const spaces = gap.replace(/[\n\r]/gu, "");
+    // 줄 나눔만 있는 자리: 글자만 있는 글에서 떨어져 있던 자리면 떨어진 것으로, 붙어 있던 자리면 붙은 것으로 본다.
+    // 글자만 있는 글의 줄 나눔을 없앤 자리(줄 붙이기)는 그대로인 것으로 본다
+    const kept = spaces || (/[\n\r]/u.test(gap) ? (was.gaps[index] ? " " : "") : /[\n\r]/u.test(was.gaps[index]) ? " " : "");
+    rest += kept + (now.chars[index] ?? "");
+  });
+  return only_spacing_changed(plain, rest);
+}
+
+/**
  * 번역문 검수 화면에서 글자를 고친 칸에 예전 위치 조정을 다시 입힌다: 바뀌지 않은 앞부분·뒷부분의 글자 사이에 있던 위치 조정(빈칸·줄 나눔)은 그대로,
  * 고친 자리와 검수 화면에서 띄어쓰기를 바꾼 자리는 새 글대로. 맞출 수 없으면 새 글 그대로 (그 칸의 위치 조정은 사라진다)
  */
@@ -3304,7 +3326,7 @@ export function with_layout(stored: DocBlock[], edited: DocBlock[]): DocBlock[] 
     if (unit.plain_target !== undefined || at?.plain_target === undefined) return unit;
     if (unit.target === at.plain_target) return { ...unit, target: at.target, plain_target: at.plain_target };
     const laid = relayout(at.plain_target, at.target, unit.target);
-    return laid !== unit.target && only_spacing_changed(unit.target, laid) ? { ...unit, target: laid, plain_target: unit.target } : unit;
+    return laid !== unit.target && position_only(unit.target, laid) ? { ...unit, target: laid, plain_target: unit.target } : unit;
   };
   const by_id = new Map(stored.map((block) => [block.id, block]));
   let changed = false;

@@ -248,7 +248,7 @@ test("화면 연결: 미리보기가 첫 화면이고, 자리만 옮기며, 대�
   assert.match(panes, /on_output_fix=\{on_output_fix\}\s+move_only\s+\/>/);
   assert.doesNotMatch(panes, /on_open=\{/, "두 번 눌러 수정 화면으로 가는 것은 뺐다 (2026-12-13 담당자 요청)");
   assert.doesNotMatch(panes, /tones=\{/, "문서 화면에 대조 색을 넘기지 않는다");
-  assert.match(panes, /if \(move_only && edit\.kind === "text"\) \{\s+const before = place_text\(blocks_live\.current, now\.place\);\s+if \(before === null \|\| !only_moved\(before, edit\.text\)\) return refuse\(\);/, "글자가 바뀌는 고침은 저장 전에 막는다");
+  assert.match(panes, /if \(move_only && edit\.kind === "text"\) \{\s+\/\/[^\n]*\n\s+const plain = place_text\(plain_view\(blocks_live\.current\), now\.place\);\s+if \(plain === null \|\| !only_moved\(plain, edit\.text\)\) return refuse\(\);/, "글자가 바뀌는 고침은 저장 전에 막는다");
   assert.match(panes, /if \(move_only\) return on_note\?\.\(move_only_note\);/, "붙여넣기");
   assert.match(panes, /addEventListener\("beforeinput"/);
   assert.doesNotMatch(panes, /<span className=\{styles\.check_bar\}>\{check_line\}<\/span>/, "문서 화면에는 대조 줄이 없다");

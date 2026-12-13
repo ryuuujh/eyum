@@ -185,3 +185,36 @@ test("번호 줄이 쪽 너비에서 바뀐 항목은 지금처럼 번호를 되
   const [result] = prepare("2. Keep the product frozen and\ndo not refreeze after thawing.", [line("b1", "Keep the product frozen and do not refreeze after thawing.", "제품을 냉동 보관하고 해동 후 다시 얼리지 마십시오.", "bullet")], "ko");
   assert.deepEqual([result.source, result.target], ["2. Keep the product frozen and do not refreeze after thawing.", "2. 제품을 냉동 보관하고 해동 후 다시 얼리지 마십시오."]);
 });
+
+// ---- 세 번째 재검토 ②: Enter → Spacebar → 줄 지우기로 값 안에 빈칸이 남음 ----
+// 문서 화면은 글자만 있는 글(plain)과 견준다 — 여러 번에 나눠 눌러도 닿을 수 없어야 하는 글들
+test("값 안에 빈칸·탭이 남는 글은 어떤 순서로 눌러도 받지 않는다", () => {
+  for (const [plain, steps] of [
+    ["12", ["1\n 2", "1 \n2", "1 2", "1\n\t2", "1\t2"]],
+    ["-18°C", ["-\n 18°C", "- 18°C"]],
+    ["mg/kg", ["mg\n /kg", "mg /kg"]],
+    ["480 mg", ["480 m\n g", "480 m g"]],
+    ["0.05 %", ["0.\n 05 %", "0. 05 %"]],
+    ["Lot 5JN09JSEZ01", ["Lot 5JN\n 09JSEZ01", "Lot 5JN 09JSEZ01"]],
+    ["1 000 mg", ["1000 mg", "1\n000 mg".replace("\n", "")]],
+  ] as const) for (const after of steps) assert.equal(only_moved(plain, after), false, `${JSON.stringify(plain)} → ${JSON.stringify(after)}`);
+});
+
+test("담당자가 넣은 줄 나눔은 값 가운데서도 넣고 되돌릴 수 있다", () => {
+  for (const [plain, after] of [["12", "1\n2"], ["12", "1\n\n2"], ["12", "12"], ["-18°C", "-\n18°C"], ["0.5 mg/kg", "0.5\nmg/kg"], ["0.5 mg/kg", "0.5 \nmg/kg"], ["0.5 mg/kg", "0.5\n mg/kg"], ["Test Manager", "Test\n  Manager"], ["a\nb", "a\n    b"]] as const) assert.equal(only_moved(plain, after), true, `${JSON.stringify(plain)} → ${JSON.stringify(after)}`);
+});
+
+test("원본에 있던 줄 나눔을 붙이는 것은 받는다 (2026-12-13 담당자 결정 — 문서 화면의 줄 나눔은 담당자 몫)", () => {
+  assert.equal(only_moved("12\n34", "1234"), true);
+  assert.equal(only_moved("12\n34", "12 34"), true);
+  // 빈칸으로 떨어져 있던 숫자를 붙이는 것은 지금처럼 받지 않는다
+  assert.equal(only_moved("12 34", "1234"), false);
+});
+
+test("문서 화면에서 값 가운데를 나눈 칸은 검수 화면에서 글자를 고쳐도 줄 나눔이 남는다", async () => {
+  const { plain_view, with_layout } = await import("../src/features/certificates/coa_document.ts");
+  const stored = [{ ...line("b1", "보관 -18°C", "Store at -\n18°C"), plain_target: "Store at -18°C" } as DocBlock];
+  const view = plain_view(stored);
+  const out = with_layout(stored, [{ ...view[0], target: "Keep at -18°C" } as DocBlock]) as Line[];
+  assert.equal(out[0].target, "Keep at -\n18°C");
+});
