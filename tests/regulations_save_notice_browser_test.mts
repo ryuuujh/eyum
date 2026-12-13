@@ -46,6 +46,22 @@ async function go(b: Browser, stage: Stage) {
   await b.until(`document.getElementById('step_tab_${stage}').getAttribute('aria-selected') === 'true' && document.getElementById('${section[stage]}')`);
 }
 const set = (b: Browser, key: string, value: string) => b.evaluate(`localStorage.setItem('${key}', '${value}'); return 1;`);
+async function check_notice(b: Browser, stage: Stage, width: number) {
+  const info = await b.evaluate<{ inline: boolean; below: boolean; unique: boolean; overflow: boolean }>(`
+    const head = document.querySelector('#${section[stage]} [data-section-head]');
+    const line = head.querySelector(':scope > #review_save_line');
+    const badge = head.querySelector('[data-head-badge]');
+    const rect = line.getBoundingClientRect(), right = badge.getBoundingClientRect();
+    return {
+      inline: rect.right <= right.left && Math.abs((rect.top + rect.bottom - right.top - right.bottom) / 2) < 1,
+      below: rect.top >= right.bottom,
+      unique: line.nextElementSibling === badge && document.querySelectorAll('#review_save_line').length === 1,
+      overflow: head.scrollWidth > head.clientWidth || line.scrollWidth > line.clientWidth || document.documentElement.scrollWidth > innerWidth
+    };`);
+  assert.equal(info.unique, true, '단계 제목 안에서 배지 직전에 한 번만 표시');
+  assert.equal(width === 1280 ? info.inline : info.below, true, `${width}px ${stage} 안내 정렬`);
+  assert.equal(info.overflow, false, '가로 넘침 없음');
+}
 async function fresh(b: Browser, width: number, country: 'sg' | 'fr' = 'sg') {
   await b.viewport(width, 900);
   await b.open(`${base}/regulations?country=${country}&demo_user=a`);
@@ -54,7 +70,7 @@ async function fresh(b: Browser, width: number, country: 'sg' | 'fr' = 'sg') {
   await go(b, 'hs');
 }
 for (const width of [1280, 390]) {
-  test(`${width}px: 정상 저장은 조용하게, 실패 후 재시도·복원 후 재확인은 상단에 한 번`, { skip, timeout: 180000 }, async () => {
+  test(`${width}px: 정상 저장은 조용하게, 실패 후 재시도·복원 후 재확인은 단계 제목에 한 번`, { skip, timeout: 180000 }, async () => {
     const b = await launch_browser(9700 + (width === 390 ? 1 : 0));
     try {
       await fresh(b, width);
@@ -65,12 +81,15 @@ for (const width of [1280, 390]) {
       await go(b, 'traits');
       await b.until(`document.querySelector('#review_save_line [data-save-failed]')`, 15000);
       const failed = await view(b, 'traits');
-      assert.ok(failed.failed && /임시 저장하지 못했어요\. 입력은 이 화면에 그대로 있어요\. 다시 시도/.test(failed.line ?? ''), '실패 안내와 다시 시도는 상단 줄');
+      assert.ok(failed.failed && failed.line?.includes('임시 저장 실패 · 입력 내용은 유지돼요. 다시 시도'), '실패 안내와 다시 시도는 제목 줄');
+      await check_notice(b, 'traits', width);
       assert.equal(failed.statuses, 0, '실패 중에는 저장 상태를 따로 보이지 않음');
       await b.evaluate(`[...document.querySelectorAll('#review_save_line button')].find((x) => x.innerText.includes('다시 시도')).click(); return 1;`);
       await wait_saved(b, 'traits');
       await b.until(`!document.getElementById('review_save_line')`);
-      assert.equal((await view(b, 'traits')).statuses, 0);
+      const recovered = await view(b, 'traits');
+      assert.equal(recovered.statuses, 0);
+      if (width === 1280) assert.ok(Math.abs(failed.card - recovered.card) < 0.5, '저장 실패와 복구 사이에 카드가 밀리지 않음');
       await b.until(`document.querySelector('#review_question input[type=radio]')`);
       await b.evaluate(`document.querySelector('#review_question input[type=radio]').click(); return 1;`);
       await b.until(`(${draft})?.answers?.length`, 15000);
@@ -82,6 +101,7 @@ for (const width of [1280, 390]) {
       await b.open(`${base}/regulations?country=sg&demo_user=a`);
       await choose_resume(b);
       await b.until(`document.querySelector('#review_save_line [data-recheck=changed]')`, 30000);
+      await check_notice(b, 'traits', width);
       await go(b, 'result');
       await wait_saved(b, 'result');
       const both = await view(b, 'result');
@@ -90,6 +110,7 @@ for (const width of [1280, 390]) {
       assert.equal(await b.evaluate<number>(`return document.body.innerText.split('다시 확인할 답').length - 1;`), 1);
       for (const stage of ['hs', 'result'] as const) {
         await go(b, stage);
+        await check_notice(b, stage, width);
         await b.evaluate(`for (const d of document.getElementById('${section[stage]}').querySelectorAll('details')) d.open = true; return 1;`);
         await wait_saved(b, stage);
         assert.equal((await view(b, stage)).statuses, 0);

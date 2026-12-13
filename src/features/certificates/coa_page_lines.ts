@@ -14,7 +14,7 @@ const mm = 96 / 25.4;
 /** A4 297mm − 위·아래 여백 15mm씩 (print_html의 page_space) */
 const page_body_px = (297 - 30) * mm;
 
-type Atom = { top: number; bottom: number; kind: "avoid" | "text" | "forced"; line: number };
+export type Atom = { top: number; bottom: number; kind: "avoid" | "text" | "forced"; line: number };
 
 let frame: HTMLIFrameElement | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -57,7 +57,7 @@ function atoms_of(root: Element, origin: number, view: Window) {
 }
 
 /** 쪽이 넘어가는 y (본문 맨 위 기준 px)와 강제 여부 */
-function cuts_of(atoms: Atom[]) {
+export function cuts_of(atoms: Atom[]) {
   const cuts: { y: number; forced: boolean }[] = [];
   let start = 0;
   for (const atom of atoms) {
@@ -72,8 +72,12 @@ function cuts_of(atoms: Atom[]) {
     while (atom.bottom - start > page_body_px + 0.5 && guard++ < 200) {
       let cut: number;
       if (atom.kind === "text") {
-        // 들어가는 줄까지 이번 쪽, 나머지 줄은 다음 쪽
-        cut = atom.top + Math.floor((start + page_body_px - atom.top) / atom.line) * atom.line;
+        // 들어가는 줄까지 이번 쪽, 나머지 줄은 다음 쪽.
+        // 줄 높이는 칸의 실제 높이를 줄 수로 나눈 값으로 (2026-12-13 담당자 화면 — 서명 줄이 가로로 반 잘려 윗부분은 1쪽 끝, 아랫부분은 2쪽 맨 위에 보였음:
+        // 밑줄·큰 글자 등으로 실제 줄이 계산한 줄 높이보다 크면 '한 줄은 들어간다'고 보고 줄 가운데를 잘랐다). 한 줄짜리 칸은 통째로 다음 쪽
+        const height = atom.bottom - atom.top;
+        const pitch = height / Math.max(1, Math.round(height / atom.line));
+        cut = atom.top + Math.floor((start + page_body_px - atom.top + 0.5) / pitch) * pitch;
         if (cut <= start + 0.5) cut = start + page_body_px;
       } else cut = atom.top > start + 0.5 ? atom.top : start + page_body_px; // 통째로 다음 쪽 (한 쪽보다 크면 잘린다)
       cuts.push({ y: cut, forced: false });

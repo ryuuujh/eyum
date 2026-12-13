@@ -91,15 +91,17 @@ test('흐름 ①: HS 미등록 → 첫 화면은 ①만 → 다음 → 질문 �
   assert.equal(s.rows().find((row) => row.id === 'sfa_meat_fat')!.status, '판정 대기', '미확인값은 판정 대기로 남는다');
 });
 
-test('기본 서류 먼저 보기: 체크리스트의 기본 선적서류와 같은 행(CI·PL·B/L 또는 AWB)이고 답에 의존하지 않는다', () => {
+test('③ 체크리스트는 양국 모두 답변 전후에 CI·PL·운송서류를 필수로 한 번씩 유지한다', () => {
   for (const country of [sg, fr]) {
     const s = screen(garnish(), country);
-    const preview = basic_documents(country);
-    assert.deepEqual(preview.map((row) => row.id), ['ci', 'pl', 'transport']);
-    assert.deepEqual(preview.map((row) => row.name), ['상업송장 (CI)', '포장명세서 (PL)', '운송서류 (B/L 또는 AWB)']);
-    assert.deepEqual(s.rows().filter((row) => ['ci', 'pl', 'transport'].includes(row.id)), preview, country.code);
+    const basic = basic_documents(country);
+    assert.deepEqual(basic.map((row) => row.id), ['ci', 'pl', 'transport']);
+    assert.deepEqual(basic.map((row) => row.name), ['상업송장 (CI)', '포장명세서 (PL)', '운송서류 (B/L 또는 AWB)']);
+    assert.ok(basic.every((row) => row.status === '필수'));
+    const shipping_rows = () => s.rows().filter((row) => ['ci', 'pl', 'transport'].includes(row.id));
+    assert.deepEqual(shipping_rows(), basic, `${country.code} 답 전`);
     s.choose('animal_1', 'yes');
-    assert.deepEqual(s.rows().filter((row) => ['ci', 'pl', 'transport'].includes(row.id)), preview, `${country.code} 답 후`);
+    assert.deepEqual(shipping_rows(), basic, `${country.code} 답 후`);
   }
 });
 

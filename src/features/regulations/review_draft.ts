@@ -171,6 +171,13 @@ function id_table(product: ReviewProduct) {
   return table;
 }
 
+// ②에서 초안과 같은 기준으로 대상 구성품을 찾는다. 완제품·경로 질문은 구성품을 가리키지 않는다.
+export function question_part(product: ReviewProduct, id: string) {
+  if (product_question_ids.has(id)) return undefined;
+  const hit = id_table(product).get(id);
+  return hit && product.parts[hit.index];
+}
+
 // 화면 질문 ID → 저장 키. null: 구성품을 구별할 수 없어 저장하지 않음(skipped). undefined: 지금 질문에 없는 ID라 저장하지 않음.
 function to_key(id: string, table: ReturnType<typeof id_table>, refs: (string | null)[]): DraftKey | null | undefined {
   if (product_question_ids.has(id)) return { q: id };

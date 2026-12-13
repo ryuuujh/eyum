@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { format_sg_code } from "./sg_hs_view";
 import type { Country } from "@/lib/workspace_navigation";
 import { checklist_split, official_note, row_matches, type ChecklistRow } from "./checklist";
 import type { Applicability, Question, ReviewProduct, Answers, Texts } from "./screening";
 import { certificate_type_note } from "./eu_composite";
-import { build_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotRow } from "./review_snapshot";
+import { build_snapshot, type ReviewSnapshot, type SnapshotDocument, type SnapshotNeed, type SnapshotRow } from "./review_snapshot";
 import { ready_items, ready_key, type ReadyItem, type ReadyKeys } from "./ready_checks";
 import { clean_file_name, evidence_accept, type EvidenceRef } from "./evidence";
 import styles from "./regulations.module.css";
@@ -28,11 +28,12 @@ export function OfficialTag({ label = "SFA 공식 규칙" }: { label?: string })
 }
 
 // ③ 체크리스트 영역(지금 검토): 지금 답으로 스냅샷(review_snapshot.ts)을 만들어 ChecklistView로 그린다.
-// 답하기 전에도 그린다. 미답 질문에 의존하는 행은 ‘답이 필요한 질문’과 그 질문으로 가는 버튼을 보인다(go_question, question_title).
+// 답하기 전에도 그린다. 미답 질문과 서류별 추가 입력을 같은 이동 대상으로 묶는다.
 // ready·set_ready: 이 국가 검토의 ‘준비 완료’ 체크(ready_checks.ts). 체크해도 판정(필수 등)은 그대로다.
 // evidence: 이 제품·국가의 지금 증빙(기록 → 파일)과 첨부·열기 동작(evidence.ts). 첨부해도 체크·판정은 바뀌지 않는다.
-export function ChecklistResult({ country, product, answers, texts, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, hs_notes, children }: {
+export function ChecklistResult({ country, product, answers, texts, unanswered, filter, set_filter, actions, go_question, question_title, ready, set_ready, evidence, hs_notes, children }: {
   country: Country; product: ReviewProduct; answers: Answers; texts: Texts;
+  unanswered?: Question[];
   filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
   actions: ReactNode; go_question?: (id: string) => void; question_title?: (question: Question) => string;
   ready: ReadyKeys; set_ready: (entry: string, value: boolean) => void;
@@ -40,7 +41,8 @@ export function ChecklistResult({ country, product, answers, texts, filter, set_
   evidence?: EvidenceActions & { current: ReadonlyMap<string, EvidenceRef> }; children?: ReactNode;
 }) {
   const snapshot = build_snapshot(country, product, answers, texts, question_title, undefined, ready, evidence?.current, hs_notes);
-  return <ChecklistView snapshot={snapshot} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question} set_ready={set_ready}
+  const pending = unanswered?.map((q) => ({ target: `q_${q.id}`, label: q.label, text: question_title?.(q) ?? q.title }));
+  return <ChecklistView snapshot={snapshot} pending={pending} filter={filter} set_filter={set_filter} actions={actions} go_question={go_question} set_ready={set_ready}
     evidence={evidence}>{children}</ChecklistView>;
 }
 
@@ -170,60 +172,147 @@ function SfaPreparationList({ docs, row, items, shared_timing, set_ready, eviden
   </div>;
 }
 
+// 미답 목록에는 아직 어느 서류에도 연결되지 않은 질문이, 행에는 이미 답한 질문의 재확인·추가 입력이 있을 수 있다.
+// 필터와 관계없이 ②의 실제 이동 대상마다 한 번호를 부여한다. 이름이 같은 구성품도 서로 덮어쓰지 않는다.
+function pending_checks(pending: SnapshotNeed[], rows: SnapshotRow[]) {
+  const checks = new Map<string, SnapshotNeed & { number: number }>();
+  for (const item of [...pending, ...rows.flatMap((row) => row.waiting ?? [])]) {
+    if (!checks.has(item.target)) checks.set(item.target, { ...item, number: checks.size + 1 });
+  }
+  return checks;
+}
+
+const check_action = (target: string) => target.startsWith("input_") ? "입력하기" : "답변하기";
+
+// 묶음을 접어도 진행 중인 업로드와 실패가 가려지지 않도록 한다. 파일 조작은 각 하위 서류에만 둔다.
+function group_evidence(row: SnapshotRow, items: ReadyItem[], evidence?: EvidenceActions) {
+  const count = row.documents?.filter((doc) => doc.evidence).length ?? 0;
+  const states = items.map(({ entry }) => evidence?.pending?.get(entry)?.status ?? evidence?.removal?.get(entry));
+  if (states.includes("failed")) return <small role="alert">증빙 처리 실패 · 펼쳐서 확인</small>;
+  if (states.includes("uploading") || states.includes("busy")) return <small role="status">증빙 처리 중</small>;
+  if (count) return <small>증빙 {count}건</small>;
+  return evidence?.attach ? <small>서류별 증빙 첨부 가능</small> : null;
+}
+
+function ReviewOverview({ snapshot, actions, archived }: {
+  snapshot: ReviewSnapshot; actions?: ReactNode; archived?: boolean;
+}) {
+  const { tasks, basis, reasons, classification_source: source, hs_notes } = snapshot;
+  const candidates = !!hs_notes?.length && <details className={styles.evidence} open>
+    <summary>검토 중인 HS 후보 {hs_notes.length}개</summary>
+    <ul className={styles.hs_saved}>{hs_notes.map(note => <li key={note.code}>
+      <strong>{format_sg_code(note.code)}</strong> {note.name}
+    </li>)}</ul>
+  </details>;
+  const remaining = <>남은 확인 사항 <span className={result.count}>{tasks.length}건</span></>;
+  const info = <div className={result.layout}>
+    <div>
+      {archived && <>
+        <p className={styles.kicker}>{snapshot.country.name} 수출 검토 결과</p>
+        <h2>{remaining}</h2>
+        {snapshot.unanswered.length > 0 && <p className={styles.note}>아직 답하지 않은 제품 질문이 {snapshot.unanswered.length}개 있어요.</p>}
+      </>}
+      {tasks.length ? <ol className={result.tasks}>{tasks.map((task) =>
+        <li key={task.action}><span className={result.owner}>{task.owner}</span><strong>{task.action}</strong></li>
+      )}</ol> : <p className={styles.note}>현재 입력을 기준으로 추가로 확인할 사항이 없어요.</p>}
+    </div>
+    <aside className={result.basis}>
+      <h3>검토에 사용한 정보</h3>
+      <dl className={styles.facts}>
+        {basis.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
+      </dl>
+      {archived && candidates}
+      <details className={styles.evidence}><summary>판단 근거 보기</summary>
+        {reasons.map((reason, index) => <p key={index}>{reason}</p>)}
+        <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
+      </details>
+    </aside>
+  </div>;
+  if (archived) return info;
+
+  return <>
+    <div className={result.review_tools}>
+      <h2>{snapshot.country.name} 수출 검토 결과</h2>
+      {actions && <div className={`${styles.actions} ${result.basis_actions}`}>{actions}</div>}
+    </div>
+    <details className={styles.evidence} data-review-overview>
+      <summary>{remaining} · 검토에 사용한 정보</summary>
+      {info}
+    </details>
+    {candidates}
+  </>;
+}
+
 // 체크리스트 스냅샷을 그린다. 지금 검토와 저장한 검토 결과(내 검토 이력)가 같은 화면을 쓴다.
 // go_question이 없으면(저장한 결과) ‘답이 필요한 질문’은 버튼 대신 글로만 보인다.
 // set_ready가 있으면(지금 검토) ‘준비 완료’를 체크 칸으로, 없으면(저장한 결과) 저장 당시 상태를 읽기 전용으로 보인다.
-export function ChecklistView({ snapshot, filter, set_filter, actions, go_question, set_ready, evidence, children, archived }: {
+export function ChecklistView({ snapshot, pending, filter, set_filter, actions, go_question, set_ready, evidence, children, archived }: {
   snapshot: ReviewSnapshot; filter: ChecklistFilter; set_filter: (filter: ChecklistFilter) => void;
+  pending?: SnapshotNeed[];
   actions?: ReactNode; go_question?: (id: string) => void; set_ready?: (entry: string, value: boolean) => void;
   evidence?: EvidenceActions; children?: ReactNode; archived?: boolean;
 }) {
-  const { groups, tasks, basis, reasons, official_label } = snapshot;
+  const { groups, official_label } = snapshot;
   const rows = groups.flatMap((group) => group.rows);
+  const checks = pending_checks(pending ?? [], rows);
+  const [expanded, set_expanded] = useState<ReadonlySet<string>>(() => new Set());
+  const visible_rows = rows.filter((row) => row_matches(row, filter));
+  const all_open = visible_rows.every((row) => expanded.has(row.id));
+  // ③에서 보이는 행만 변경한다. 필터로 가려 둔 행과 체크·증빙은 건드리지 않는다.
+  function expand_rows(ids: string[], open: boolean) {
+    set_expanded((previous) => {
+      if (ids.every((id) => previous.has(id) === open)) return previous;
+      const next = new Set(previous);
+      for (const id of ids) {
+        if (open) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
   // 한 행이 둘 이상의 상태 필터에 나오는 경우(혼합 제품의 COMP 행). 전체 개수는 행 수로 한 번만 센다.
   const overlaps = filter_overlaps(rows);
-  const unanswered = snapshot.unanswered.length;
-  const source = snapshot.classification_source;
   // 판정 대기 종류가 있는 국가(싱가포르)만 3구분 요약을 보인다. 예전 스냅샷(종류 없음)과 프랑스는 그대로.
   const split = checklist_split(rows);
+  const split_lists = split && <>
+    <SplitList kind="ready" title="현재 준비할 서류·확인 업무" rows={split.ready} empty="지금 답으로 필수로 정해진 항목이 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
+    <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
+  </>;
   // 저장한 결과에 ‘준비 완료’ 기록이 없음(이 기능 이전의 이력): 체크할 항목이 있는데 어느 항목에도 기록이 없다.
   const ready_unrecorded = !set_ready && rows.some((row) => ready_items(row).length)
     && !rows.some((row) => row.ready !== undefined || row.documents?.some((doc) => doc.ready !== undefined));
 
   return <>
-    <section className={styles.card}>
-      <div className={result.layout}>
-        <div>
-          <p className={styles.kicker}>{snapshot.country.name} 수출 검토 결과</p>
-          <h2>남은 확인 사항 <span className={result.count}>{tasks.length}건</span></h2>
-          {unanswered > 0 && <p className={styles.note}>아직 답하지 않은 제품 질문이 {unanswered}개 있어요.</p>}
-          {tasks.length ? <ol className={result.tasks}>{tasks.map((task) =>
-            <li key={task.action}><span className={result.owner}>{task.owner}</span><strong>{task.action}</strong></li>
-          )}</ol> : <p className={styles.note}>현재 입력을 기준으로 추가로 확인할 사항이 없어요.</p>}
-        </div>
-        <aside className={result.basis}>
-          <h3>검토에 사용한 정보</h3>
-          <dl className={styles.facts}>
-            {basis.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
-          </dl>
-          {!!snapshot.hs_notes?.length && <details className={styles.evidence} open>
-            <summary>검토 중인 HS 후보 {snapshot.hs_notes.length}개</summary>
-            <ul className={styles.hs_saved}>{snapshot.hs_notes.map(note => <li key={note.code}>
-              <strong>{format_sg_code(note.code)}</strong> {note.name}
-            </li>)}</ul>
-          </details>}
-          <details className={styles.evidence}><summary>판단 근거 보기</summary>
-            {reasons.map((reason, index) => <p key={index}>{reason}</p>)}
-            <a href={source.url} target="_blank" rel="noreferrer">{source.name} ↗</a>
-          </details>
-          {actions && <div className={`${styles.actions} ${result.basis_actions}`}>{actions}</div>}
-        </aside>
+    {go_question && checks.size > 0 && <section className={`${styles.card} ${result.pending}`} data-checklist="partial">
+      <div className={result.pending_head}>
+        <h2>제품 특성 확인 <span className={result.count}>{checks.size}건</span></h2>
+        <span>항목을 선택하면 ②에서 바로 답변할 수 있어요.</span>
       </div>
+      <ol className={styles.pending_list}>{[...checks.values()].map(({ target, label, text, number }) =>
+        <li key={target}>
+          <button type="button" data-target={target} onClick={() => go_question(target)}>
+            <b>{number}</b>
+            <small>{label}</small>
+            <span>{text}</span>
+            <strong>{check_action(target)} <span aria-hidden="true">›</span></strong>
+          </button>
+        </li>
+      )}</ol>
+    </section>}
+    <section className={archived ? styles.card : `${styles.card} ${result.overview}`}>
+      <ReviewOverview snapshot={snapshot} actions={actions} archived={archived} />
       {children}
     </section>
     <section className={styles.card}>
       <div className={result.list_head}>
         <h2>서류·절차 체크리스트 <DemoTag /></h2>
+        {!archived && visible_rows.length > 0 && <button type="button" className={result.toggle_rows} data-toggle-rows
+          onClick={() => expand_rows(visible_rows.map((row) => row.id), !all_open)}>
+          {filter === "전체" ? "전체" : "필터 결과"} {all_open ? "접기" : "펼치기"}
+          <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d={all_open ? "M4 7l4-4 4 4M4 13l4-4 4 4" : "M4 3l4 4 4-4M4 9l4 4 4-4"} />
+          </svg>
+        </button>}
         <div role="group" aria-label="적용 상태 필터" className={result.filters}>
           {filters.map((item) => <button type="button" key={item} aria-pressed={item === filter}
             onClick={() => set_filter(item)}>
@@ -235,13 +324,15 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
         <small>{overlaps.map(({ row, filters: shared }) => `${overlap_name(row)}: ${shared.join("·")}`).join(" / ")}
           {" "}— 판정 단위별 상태가 달라 두 필터에 함께 나와요. 전체에서는 한 번만 셉니다.</small>
       </p>}
-      <p className={styles.note}>{official_note(rows, official_label)}</p>
-      {set_ready && !archived && <p className={styles.note} data-ready-note>‘준비 상태’는 서류를 준비했는지 직접 기록하는 칸이에요. 체크하면 ‘완료’, 해제하면 ‘미완료’로 바뀌고 ‘필수’ 같은 규제 판정은 바뀌지 않아요. 여러 서류를 묶은 항목은 행을 펼쳐 서류마다 체크해요. 증빙 파일은 서류마다 따로 첨부하고, 첨부해도 완료로 체크되지 않아요.{evidence?.notice ? ` ${evidence.notice}` : ""}
+      <p className={archived ? styles.note : result.list_note}>{official_note(rows, official_label)}</p>
+      {set_ready && !archived && <p className={result.list_note} data-ready-note>묶음은 펼쳐서 서류별로 체크하고 증빙을 첨부하세요. 첨부해도 자동으로 완료되지 않으며, 체크해도 규제 판정은 그대로예요.{evidence?.notice ? ` ${evidence.notice}` : ""}
         {evidence?.reload && <> <button type="button" className={result.evidence_action} data-evidence-reload onClick={evidence.reload}>증빙 목록 다시 불러오기</button></>}</p>}
       {ready_unrecorded && <p className={styles.note} data-ready-unrecorded>이 결과는 서류별 준비 상태 기록 기능이 생기기 전에 저장돼 준비 상태 기록이 없어요(‘기록 없음’).</p>}
       {split && <div className={result.group} data-checklist-split>
-        <SplitList kind="ready" title="현재 준비할 서류·확인 업무" rows={split.ready} empty="지금 답으로 필수로 정해진 항목이 없어요. 판정 대기·추가 조사 항목이 정해지면 바뀔 수 있어요." />
-        <SplitList kind="waiting" title="제품 정보가 부족해 판정 대기" rows={split.waiting} empty="정보가 부족해 기다리는 항목이 없어요." />
+        {archived ? split_lists : <details className={result.split_overview}>
+          <summary>준비할 서류와 판정 대기 항목 요약</summary>
+          {split_lists}
+        </details>}
         <SplitList kind="research" title="현재 수록한 규정 범위 밖이라 추가 조사 필요" rows={split.research} empty="" />
       </div>}
       {groups.map((group) => {
@@ -259,25 +350,31 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           </div>
           {visible.map(({ row, items }) => {
             const need = row.waiting ?? [];
+            const archived_open = (row.official && row.status === "필수") || !!need.length || !!row.conflicts?.length;
             // 행 상태와 다른 판정 단위(예: COMP 필수 행 안의 상온 봉지 판정 대기)와 증명서 유형 확인 단위는 접힌 상태에서도 보인다.
             const unit_marks = (row.units ?? []).filter((unit) => unit.status !== row.status || unit.check === "certificate_type");
             const item_of = new Map(items.map((item) => [item.key, item]));
             const by_doc = items.length > 0 && !!row.documents?.length;
+            const doc_info = by_doc && !archived && group_evidence(row, items, evidence);
             const compact_sfa = row.id === "sfa_meat_fat" && by_doc && !!set_ready && !archived;
             const first_timing = row.documents?.[0]?.timing;
             const shared_timing = compact_sfa && first_timing && row.documents?.every((doc) => doc.timing === first_timing) ? first_timing : undefined;
             return <div key={row.id} className={result.row_line} data-row-line={row.id}>
             <details className={result.row} data-row={row.id} data-doc-list={by_doc || undefined} data-compact-sfa={compact_sfa ? true : undefined}
-              open={(row.official && row.status === "필수") || need.length || row.conflicts?.length ? true : undefined}>
+              open={archived ? (archived_open || undefined) : expanded.has(row.id)}
+              onToggle={archived ? undefined : (event) => expand_rows([row.id], event.currentTarget.open)}>
             <summary>
               <b className={result.row_name}><span className={result.arrow} aria-hidden="true">›</span>{row.name}{row.official && <OfficialTag label={row.official_label} />}</b>
               <span className={result.status} data-status={row.status}>{row.status}</span>
               <span className={result.row_owner}>{row.owner}</span>
-              {(unit_marks.length > 0 || need.length > 0) && <span className={result.row_marks}>
+              {(unit_marks.length > 0 || need.length > 0 || doc_info) && <span className={result.row_marks}>
                 {unit_marks.map((unit) => <small key={unit.name} data-unit-mark={unit.name}>
                   {unit.name} · <span className={result.status} data-status={unit.status}>{unit.status}</span>{unit.check === "certificate_type" ? ` · ${certificate_type_note}` : ""}
                 </small>)}
-                {need.length > 0 && <small data-need-count>답이 필요한 질문 {need.length}개</small>}
+                {need.length > 0 && <small data-need-count>{!go_question ? `답이 필요한 질문 ${need.length}개`
+                  : need.length <= 3 ? `제품 특성 확인 · ${need.map((item) => checks.get(item.target)!.number + "번").join(", ")}`
+                  : `제품 특성 확인 · ${need.length}건`}</small>}
+                {doc_info}
               </span>}
               {row.conflicts?.length ? <span className={result.row_marks}><small data-conflict-mark>제품 정보 불일치 {row.conflicts.length}건</small></span> : null}
             </summary>
@@ -287,14 +384,20 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
                 <h4>판정 대기 · 제품 정보 불일치</h4>
                 <ul>{row.conflicts.map((text) => <li key={text} data-conflict>{text}</li>)}</ul>
               </div> : null}
-              {need.length > 0 && <div className={result.documents} data-waiting-questions>
+              {need.length > 0 && (go_question ? <div className={result.shortcuts} data-waiting-questions>
+                {need.map(({ label, target, text }) => {
+                  const number = checks.get(target)!.number;
+                  return <button key={target} type="button" data-row-target={target} onClick={() => go_question(target)}
+                    aria-label={`${number}번 ${check_action(target)} · ${label} · ${text}`}>
+                    {number}번 {check_action(target)} <span aria-hidden="true">›</span>
+                  </button>;
+                })}
+              </div> : <div className={result.documents} data-waiting-questions>
                 <h4>답이 필요한 질문 · 답하면 이 항목이 갱신돼요</h4>
                 <ul>{need.map(({ label, text, target }) => <li key={target}>
-                  {go_question ? <button type="button" className={result.question_link} data-target={target} onClick={() => go_question(target)}>
-                    <small>{label}</small><span>{text}</span>
-                  </button> : <span className={result.question_link} data-saved-need><small>{label}</small><span>{text}</span></span>}
+                  <span className={result.question_link} data-saved-need><small>{label}</small><span>{text}</span></span>
                 </li>)}</ul>
-              </div>}
+              </div>)}
               {!shared_timing && <p><b>준비 시점</b> {row.timing}</p>}
               <p>{row.reason}</p>
               {set_ready && !archived && row.id === "sg_retail_label" && snapshot.country.code === "sg" &&
@@ -351,7 +454,7 @@ export function ChecklistView({ snapshot, filter, set_filter, actions, go_questi
           })}
         </div>;
       })}
-      {filter !== "전체" && !rows.some((row) => row_matches(row, filter))
+      {filter !== "전체" && !visible_rows.length
         && <p className={styles.note} role="status">‘{filter}’ 항목이 없어요.</p>}
     </section>
   </>;

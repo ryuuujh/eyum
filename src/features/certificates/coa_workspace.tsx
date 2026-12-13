@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useAccount } from "../login_management/account_session";
-import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, align_tables_to_source, with_label_tabs, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
+import { absent_pages, drop_source_page_breaks, opened_blocks, with_image_fix, type ImageFix, first_version, mark_my_edits, my_edit_places, plain_view, align_tables_to_source, with_label_tabs, with_list_numbers, with_signature_lines, without_signature_kind, check_against_source, find_lot, has_any_target, split_unread, summarize_checks, strip_approved_baseline, strip_saved_baseline, verify_blocks, without_judgement_words, with_ai_baseline, with_approved_baseline, type DocBlock } from "./coa_document";
 import { CoaArchive, empty_filter, type ArchiveFilter } from "./coa_archive";
 import { CoaDialog, useAsk } from "./coa_dialog";
 import { export_data } from "./coa_export";
@@ -16,7 +16,7 @@ import { useExportName } from "./coa_export_dialog";
 import { ai_readable_mimes, docx_mime, original_accept, xlsx_mime } from "./coa_files";
 import { apply_docx_layout, read_docx_layout } from "./coa_docx_layout";
 import { apply_xlsx_layout, read_xlsx_layout } from "./coa_xlsx_layout";
-import { apply_pdf_table_align, read_pdf_segments } from "./coa_pdf_layout";
+import { apply_pdf_line_align, apply_pdf_table_align, read_pdf_layout } from "./coa_pdf_layout";
 import { detect_language, language_label, source_languages, suggested_country, target_languages, unjudged_languages } from "./coa_languages";
 import { NewCoaDialog } from "./coa_new_dialog";
 import { OriginalPane, TranslationPane } from "./coa_panes";
@@ -756,14 +756,17 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
           // 글자가 없는 스캔 PDF나 못 읽은 파일은 AI가 알려 준 정렬 그대로
           if (job.original.mime === "application/pdf") {
             try {
-              marked = apply_pdf_table_align(marked, await read_pdf_segments(await original_file(job.original)));
+              // 한 줄짜리 칸(서명 줄 등)의 왼쪽·가운데·오른쪽도 글자 자리로 (2026-12-13 담당자 화면 — 오른쪽 끝 서명 줄을 AI가 가운데로 알려 줌)
+              const layout = await read_pdf_layout(await original_file(job.original));
+              marked = apply_pdf_line_align(apply_pdf_table_align(marked, layout.segments), layout.lines);
             } catch {
               // 모양 없이 그대로
             }
           }
           // 빈칸이 빠져 값이 옆 칸으로 밀린 표는 원문 줄을 보고 빈칸을 제자리에 다시 넣는다 (서버에서도 한 번 맞추고, 여기서 한 번 더)
+          // 번호로 시작하는 줄('1. …')을 AI가 글머리표로 읽어 번호를 떼었으면 원문 줄을 보고 번호를 되돌린다 (with_list_numbers)
           // 칸마다 AI가 처음 번역한 글을 적어 두어, 담당자가 낱말을 바꾸면 '처음 번역과 다름'으로 보이게 한다
-          const body = { lang_note, blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(align_tables_to_source(marked, job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
+          const body = { lang_note, blocks: with_ai_baseline(with_label_tabs(with_signature_lines(without_signature_kind(with_list_numbers(align_tables_to_source(marked, job.original.source_text), job.original.source_text), job.lang), job.original.source_text))), model: reply.model };
           return body;
         },
         on_screen: () => view_ref.current.id === job.original.id && view_ref.current.lang === job.lang,
@@ -944,11 +947,13 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const checks = without_judgement_words(no_judge, () => verify_blocks(work.blocks, target_lang));
     const source = original ? without_judgement_words(no_judge, () => check_against_source(original.source_text, work.blocks, partial, strict)) : null;
     const first_source = original && source?.available ? without_judgement_words(no_judge, () => check_against_source(original.source_text, first_blocks, partial, strict)) : null;
-    const marked = mark_my_edits(checks, work.blocks, first_blocks, first_checks, first_source);
+    // '내가 고친 곳'은 글자만 있는 글로 가른다 (문서 화면의 위치 조정은 고친 것으로 세지 않는다)
+    const plain_blocks = plain_view(work.blocks);
+    const marked = mark_my_edits(checks, plain_blocks, first_blocks, first_checks, first_source);
     const summary = summarize_checks(marked);
     // AI가 못 읽은 칸의 빠진 값은 아래 '원문 확인 필요'로 세므로 '업로드한 원문과 다른 곳'에서는 뺀다. 내가 고친 칸의 고칠 곳도 뺀다
-    const mine_at = source ? my_edit_places(source, first_source, work.blocks, first_blocks, marked) : new Set<string>();
-    const split = source ? split_unread(source, work.blocks) : null;
+    const mine_at = source ? my_edit_places(source, first_source, plain_blocks, first_blocks, marked) : new Set<string>();
+    const split = source ? split_unread(source, plain_blocks) : null;
     const source_left = split ? split.count - split.fixes.filter((fix) => fix.at !== null && mine_at.has(fix.at)).length : 0;
     // 빨강(고칠 곳): 원본 파일과 다른 값(값이 있는 줄이 통째로 빠진 것 포함), 번역본에 빠진 줄, 저장한 뒤 바뀐 숫자. 주황(직접 확인): 짝 확인·빈 칸·AI가 못 읽은 칸
     const to_fix = source_left > 0 || summary.mismatch > 0 || Boolean(source?.missing_lines.length) || absent_pages(work.blocks, original?.pages).length > 0;

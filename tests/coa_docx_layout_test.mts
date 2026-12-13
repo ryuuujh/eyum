@@ -142,3 +142,15 @@ test("Word 모양 붙이기: AI가 잘못 알려 준 표·칸·줄 정렬은 파
   const line = out.find((block) => block.id === "b3")!;
   assert.equal(line.kind !== "table" && line.align, undefined);
 });
+
+test("Word 모양 붙이기: 서명 줄의 오른쪽 정렬도 옮긴다 (2026-12-13)", async () => {
+  const layout = (await read_docx_layout(docx))!;
+  const sign = (out: ReturnType<typeof apply_docx_layout>) => out.find((block) => block.id === "b7")!;
+  // 원본 서명 줄이 왼쪽이면 정렬 없음
+  const left = sign(apply_docx_layout(ai_blocks(), layout));
+  assert.equal(left.kind !== "table" && left.align, undefined);
+  // 원본 서명 줄이 오른쪽이면 오른쪽
+  const right_layout = { ...layout, items: layout.items.map((item) => (item.kind === "p" && item.text.startsWith("Approved by") ? { ...item, align: "right" as const } : item)) };
+  const right = sign(apply_docx_layout(ai_blocks(), right_layout));
+  assert.equal(right.kind !== "table" && right.align, "right");
+});

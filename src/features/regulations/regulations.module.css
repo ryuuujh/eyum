@@ -132,7 +132,7 @@
 .workspace :is(.review_section, .question_block)[id],
 .product_review :is(input, button, a, summary) { scroll-margin-top: calc(var(--reg_bar_height, 58px) + 12px); }
 .review_section { display: grid; min-width: 0; gap: 10px; }
-.section_head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-top: 4px; }
+.section_head { display: flex; align-items: center; min-width: 0; gap: 6px 10px; padding-top: 4px; }
 .section_head > b {
   display: grid;
   flex: none;
@@ -145,10 +145,43 @@
   font-size: .76rem;
   font-weight: 700;
 }
-.section_head > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; flex: 1; }
+.section_heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; min-width: 0; flex: 1 0 auto; }
 .section_head h2 { margin: 0; font-size: 1.06rem; line-height: 1.35; font-weight: 720; letter-spacing: -.025em; }
 .section_head p { margin: 0; color: var(--reg_muted); font-size: .78rem; }
-.section_head > span { margin-top: 0; }
+.section_head > [data-head-badge] { flex: none; margin: 0; }
+.save_line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+  min-width: 0;
+  color: var(--reg_muted);
+  font-size: .76rem;
+  line-height: 1.45;
+  text-align: end;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.save_line a { color: var(--reg_green); font-weight: 620; }
+.save_line [data-recheck] { padding: 1px 7px; border-radius: 5px; background: #fff1d7; color: #6f4310; }
+.save_line [data-save-failed] { color: #8a2f1c; }
+.link_button { padding: 0; border: 0; background: none; color: var(--reg_green); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
+/* 제목과 배지가 좁아지기 전에 안내만 다음 줄로 보낸다. */
+@container reg_workspace (max-width: 740px) {
+  .section_head { flex-wrap: wrap; }
+  .section_heading { flex: 1; }
+  .section_head > [data-head-badge] { max-width: 60%; word-break: keep-all; text-wrap: balance; }
+  .save_line { order: 1; flex-basis: 100%; justify-content: flex-start; text-align: start; }
+}
+@container reg_workspace (max-width: 550px) {
+  .section_head { display: grid; grid-template-columns: 24px 1fr auto; row-gap: 3px; }
+  .section_heading { display: contents; }
+  .section_heading h2 { white-space: nowrap; }
+  .section_heading p { grid-area: 2 / 2 / 3 / -1; }
+  .section_head > [data-head-badge] { grid-area: 1 / 3; max-width: 100%; justify-self: end; }
+  .save_line { grid-column: 1 / -1; }
+}
 .question_list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .question_block[data-answered="false"] { border-color: #e2cf9f; }
 .unanswered_tag { margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; background: #fff1d7; color: #8a5312; font-size: .7rem; }
@@ -332,9 +365,27 @@
 .facts dt { color: var(--reg_muted); }
 .facts dd { margin: 0; color: var(--reg_ink); font-weight: 580; }
 .parts, .candidates { display: grid; list-style: none; padding: 0; margin: 0; }
-.parts { margin-block: .65rem; gap: .55rem; }
+.parts { margin-block: .65rem; gap: .55rem; overflow-wrap: anywhere; }
 .parts li { padding-inline-start: .75rem; border-left: 2px solid var(--reg_line); }
 .parts li span, .parts li p { font-size: .79rem; color: var(--reg_muted); }
+.parts li[aria-current="true"] {
+  padding: 10px .75rem;
+  border-left-color: var(--reg_green);
+  border-radius: 0 7px 7px 0;
+  background: #edf5f0;
+  color: var(--reg_ink);
+}
+.parts li .current_part_label {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: var(--reg_green);
+  color: white;
+  font-size: .72rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
 .candidates li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--reg_line); }
 .candidates li:first-child { border-top: 1px solid var(--reg_line); }
 .candidates li strong { font-size: .85rem; font-weight: 640; }
@@ -441,46 +492,22 @@
   .product_review { padding: 10px 10px 16px; gap: 18px; }
   .card, .message { padding: 15px; }
   .card :where(h2), .card .card_title, .message h3 { font-size: 1.055rem; }
-  .section_head p { flex-basis: 100%; }
   .columns { gap: 12px; }
   .aside { padding: 12px; }
   .options label, .actions :is(a, button), .evidence_toggle, .evidence_head button { min-height: 44px; }
   .evidence_panel { padding: 13px 13px 15px; }
 }
 
-/* 단계 진행 버튼 줄: ‘기본 서류 먼저 보기’는 왼쪽, 진행 버튼(이전·다음·결과 보기)은 오른쪽 */
-.flow_actions .docs_toggle { margin-inline-end: auto; }
-.flow_actions .docs_toggle[aria-expanded="true"] { background: #eaf2ed; border-color: var(--color_primary_border, #b9d3c4); color: var(--reg_green); }
 .flow_need { margin: 6px 0 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
 .flow_need[data-hidden="true"] { visibility: hidden; }
 /* 질문 카드는 내용이 바뀌는 자리라 스크롤 고정(scroll anchoring)의 기준에서 뺀다. 질문을 바꿔도 브라우저가 페이지를 움직이지 않는다. */
 .question_block { overflow-anchor: none; }
-/* 기본 선적서류 미리보기. 높이를 제한하지 않고 페이지 스크롤로 읽는다. */
-.basic_docs { margin-top: 12px; padding: 13px 15px; border: 1px solid var(--reg_line); border-radius: 8px; background: var(--reg_soft); }
-.basic_docs h4 { margin: 0 0 8px; }
-.basic_docs ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.basic_docs li { display: grid; gap: 2px; padding: 9px 11px; border: 1px solid var(--reg_line); border-radius: 7px; background: white; }
-.basic_docs li p { margin: 0; color: var(--reg_muted); font-size: .8rem; }
-.basic_docs li a { justify-self: start; font-size: .77rem; }
-.basic_docs_meta { color: var(--reg_muted); font-size: .76rem; }
-.basic_docs_meta .badge_pending { margin: 0 4px 0 0; background: #e7f4ec; color: #22654e; }
-.basic_docs .note { margin-bottom: 0; }
-.basic_docs .actions { margin-top: 8px; }
-
 @container (max-width: 550px) {
-  .flow_actions .docs_toggle { flex-basis: 100%; margin-inline-end: 0; }
   .flow_need { text-align: start; }
 }
 /* 결과를 처음 열려 할 때 첫 미답 질문으로 안내한 표시 */
 .flow_guide { max-width: 62ch; margin: 8px 0 0; padding: 7px 10px; border-radius: 7px; background: #fff1d7; color: #6f4310; font-size: .8rem; line-height: 1.5; }
 
-/* 계정 저장: 검토 박스 맨 위의 조치 안내 줄(재확인·실패 시 다시 시도·불러오기 건너뜀·로그인 안내). */
-.save_line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 22px; margin: 0; color: var(--reg_muted); font-size: .76rem; line-height: 1.45; }
-.save_line b { color: var(--reg_green); }
-.save_line a { color: var(--reg_green); font-weight: 620; }
-.save_line [data-recheck] { padding: 1px 7px; border-radius: 5px; background: #fff1d7; color: #6f4310; }
-.save_line[data-save-state="failed"] { color: #8a2f1c; }
-.link_button { padding: 0; border: 0; background: none; color: var(--reg_green); font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; }
 /* ③의 ‘검토 결과 저장’ 안내: 버튼 줄 아래 한 줄 전체 */
 .save_note { flex-basis: 100%; margin: 0; color: var(--reg_muted); font-size: .76rem; text-align: end; }
 .save_note:empty { display: none; }
@@ -654,11 +681,6 @@
   .box_open { min-height: 44px; }
   .box_open > span { min-height: 2rem; font-size: .8rem; }
   .box_empty button { min-height: 44px; }
-}
-/* 조치할 저장 안내 줄(재확인·저장 실패와 다시 시도·불러오기 건너뜀·로그인)은 단계 탭 바로 아래, 검토 박스 맨 위(오른쪽 정렬). 없으면 그리지 않는다. */
-.save_line { justify-content: flex-end; margin-top: 0; text-align: end; }
-@container (max-width: 550px) {
-  .save_line { justify-content: flex-start; text-align: start; }
 }
 
 /* 재확인할 SFA 공식 자료(HOME 재확인 알림 → /regulations?country=sg&recheck=예정일, 2026-12-08) */

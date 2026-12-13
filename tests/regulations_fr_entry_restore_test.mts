@@ -30,8 +30,9 @@ test('예전 입국지 초안을 복원하면 질문 선택창·체크리스트�
     const html = renderToStaticMarkup(createElement(QuestionCard, {
       question, position: '', view: question_title(question, input, null, null, product), answer: answers[question.id], texts,
       finding: question_finding(fr, product, answers, texts), last: false, guide: false, waiting_next: false,
-      set_input() {}, previous() {}, next() {}, docs_toggle: null, docs_panel: null, status: null,
+      set_input() {}, previous() {}, next() {}, footer: null,
     }));
+    assert.doesNotMatch(html, /basic_docs_(toggle|preview)|기본 서류 먼저 보기|미리보기 닫기/);
     assert.equal(html.match(/<option value="([^"]*)" selected=""/)?.[1], selected, old);
     const route = fr_route(answers, texts);
     assert.equal(route.first_code, first_code, old);
