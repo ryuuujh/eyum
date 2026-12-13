@@ -9,7 +9,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { run_law_watch, type LawWatchRun } from './law_watch_core';
-import { run_fr_law_watch, type FrWatchRun } from './law_watch_fr_core';
+import { eu_act_excerpts, run_fr_law_watch, type FrWatchRun } from './law_watch_fr_core';
 import type { LawWatchSnapshot, LawWatchSourceId } from '../services/law_watch';
 import type { FrWatchSnapshot, FrWatchSourceId } from '../services/law_watch_fr';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -58,6 +58,14 @@ export function check_fr_label_law_sources(prev: Partial<Record<FrWatchSourceId,
     fetch_text: async (url, headers) => (await get(url, headers)).text(),
     fetch_json: async (url, headers) => (await get(url, headers)).json(),
     legifrance: legifrance_client(),
+    hash: text => createHash('sha256').update(text).digest('hex'),
+  });
+}
+
+// 2026-12-13(PR #59 4차 검토 ②): 저장 충돌 뒤 재비교에서 EU 법령의 판본 쌍이 달라졌을 때 그 쌍의 이전·이후 발췌를 받는다(law_watch_job.ts act_excerpts).
+export function fetch_eu_act_excerpts(source_id: string, old_celex: string, new_celex: string) {
+  return eu_act_excerpts(source_id, old_celex, new_celex, {
+    fetch_text: async (url, headers) => (await get(url, headers)).text(),
     hash: text => createHash('sha256').update(text).digest('hex'),
   });
 }

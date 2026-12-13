@@ -5,7 +5,7 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { check_fr_label_law_sources, check_label_law_sources } from './law_watch_server';
+import { check_fr_label_law_sources, check_label_law_sources, fetch_eu_act_excerpts } from './law_watch_server';
 import { run_law_watch_job, type LawWatchJobResult } from './law_watch_job';
 import { law_review_asker } from './law_review_server';
 import { read_notice_review, type LawNoticeReview } from '../services/law_change_review';
@@ -50,6 +50,7 @@ export async function run_label_law_watch(opts: { force?: boolean } = {}): Promi
     check_fr: check_fr_label_law_sources,
     hash: text => createHash('sha256').update(text).digest('hex'),
     ask_review: law_review_asker(),
+    act_excerpts: fetch_eu_act_excerpts,
   }, opts);
 }
 

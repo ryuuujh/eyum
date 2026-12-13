@@ -186,11 +186,11 @@ test('재비교 때 AI 정리를 다시 부르지 않는다(같은 발췌) · �
 });
 
 test('rebase_run: 읽은 출처가 없거나 내용이 같으면 빈 결과 · 목록에 없는 출처는 건너뜀', () => {
-  assert.deepEqual(rebase_run([], [], []), { rows: [], changes: [] });
+  assert.deepEqual(rebase_run([], [], []), { rows: [], changes: [], refetch: [] });
   const row = (id, country, snapshot, t) => ({ source_id: id, country_code: country, snapshot, checked_at: t, attempted_at: t, revision: 1 });
   const snap = (x, t) => ({ source_id: sg_pdf.id, checked_at: t, page_updated: null, pdf_url: 'https://x/a.pdf', amendment: null, page_hashes: [x], sections: [], items: [] });
-  assert.deepEqual(rebase_run([row(sg_pdf.id, 'SG', snap('a', 't2'), '2026-12-02T00:00:00Z')], [row(sg_pdf.id, 'SG', snap('a', 't1'), '2026-12-01T00:00:00Z')], []), { rows: [], changes: [] });
-  assert.deepEqual(rebase_run([row('old_source', 'SG', snap('b', 't2'), '2026-12-02T00:00:00Z')], [row('old_source', 'SG', snap('a', 't1'), '2026-12-01T00:00:00Z')], []), { rows: [], changes: [] });
+  assert.deepEqual(rebase_run([row(sg_pdf.id, 'SG', snap('a', 't2'), '2026-12-02T00:00:00Z')], [row(sg_pdf.id, 'SG', snap('a', 't1'), '2026-12-01T00:00:00Z')], []), { rows: [], changes: [], refetch: [] });
+  assert.deepEqual(rebase_run([row('old_source', 'SG', snap('b', 't2'), '2026-12-02T00:00:00Z')], [row('old_source', 'SG', snap('a', 't1'), '2026-12-01T00:00:00Z')], []), { rows: [], changes: [], refetch: [] });
   const out = rebase_run([row(sg_pdf.id, 'SG', snap('b', 't2'), '2026-12-02T00:00:00Z')], [row(sg_pdf.id, 'SG', snap('a', 't1'), '2026-12-01T00:00:00Z')], []);
   assert.equal(out.rows.length, 1); assert.equal(out.changes[0].change.kind, 'pdf_changed'); assert.ok(!('revision' in out.rows[0]));
 });

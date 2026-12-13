@@ -39,7 +39,10 @@ export async function run_law_watch(prev: Partial<Record<LawWatchSourceId, LawWa
   const changes: LawWatchChange[] = [];
   for (const source of sources) {
     try {
-      const next = await read_source(source, deps, html_of, at);
+      // 2026-12-13(PR #59 4차 검토 ①): checked_at = 이 출처의 자료를 다 받은 시각(예전: 실행을 시작한 시각).
+      //  동시에 돈 두 실행 중 어느 쪽 자료가 더 최신인지는 받은 순서로 가린다 — 먼저 시작했어도 늦게 받은 자료가 더 최신이다(law_watch_job.ts rebase_run).
+      const read = await read_source(source, deps, html_of, at);
+      const next = { ...read, checked_at: (deps.now?.() ?? new Date()).toISOString() };
       changes.push(...compare_snapshot(source, prev[source.id] ?? null, next));
       snapshots[source.id] = next;
     } catch (error) {

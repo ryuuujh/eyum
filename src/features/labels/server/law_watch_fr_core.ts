@@ -30,7 +30,10 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
   const snapshots: FrWatchRun['snapshots'] = { ...prev };
   const changes: FrWatchChange[] = [];
   const keep = (s: FrWatchSource, next: FrWatchSnapshot) => { changes.push(...compare_fr_snapshot(s, prev[s.id] ?? null, next)); snapshots[s.id] = next; };
-  const empty = (s: FrWatchSource): FrWatchSnapshot => ({ source_id: s.id, checked_at: at, version: null, parts: {}, items: [] });
+  // 2026-12-13(PR #59 4차 검토 ①): checked_at = 그 출처의 자료를 다 받은 시각(예전: 실행을 시작한 시각 at). empty()는 자료를 받은 뒤에 부른다.
+  //  동시에 돈 두 실행 중 어느 쪽 자료가 더 최신인지는 받은 순서로 가린다(law_watch_job.ts rebase_run).
+  const stamp = () => (deps.now?.() ?? new Date()).toISOString();
+  const empty = (s: FrWatchSource): FrWatchSnapshot => ({ source_id: s.id, checked_at: stamp(), version: null, parts: {}, items: [] });
 
   // ① EU 법령: SPARQL 한 번 → 통합본이 바뀐 법령만 Cellar 본문
   const acts = sources.filter(s => s.kind === 'eu_act') as Array<Extract<FrWatchSource, { kind: 'eu_act' }>>;
@@ -43,7 +46,7 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
     if (latest) for (const a of acts) {
       try {
         const version = latest[a.celex], before = prev[a.id];
-        if (before && before.version === version) { snapshots[a.id] = { ...before, checked_at: at }; continue; }
+        if (before && before.version === version) { snapshots[a.id] = { ...before, checked_at: stamp() }; continue; }
         // 2026-12-12 실제 실행: 828/2014 통합본(02014R0828-20140731)은 SPARQL에 있지만 Cellar 본문이 404 → 원문 본문으로 비교한다.
         const headers = { Accept: 'application/xhtml+xml, text/html', 'Accept-Language': 'fra' };
         const html = version ? await deps.fetch_text(cellar_url(version), headers).catch(() => deps.fetch_text(cellar_url(a.celex), headers)) : await deps.fetch_text(cellar_url(a.celex), headers);
@@ -89,8 +92,20 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
   return { snapshots, changes };
 }
 
+/** 2026-12-13(PR #59 4차 검토 ②): EU 법령 한 건의 판본 쌍(이전 판 → 새 판) 발췌를 따로 만든다 — 저장 충돌 뒤 재비교에서 판본 쌍이 처음 비교와 달라졌을 때 쓴다.
+ *  두 판 본문을 Cellar에서 받는다(새 판 본문이 없으면 확인 실행과 같이 원문 본문). 목록에 없는 출처·같은 판이면 null. */
+export async function eu_act_excerpts(source_id: string, old_celex: string, new_celex: string, deps: Pick<FrWatchDeps, 'fetch_text' | 'hash'>, sources: FrWatchSource[] = fr_watch_sources): Promise<{ changed: string[]; list: ChangeExcerpt[] } | null> {
+  const a = sources.find(s => s.id === source_id);
+  if (!a || a.kind !== 'eu_act' || old_celex === new_celex) return null;
+  const headers = { Accept: 'application/xhtml+xml, text/html', 'Accept-Language': 'fra' };
+  const html = new_celex === a.celex ? await deps.fetch_text(cellar_url(a.celex), headers) : await deps.fetch_text(cellar_url(new_celex), headers).catch(() => deps.fetch_text(cellar_url(a.celex), headers));
+  const parts = act_parts(html);
+  if (!Object.keys(parts).length) throw new Error('Cellar 본문에서 조·부속서를 찾지 못함');
+  return act_excerpts(a, old_celex, parts, headers, deps);
+}
+
 // 이전 판 본문을 받아 바뀐 조·부속서의 발췌를 만든다. changed = 본문이 달라진 곳 전체(이름), list = 고른 발췌(최대 6곳).
-async function act_excerpts(a: Extract<FrWatchSource, { kind: 'eu_act' }>, old_celex: string, parts: Record<string, string>, headers: Record<string, string>, deps: FrWatchDeps): Promise<{ changed: string[]; list: ChangeExcerpt[] }> {
+async function act_excerpts(a: Extract<FrWatchSource, { kind: 'eu_act' }>, old_celex: string, parts: Record<string, string>, headers: Record<string, string>, deps: Pick<FrWatchDeps, 'fetch_text'>): Promise<{ changed: string[]; list: ChangeExcerpt[] }> {
   const old = act_parts(await deps.fetch_text(cellar_url(old_celex), headers));
   if (!Object.keys(old).length) throw new Error('이전 판 본문에서 조·부속서를 찾지 못함');
   const keys = [...new Set([...Object.keys(old), ...Object.keys(parts)])].sort(part_order);

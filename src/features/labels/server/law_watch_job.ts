@@ -26,6 +26,9 @@ export type LawWatchJobDeps = {
   hash: (text: string) => string;
   /** 2026-12-13(§124): 바뀐 곳 발췌를 AI에 보내 정리를 받는다(서버의 OpenAI 호출). 없으면 AI 정리 없이 발췌만 남긴다. */
   ask_review?: (input: LawReviewInput) => Promise<{ raw: unknown; model: string }>;
+  /** 2026-12-13(PR #59 4차 검토 ②): 저장 충돌 뒤 재비교에서 EU 법령의 판본 쌍(이전 판 → 새 판)이 처음 비교와 달라졌을 때, 그 쌍의 이전·이후 발췌를 새로 받는다
+   *  (두 판 본문을 공식 사이트에서 받음 — law_watch_fr_core.ts eu_act_excerpts). 없거나 실패하면 발췌 없이 알린다. changed = 본문이 달라진 조·부속서 이름 전체. */
+  act_excerpts?: (source_id: string, old_celex: string, new_celex: string) => Promise<{ changed: string[]; list: NonNullable<LawNoticeReviewExcerpts> } | null>;
   now?: () => Date;
 };
 // 한 번 실행에 AI 정리를 받는 알림 수 상한(개정이 몰려도 호출이 늘지 않게). 넘친 알림은 발췌만 남는다.
@@ -39,7 +42,12 @@ export type LawWatchJobResult =
 // 저장 충돌 뒤 다시 비교·저장을 시도하는 횟수. 다시 저장하는 사이 또 다른 실행이 끼어들면 한 번 더 한다. 모두 충돌하면 조용히 버리지 않고 오류로 끝낸다.
 export const law_watch_conflict_retries = 5;
 
+type LawNoticeReviewExcerpts = FrWatchChange['excerpts'];
 type FoundChange = { country: 'SG' | 'FR'; change: LawWatchChange | FrWatchChange };
+// 재비교한 변경 가운데 발췌를 새로 받아야 하는 EU 법령 변경(판본 쌍이 처음 비교와 달라짐).
+type ExcerptRefetch = { change: LawWatchChange | FrWatchChange; source_id: string; old_celex: string; new_celex: string };
+// 변경의 "무엇에서 무엇으로"만 남긴 값: 지문에서 이전 확인 시각을 뺀다. 같은 종류이고 이 값이 같으면 같은 판본·내용 쌍의 변경이다.
+const pair_key = (c: LawWatchChange | FrWatchChange) => `${c.kind}|${(c.fingerprint ?? '').replace(/이전 [^|]*/g, '이전')}`;
 /** 2026-12-13(PR #59 3차 검토): 저장 충돌 뒤의 재비교. 사이트는 다시 읽지 않는다.
  *  fresh = 이 실행이 이번에 읽는 데 성공한 출처의 행, latest = 방금 다시 읽은 최신 비교 기준, original = 이 실행이 처음(읽었던 기준과) 비교해 찾은 변경.
  *  출처마다 어느 쪽이 더 늦게 읽었는지(checked_at)로 나눈다.
@@ -48,10 +56,14 @@ type FoundChange = { country: 'SG' | 'FR'; change: LawWatchChange | FrWatchChang
  *   - 이 실행이 더 먼저(또는 같은 때) 읽음: 원문은 "읽었던 기준 → 이 실행의 내용 → 최신 기준" 순서로 바뀐 것이므로 처음 찾은 변경(original)을 그대로 알리고 기준은 최신 그대로 둔다.
  *     (먼저 저장한 실행이 같은 변경을 봤다면 같은 기준·같은 변경이라 알림 키가 같아 DB가 한 번만 남긴다.)
  *  읽는 순서 판단이 실제와 달라도 변경은 빠지지 않는다 — 알림은 어느 쪽이든 남고, 다음 실행이 남은 기준과 원문을 비교한다.
- *  읽기 실패 알림은 다시 남기지 않는다(먼저 저장한 실행의 결과가 최신). rows = 최신 버전 위에 덮어쓸 비교 기준(없으면 알림만 더한다). */
-export function rebase_run(fresh: WatchStateRow[], latest: WatchStateRow[], original: FoundChange[]): { rows: WatchStateRow[]; changes: FoundChange[] } {
+ *  읽기 실패 알림은 다시 남기지 않는다(먼저 저장한 실행의 결과가 최신). rows = 최신 버전 위에 덮어쓸 비교 기준(없으면 알림만 더한다).
+ *  2026-12-13(PR #59 4차 검토):
+ *   ① checked_at은 그 출처의 자료를 다 받은 시각이다(law_watch_core.ts·law_watch_fr_core.ts) — 먼저 시작했어도 늦게 받은 쪽이 "더 늦게 읽음"이다.
+ *   ② 다시 비교해 만든 변경이 처음 찾은 변경과 같은 쌍(pair_key — 종류와 이전·이후 내용이 같음)이면 처음에 확보한 발췌(와 EU 첫 실행의 바뀐 곳 이름)를 그대로 쓴다.
+ *      EU 법령은 비교 함수가 발췌를 만들지 못한다(본문은 기록에 지문만 있음). 쌍이 달라져 발췌가 없으면 refetch에 넣어, 부르는 쪽이 그 쌍의 본문을 받아 발췌를 만든다. */
+export function rebase_run(fresh: WatchStateRow[], latest: WatchStateRow[], original: FoundChange[]): { rows: WatchStateRow[]; changes: FoundChange[]; refetch: ExcerptRefetch[] } {
   const by_id = new Map(latest.map(r => [r.source_id, r]));
-  const rows: WatchStateRow[] = [], changes: FoundChange[] = [];
+  const rows: WatchStateRow[] = [], changes: FoundChange[] = [], refetch: ExcerptRefetch[] = [];
   for (const mine of fresh) {
     if (!mine.snapshot || !mine.checked_at) continue;
     const cur = by_id.get(mine.source_id), prev = cur?.snapshot ?? null;
@@ -62,10 +74,20 @@ export function rebase_run(fresh: WatchStateRow[], latest: WatchStateRow[], orig
       ? (sg ? compare_snapshot(sg, prev as never, mine.snapshot as never) : [])
       : (fr ? compare_fr_snapshot(fr, prev as never, mine.snapshot as never) : []);
     if (prev && !found.length) continue;
-    for (const change of found) changes.push({ country: mine.country_code, change });
+    for (const change of found) {
+      const first = original.find(o => o.change.source_id === change.source_id && pair_key(o.change) === pair_key(change))?.change;
+      if (first?.excerpts?.length && !change.excerpts?.length) change.excerpts = first.excerpts;
+      if (first && change.kind === 'baseline_mismatch' && !change.sections.length) change.sections = first.sections;
+      if (!change.excerpts?.length && fr?.kind === 'eu_act' && (change.kind === 'new_version' || change.kind === 'baseline_mismatch')) {
+        const old_version = (prev as { version?: string | null } | null)?.version, new_version = (mine.snapshot as { version?: string | null }).version;
+        const old_celex = prev ? (old_version ?? fr.celex) : (fr.baseline ?? fr.celex), new_celex = new_version ?? fr.celex;
+        if (old_celex !== new_celex) refetch.push({ change, source_id: mine.source_id, old_celex, new_celex });
+      }
+      changes.push({ country: mine.country_code, change });
+    }
     rows.push({ source_id: mine.source_id, country_code: mine.country_code, snapshot: mine.snapshot, checked_at: mine.checked_at, attempted_at: mine.attempted_at });
   }
-  return { rows, changes };
+  return { rows, changes, refetch };
 }
 
 export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: boolean } = {}): Promise<LawWatchJobResult> {
@@ -113,8 +135,9 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
   const new_notices = await deps.save_run(with_base_revision(rows, states), notices);
   const failed = [...sg_run.changes, ...fr_run.changes].filter(c => c.kind === 'unreadable').length;
   // 이번에 읽기에 성공한 출처 = 마지막 성공 시각이 바뀐 출처(실패한 출처는 지난 시각 그대로)
-  const before = new Map(states.map(s => [s.source_id, s.checked_at]));
-  const fresh = rows.filter(r => r.checked_at && r.checked_at !== before.get(r.source_id));
+  //  시각은 값으로 비교한다: DB가 돌려주는 글자 모양(+00:00)과 기록 안의 모양(Z)이 달라도 같은 시각이면 같은 것(2026-12-13 — 글자로 비교하면 실패한 출처도 읽은 것으로 셌다).
+  const before = new Map(states.map(s => [s.source_id, s.checked_at ? Date.parse(s.checked_at) : null]));
+  const fresh = rows.filter(r => r.checked_at && Date.parse(r.checked_at) !== before.get(r.source_id));
   if (new_notices > law_watch_save_conflict) return { ran: true, checked: fresh.length, failed, changes: notices.length, new_notices, reviewed: calls };
   // 2026-12-13(PR #59 3차 검토): 저장 충돌 = 이 실행이 도는 동안 다른 실행이 먼저 저장함. 예전(재검토 ②)에는 여기서 이 실행의 결과를 통째로 버려,
   //  먼저 저장한 실행이 "변경 없음(A)"을 봤고 이 실행만 변경(B)을 본 경우 B 알림이 사라졌다(다음 정기 확인 전에 원문이 A로 돌아오면 끝내 남지 않음).
@@ -123,6 +146,12 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
     const latest = await deps.load_states();
     const again = rebase_run(fresh, latest, [...sg_run.changes.map(change => ({ country: 'SG' as const, change })), ...fr_run.changes.map(change => ({ country: 'FR' as const, change }))]);
     if (!again.rows.length && !again.changes.length) return { ran: false, reason: 'superseded' };
+    // 판본 쌍이 달라진 EU 법령 변경은 그 쌍의 발췌를 새로 받는다(받지 못하면 발췌 없이 알림 — 처음 비교 때와 같은 규칙).
+    for (const r of again.refetch) {
+      const got = deps.act_excerpts ? await deps.act_excerpts(r.source_id, r.old_celex, r.new_celex).catch(() => null) : null;
+      if (got?.list.length) r.change.excerpts = got.list;
+      if (got && r.change.kind === 'baseline_mismatch' && !r.change.sections.length) r.change.sections = got.changed;
+    }
     const again_changes = again.changes.map(c => c.change);
     const again_notices: WatchNoticeRow[] = again.changes.flatMap(c => notice_rows(c.country, [c.change], now, deps.hash));
     await add_reviews(again_notices, again_changes, notices);

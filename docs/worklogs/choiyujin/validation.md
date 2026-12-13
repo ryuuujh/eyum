@@ -2788,3 +2788,13 @@
   - AI 정리: 같은 발췌면 호출 1번, 재비교로 발췌가 달라지면 2번.
 - 고친 기존 시험: `pr59_review2_1213`의 2건(느린 실행 결과가 superseded → rebased, 소스 문자열).
 - 미검증: DB 함수를 실제 Postgres에서 실행, 실제 두 실행 동시 호출, Supabase rpc 실제 호출, `next build`(개발 서버 실행 중), 저장소 전체 시험(`tests/*_test.mts`), 팀 DB 적용. PR 본문은 읽거나 고치지 못함.
+
+## 2026-12-13 / PR #59 4차 검토 반영: 받은 시각 기준·EU 발췌 보존·실제 PostgreSQL 확인 (주상준 대행)
+
+- 시험: 라벨 시험 1052건 통과(직전 1043건 + 새 시험 9건), `npx tsc --noEmit -p .` 오류 0, `npx eslint src/features/labels src/app/labels src/app/api/labels` 오류 0.
+- 재현 확인: 커밋 `7bf007a`의 라벨 코드 사본에서 새 시험 9건 중 5건 실패(받은 시각 1건, EU 발췌 4건). 통과한 4건은 실행 순서 쪽 판정이 이미 시각 비교였던 것(시각만 바르게 들어오면 됨)과 유지돼야 하는 동작.
+  - ① 시작 순서와 응답 순서가 반대: 기준 C, 알림 A→B·B→C만, 다음 확인(C 그대로) 알림 0건. 예전 방식(시작 시각)으로 넣으면 기준 B가 남고 다음 확인에서 C 알림 2건이 더 나가는 것도 같은 시험에서 재현.
+  - ② 같은 판본 쌍: 발췌 그대로·AI 호출 1번·본문 다시 받기 0번. 다른 쌍: (출처, B판, C판)으로 한 번 받고 AI 호출 2번. 받지 못하면 발췌 없음.
+- 실제 PostgreSQL: 임시 폴더에 `embedded-postgres@17.12.0-beta.19`·`pg`를 받아 `db_draft/law_watch_save_pg_check.mjs` 실행 → PostgreSQL 17.12에서 8단계 모두 통과(명세 §136 목록). 끝난 뒤 postgres 프로세스가 남지 않은 것 확인.
+  - 첫 실행은 실패: 임시 DB의 `service_role`에 RLS를 건너뛰는 속성이 없어 "new row violates row-level security policy". Supabase 기본값(BYPASSRLS)에 맞춰 역할을 만들자 통과. 마이그레이션 SQL은 고치지 않았다.
+- 미검증: Supabase(팀 DB)·PostgREST rpc 실제 호출, 실제 사이트에서 판본 쌍 발췌 받기, 브라우저 화면, `next build`(개발 서버 실행 중), 저장소 전체 시험(`tests/*_test.mts`), 팀 DB 적용. PR 본문은 읽거나 고치지 못함.
