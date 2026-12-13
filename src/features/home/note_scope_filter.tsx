@@ -13,7 +13,7 @@ import { place_panel, visible_items } from "./editable_list_select";
 import { useNoteCategoryList } from "./event_type_select";
 import { note_category_label } from "./home_constants";
 import { useHomePrefs } from "./home_store";
-import { note_tabs } from "./note_tabs";
+import { note_tab_of_note, note_tabs } from "./note_tabs";
 import { useHomeNotes, type StoredNote } from "./notes_store";
 
 /** '' 모든 업무 / 'home' HOME에서 쓴 메모 전체 / 'tabs' 탭에서 쓴 메모 전체 / 'cat:<업무>' / 'tab:<탭>' */
@@ -22,8 +22,9 @@ export type NoteScope = "" | "home" | "tabs" | `cat:${string}` | `tab:${string}`
 export function note_in_scope(note: StoredNote, scope: NoteScope) {
   if (!scope) return true;
   if (scope === "home") return !note.source_tab;
-  if (scope === "tabs") return !!note.source_tab;
-  if (scope.startsWith("tab:")) return note.source_tab === scope.slice(4);
+  // 탭 메모 = 그 탭에서 쓴 메모 + HOME에서 관련 업무로 탭을 고른 메모 (2026-12-12)
+  if (scope === "tabs") return !!note_tab_of_note(note);
+  if (scope.startsWith("tab:")) return note_tab_of_note(note) === scope.slice(4);
   return !note.source_tab && note.work_category === scope.slice(4);
 }
 
@@ -45,8 +46,8 @@ export function NoteScopeFilter({ value, on_change }: { value: NoteScope; on_cha
   // 메모가 있는 업무·탭만 보인다 (2026-12-11 담당자 요청 — 국가 필터처럼). 해결된 메모도 센다([해결된 메모 보기]를 켜고 꺼도 목록이 그대로).
   // 지금 골라 둔 업무·탭은 메모가 없어져도 남긴다(무엇으로 거르는 중인지 보이게)
   const notes = useHomeNotes().value;
-  const used_categories = new Set(notes.filter((note) => !note.source_tab).map((note) => note.work_category as string));
-  const used_tabs = new Set(notes.flatMap((note) => (note.source_tab ? [note.source_tab] : [])));
+  const used_categories = new Set(notes.filter((note) => !note_tab_of_note(note)).map((note) => note.work_category as string));
+  const used_tabs = new Set(notes.flatMap((note) => note_tab_of_note(note) ?? []));
   const picked_category = value.startsWith("cat:") ? value.slice(4) : null;
   const picked_tab = value.startsWith("tab:") ? value.slice(4) : null;
   // 업무 순서: 메모 작성 칸과 같은 목록 순서 → 목록에서 뺐지만 메모가 있는 업무(기본 → 직접 만든 순) → '기타'는 맨 끝

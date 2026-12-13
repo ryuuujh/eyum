@@ -21,7 +21,8 @@ function save_or_message(patch: Parameters<typeof save_prefs>[0]) {
   }
 }
 
-export function CurrencyDialog({ selected, max, on_close, anchor }: { selected: string[]; max: number; on_close: () => void; anchor?: RefObject<HTMLElement | null> }) {
+// on_pick: 주면 바로 저장하지 않고 새 목록만 넘긴다 (환율·현지 시각 설정 창: [저장]에서 한 번에 저장, PR #63 검토 2)
+export function CurrencyDialog({ selected, max, on_close, anchor, on_pick }: { selected: string[]; max: number; on_close: () => void; anchor?: RefObject<HTMLElement | null>; on_pick?: (next: string[]) => void }) {
   const [query, set_query] = useState("");
   const [error, set_error] = useState("");
   // 여러 통화를 골라 두었다가 [추가]로 한 번에 넣는다 (다시 누르면 빼기)
@@ -57,8 +58,11 @@ export function CurrencyDialog({ selected, max, on_close, anchor }: { selected: 
   /** [추가]: 골라 둔 통화를 한 번에 화면(환율 칸)에 넣는다 */
   function submit() {
     if (picked.length === 0) return set_error("추가할 통화 선택 필요");
-    const message = save_or_message({ currencies: [...selected, ...picked] });
-    if (message) return set_error(message);
+    if (on_pick) on_pick([...selected, ...picked]);
+    else {
+      const message = save_or_message({ currencies: [...selected, ...picked] });
+      if (message) return set_error(message);
+    }
     on_close();
   }
 

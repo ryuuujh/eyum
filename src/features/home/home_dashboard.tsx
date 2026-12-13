@@ -14,6 +14,7 @@ import { DayDialog, EventDetailDialog, EventFormDialog } from "./event_dialogs";
 import { save_prefs, store_notice, useHomeEvents, useHomePrefs, type HomePrefs, type StoredEvent } from "./home_store";
 import { month_distance, month_of, select_upcoming, shift_month, to_korea_view, today_key } from "./home_time";
 import { ClockCard, RatesCard } from "./info_cards";
+import { StripSettingsDialog } from "./strip_settings";
 import { NoticesBell } from "./notices_card";
 import { NotesCard } from "./notes_card";
 import { TopBarSlot } from "./top_bar_slot";
@@ -101,8 +102,12 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
   const [month_offset, set_month_offset] = useState(0);
   const [country_filter, set_country_filter] = useState("");
   const [detail, set_detail] = useState<StoredEvent | null>(null);
+  // 환율·현지 시각 설정 창 (띠 오른쪽 끝 버튼 하나)
+  const [strip_settings, set_strip_settings] = useState(false);
   const [form, set_form] = useState<{ event: StoredEvent | null; date: string; key: number } | null>(null);
   const [day, set_day] = useState<string | null>(null);
+  // 그날 일정 창에서 연 상세는 닫으면 그 창으로 돌아간다 (2026-12-12 채채)
+  const [back_day, set_back_day] = useState<string | null>(null);
   const [pref_error, set_pref_error] = useState<{ field: keyof HomePrefs; message: string } | null>(null);
 
   const filtered = useMemo(
@@ -150,8 +155,18 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
       </TopBarSlot>
 
       <div className={styles.top_row}>
-        <RatesCard selected={prefs.value.currencies} on_change={(next) => change_prefs("currencies", next)} save_error={pref_error?.field === "currencies" ? pref_error.message : ""} />
-        <ClockCard timezones={prefs.value.timezones} on_change={(next) => change_prefs("timezones", next)} save_error={pref_error?.field === "timezones" ? pref_error.message : ""} />
+        <RatesCard selected={prefs.value.currencies} on_change={(next) => change_prefs("currencies", next)} save_error={pref_error?.field === "currencies" ? pref_error.message : ""} on_settings={() => set_strip_settings(true)} />
+        <ClockCard timezones={prefs.value.timezones} on_change={(next) => change_prefs("timezones", next)} save_error={pref_error?.field === "timezones" ? pref_error.message : ""} on_settings={() => set_strip_settings(true)} />
+        {strip_settings && (
+          <StripSettingsDialog
+            currencies={prefs.value.currencies}
+            timezones={prefs.value.timezones}
+            on_change_currencies={(next) => change_prefs("currencies", next)}
+            on_change_timezones={(next) => change_prefs("timezones", next)}
+            on_close={() => set_strip_settings(false)}
+            error={pref_error?.message}
+          />
+        )}
       </div>
 
       <div className={styles.middle_row}>
@@ -173,7 +188,7 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           </div>
         </div>
         <div className={styles.side_column}>
-          <UpcomingCard items={upcoming} today={today} status_text={event_status} on_open={open_detail} />
+          <UpcomingCard items={upcoming} today={today} status_text={event_status} on_open={open_detail} all_events={all_shown} originals={events.value} />
           <NotesCard default_country={export_country} author={author} />
         </div>
       </div>
@@ -182,8 +197,14 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
         <DayDialog
           day={day}
           events={shown}
+          originals={filtered}
           on_close={() => set_day(null)}
+          on_create={(date) => {
+            set_day(null);
+            set_form({ event: null, date, key: Date.now() });
+          }}
           on_open={(event) => {
+            set_back_day(day);
             set_day(null);
             open_detail(event);
           }}
@@ -193,12 +214,21 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
         <EventDetailDialog
           key={detail.id}
           event={detail}
-          on_close={() => set_detail(null)}
+          on_close={() => {
+            set_detail(null);
+            if (back_day) set_day(back_day);
+            set_back_day(null);
+          }}
           on_edit={(event) => {
             set_detail(null);
+            set_back_day(null);
             set_form({ event, date: event.start_date, key: Date.now() });
           }}
-          on_deleted={() => set_detail(null)}
+          on_deleted={() => {
+            set_detail(null);
+            if (back_day) set_day(back_day);
+            set_back_day(null);
+          }}
         />
       )}
       {form && (

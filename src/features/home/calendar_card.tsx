@@ -1,11 +1,13 @@
 "use client";
 
 // ① 업무 캘린더 (월간). cursor_test CalendarCard의 막대 배치·+N 표시·날짜 선택 흐름을 E:YUM 스타일로 옮겼다.
+import { PlusGlyph } from "./glyph_icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "../../app/home.module.css";
 import { CountrySelect } from "./country_select";
-import { country_name, type_color_vars } from "./home_constants";
-import { useEventTypeColors, useHomeEvents, useHomePrefs, type StoredEvent } from "./home_store";
+import { country_name, event_type_keys, event_type_label, type_color_vars, type EventTypeId } from "./home_constants";
+import { visible_items } from "./editable_list_select";
+import { HomeStoreError, save_prefs, useEventTypeColors, useHomeEvents, useHomePrefs, type StoredEvent } from "./home_store";
 import { HolidayDialog } from "./holiday_dialog";
 import { holiday_home, holiday_max, holiday_supported, useHolidays, type Holiday } from "./holidays";
 import { build_month_grid, format_date_ko, hidden_count_by_day, layout_week, month_of, parse_date_key, to_date_key, type MonthRef } from "./home_time";
@@ -82,7 +84,8 @@ export function CalendarCard({
   const all_events = useHomeEvents().value;
   // 아직 고른 적이 없으면 일정에 많이 쓰인 국가부터 최대 3곳 (예전에 [해외 공휴일]을 꺼 둔 경우는 없음)
   const saved_countries = useMemo(() => {
-    if (prefs.holiday_countries) return prefs.holiday_countries;
+    // 전에 3곳을 골라 둔 경우도 앞에서부터 최대 개수만 켠다
+    if (prefs.holiday_countries) return prefs.holiday_countries.slice(0, holiday_max);
     if (prefs.hide_foreign_holidays) return [];
     const counts = new Map<string, number>();
     all_events.forEach((event) => {
@@ -91,13 +94,38 @@ export function CalendarCard({
     });
     return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, holiday_max).map(([code]) => code);
   }, [prefs.holiday_countries, prefs.hide_foreign_holidays, all_events]);
-  // 일정 국가를 고른 동안은 그 국가의 공휴일만 보인다 (2026-12-10 담당자 요청: 한 나라 일정을 볼 때 공휴일도 그 나라로).
-  // 저장해 둔 공휴일 국가는 바꾸지 않으므로 국가를 '전체'로 돌리면 원래대로. 공휴일 정보가 없는 국가·한국을 고르면 해외 공휴일 없음
-  const following = country_filter !== "";
-  const foreign_countries = useMemo(
-    () => (following ? (country_filter !== holiday_home && holiday_supported.has(country_filter) ? [country_filter] : []) : saved_countries),
-    [following, country_filter, saved_countries],
+  // 2026-12-12 채채 시안(PopCountry): 일정 국가와 휴일 국가를 따로 고른다 (일정은 전체로 두고 FR 휴일만 켜는 식).
+  // 예전에는 일정 국가를 고르면 휴일도 그 나라로 따라갔다
+  const foreign_countries = saved_countries;
+  // 휴일 칩 후보: 켜 둔 국가 + 일정에 쓰인 국가(공휴일 정보가 있는 곳), 일정에 쓰는 국가가 먼저
+  // 휴일 국가 창에서 ×로 뺀 국가는 일정에 쓰여도 안 보이고, 창에서 넣은 국가는 꺼 둬도 남는다 (2026-12-12 채채)
+  const used_countries = useMemo(
+    () => [...new Set(all_events.map((event) => event.country_code).filter((code): code is string => Boolean(code) && code !== holiday_home && holiday_supported.has(code!)))],
+    [all_events],
   );
+  const holiday_candidates = useMemo(
+    () => [...new Set([...used_countries.filter((code) => !prefs.holiday_chip_hidden.includes(code)), ...prefs.holiday_chip_extra, ...saved_countries])],
+    [used_countries, saved_countries, prefs.holiday_chip_hidden, prefs.holiday_chip_extra],
+  );
+  const [holiday_error, set_holiday_error] = useState("");
+  // 최대 개수 안내는 머리 줄 글자 대신 칩 아래 작은 말풍선으로 잠깐 (2026-12-12 채채)
+  const [holiday_tip, set_holiday_tip] = useState(false);
+  useEffect(() => {
+    if (!holiday_tip) return;
+    const timer = window.setTimeout(() => set_holiday_tip(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [holiday_tip]);
+  const toggle_holiday = (code: string) => {
+    const on = saved_countries.includes(code);
+    if (!on && saved_countries.length >= holiday_max) return set_holiday_tip(true);
+    set_holiday_tip(false);
+    set_holiday_error("");
+    try {
+      save_prefs({ holiday_countries: on ? saved_countries.filter((item) => item !== code) : [...saved_countries, code], hide_foreign_holidays: false });
+    } catch (caught) {
+      set_holiday_error(caught instanceof HomeStoreError ? caught.message : "설정을 저장하지 못했습니다.");
+    }
+  };
   const holidays = useHolidays(years, [holiday_home, ...foreign_countries]);
   const holidays_on = (day: string) => holidays.by_date.get(day) ?? [];
   const [picking_holidays, set_picking_holidays] = useState(false);
@@ -119,40 +147,36 @@ export function CalendarCard({
           {holidays.failed && (
             <span className={styles.holiday_error} title="공휴일 정보를 받아 오지 못했습니다. 인터넷 연결을 확인하거나 잠시 뒤 새로고침해 주세요.">공휴일을 불러오지 못함</span>
           )}
-          {/* 보기 거르기 두 칸 묶음 (배치만, 바탕 없음. 2026-12-10 담당자 요청 — 회색 바탕 묶음은 뺌) */}
+          {/* 일정 국가(드롭다운, 캘린더 일정만 거름) | 휴일 국가(칩 켜고 끄기 + 추가). 한국 휴일은 늘 표시 */}
           <div className={styles.calendar_filters}>
-          {/* '국가 [전체 ▾]'(일정을 국가로 거르는 칸)와 같은 모양: 이름표 + 값 상자 */}
-          <span className={styles.inline_select}>
-          <span aria-hidden="true">해외 공휴일</span>
-          <button
-            ref={holiday_button_ref}
-            type="button"
-            className={styles.holiday_toggle}
-            aria-haspopup="dialog"
-            aria-label={`해외 공휴일 국가 선택 (현재: ${foreign_countries.length ? foreign_countries.map((code) => country_name(code)).join(", ") : "없음"})`}
-            data-on={foreign_countries.length > 0 || undefined}
-            title={
-              following
-                ? `일정 국가를 고른 동안은 그 국가의 공휴일만 표시${foreign_countries.length ? "" : " (이 국가는 공휴일 정보 없음)"}. 눌러서 국가 '전체'일 때 표시할 국가 변경`
-                : foreign_countries.length
-                  ? `해외 공휴일 표시 국가: ${foreign_countries.map((code) => country_name(code)).join(", ")} (눌러서 변경, 한국 공휴일은 늘 표시)`
-                  : "해외 공휴일을 표시할 국가 선택 (한국 공휴일은 늘 표시)"
-            }
-            // 국가를 고른 동안에도 누를 수 있다 (2026-12-10 담당자: 눌리지 않아 고장처럼 보임).
-            // 창에서 바꾸는 것은 저장해 둔 설정(국가 '전체'일 때 표시)이고, 창 안에 그 안내를 보여 준다
-            data-following={following || undefined}
-            onClick={() => set_picking_holidays(true)}
-          >
-            <span className={styles.holiday_toggle_codes}>{foreign_countries.length ? foreign_countries.join("·") : following ? "없음" : "선택"}</span>
-          </button>
-          </span>
-          {picking_holidays && (
-            <HolidayDialog selected={saved_countries} following={following ? country_name(country_filter) : undefined} anchor={holiday_button_ref} on_close={() => set_picking_holidays(false)} />
-          )}
-          <label className={styles.inline_select}>
-            <span>국가</span>
-            <CountrySelect value={country_filter} on_change={on_country_filter} empty_label="전체" only="events" />
-          </label>
+            <label className={styles.inline_select}>
+              <span>일정</span>
+              <CountrySelect value={country_filter} on_change={on_country_filter} empty_label="전체 국가" only="events" />
+            </label>
+            <span className={styles.cal_divider} aria-hidden="true" />
+            <div className={styles.holiday_chips} role="group" aria-label="휴일 표시 국가">
+              <span className={styles.holiday_head_label}>휴일</span>
+              {holiday_tip && <span className={styles.holiday_tip} role="status">휴일은 한국 포함 {holiday_max + 1}곳까지 · 켜 둔 국가를 먼저 끄기</span>}
+              <span className={styles.holiday_chip} data-on="" data-fixed="" title="한국 공휴일은 늘 표시">{holiday_home}</span>
+              {holiday_candidates.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  className={styles.holiday_chip}
+                  aria-pressed={saved_countries.includes(code)}
+                  data-on={saved_countries.includes(code) || undefined}
+                  title={`${country_name(code)} 휴일 ${saved_countries.includes(code) ? "끄기" : "켜기"}`}
+                  onClick={() => toggle_holiday(code)}
+                >
+                  {code}
+                </button>
+              ))}
+              <button ref={holiday_button_ref} type="button" className={styles.holiday_chip_add} aria-haspopup="dialog" aria-label="휴일 국가 편집" title="휴일 국가 넣기·빼기" onClick={() => set_picking_holidays(true)}>
+                <PlusGlyph size={11} />
+              </button>
+            </div>
+            {holiday_error && <span className={styles.holiday_error} role="alert">{holiday_error}</span>}
+            {picking_holidays && <HolidayDialog selected={saved_countries} chips={holiday_candidates} used={used_countries} anchor={holiday_button_ref} on_close={() => set_picking_holidays(false)} />}
           </div>
           <button type="button" className={styles.button_primary_small} onClick={() => on_create(default_day)}>
             {/* '+'는 글자 대신 선 아이콘으로 (글자 '+'는 글꼴마다 굵기·높이가 달라 어긋나 보임, 2026-12-10 담당자 요청 — 깔끔하게) */}
@@ -164,6 +188,21 @@ export function CalendarCard({
         </div>
       </div>
       {status_text && <p className={styles.state_line}>{status_text}</p>}
+      {/* 유형 색 범례 (2026-12-12 채채 시안 HomeV2): 등록 창 목록에 있는 유형 + 해외 휴일 표시 */}
+      <div className={styles.cal_legend} aria-label="일정 유형 색">
+        {visible_items(event_type_keys.map((key) => ({ key })), "other", { hidden: prefs.hidden_event_types, deleted: prefs.deleted_event_types, custom: prefs.custom_event_types, order: prefs.event_type_order }).map((key) => (
+          <span key={key} className={styles.cal_legend_item}>
+            <span className={styles.cal_legend_dot} style={type_color_vars(color_of(key as EventTypeId))} aria-hidden="true" />
+            {event_type_label(key as EventTypeId, prefs.custom_event_types)}
+          </span>
+        ))}
+        {foreign_countries.length > 0 && (
+          <span className={styles.cal_legend_item}>
+            <span className={styles.cal_legend_holiday} aria-hidden="true" />
+            해외 휴일
+          </span>
+        )}
+      </div>
 
       <div ref={calendar_ref} className={styles.calendar} data-weeks={weeks.length} data-compact={compact || undefined} role="table" aria-label={`${month.year}년 ${month.month}월 캘린더`}>
         <div className={styles.calendar_weekdays} role="row">
@@ -212,7 +251,7 @@ export function CalendarCard({
                       </button>
                     )}
                     <button type="button" className={styles.day_add} onClick={() => on_create(day)} aria-label={`${format_date_ko(day)} 일정 등록`} tabIndex={-1}>
-                      +
+                      <PlusGlyph size={11} />
                     </button>
                   </div>
                 );
