@@ -543,8 +543,8 @@ function SheetFrame({ index, html, attach, ...rest }: { index: number; html: str
 // pending: 이미지 창·붙여넣기로 받은 이미지 → 보이는 쪽 가운데에 넣는다
 type PreviewTones = ReadonlyMap<string, "red" | "amber">;
 // 안내는 짧게 (2026-12-13 담당자 요청). 글을 고치는 화면의 이름은 머리줄 단추와 같은 [번역문 수정]
-const move_only_note = "위치 조정 전용 · 글자는 [번역문 수정]";
-const tone_note = "원문과 대조할 곳 · 두 번 누르면 [번역문 수정]의 이 칸으로";
+const move_only_note = "위치 조정 전용 · 글자는 [번역문 검수]";
+const tone_note = "원문과 대조할 곳 · [번역문 검수]에서 확인";
 // 미리보기 틀 안에만 넣는 모양 (인쇄용 문서에는 없다): 고칠 수 있는 줄 위의 글 커서, 대조 색(편집 화면의 칸 색과 같은 빨강·주황 — 자리를 차지하지 않게 테두리 대신 바깥선), 고치는 줄의 점선
 const preview_frame_css =
   '[data-b] :is(p, h1, h2, td, th) { cursor: text; } ' +
@@ -1156,7 +1156,7 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       if (!el || !block || text === null) return stop_edit();
       if (linear_text(el) !== shown_prefix(block) + text) {
         stop_edit();
-        on_note?.("이 줄은 여기서 옮길 수 없습니다 · [번역문 수정]에서");
+        on_note?.("이 줄은 여기서 옮길 수 없습니다 · [번역문 검수]에서");
         return;
       }
       on_note?.(el.closest("[data-tone]") ? tone_note : "");
@@ -3782,7 +3782,8 @@ export function TranslationPane({
                 {/* 편집 화면의 이름은 할 일을 앞에: '서명·직인 넣기 · 문서 미리보기' (2026-12-12 담당자 요청 — '문서 미리보기'가 앞이면 구경만 하는 화면처럼 읽혀
                     서명을 넣는 곳임이 약했음). 들어가 있으면 앞이 초록 이름표 '✓ 서명·직인 N' */}
                 {/* 2026-12-13 담당자 결정: 편집 화면의 단추는 '문서로 돌아가기'만(처음 '문서 미리보기'였다가 같은 날 담당자 결정으로 바꿈 — 미리보기가 첫 화면이라 들어갔다 나오는 구조) — 미리보기가 첫 화면이라 서명·직인을 거기서 바로 보고 넣으므로 앞의 '서명·직인 넣기'·'✓ 서명·직인 N'을 뺌 (위 설명은 그 전 이름의 내력) */}
-                {preview ? "번역문 수정" : "문서로 돌아가기"}
+                {/* 2026-12-13 담당자 결정: 단추 이름 '번역문 수정' → '번역문 검수' (확인하고 고치는 화면 — 저장의 '검수 완료'와 이어짐). 주석·기록의 '번역문 수정'은 이 화면을 가리킨다 */}
+                {preview ? "번역문 검수" : "문서로 돌아가기"}
                 {preview && edit_alert && <span className={styles.edit_alert} data-tone={edit_alert} role="img" aria-label={edit_alert === "red" ? "고칠 곳 있음" : "직접 확인할 곳 있음"} />}
               </button>
               {!preview && tool_note && <span className={styles.tool_note} role="status">{tool_note}</span>}
