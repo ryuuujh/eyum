@@ -262,3 +262,17 @@ test('자체 검토 ③: Folate와 Folic acid는 다른 줄로 둔다 (한 줄�
   assert.equal(nutrient_label('Folate'), '엽산');
   assert.equal(nutrient_label('Folic acid'), 'Folic acid');
 });
+
+test('4차: 목록 자동 채우기와 일반 저장 뒤 번역도 읽은 줄의 저장 시각을 조건으로 쓴다 (늦게 끝난 번역이 되돌린 영어 원문을 덮지 않게)', async () => {
+  // 읽은 뒤 다른 저장이 있었으면(조건에 맞는 줄 0) 번역 줄을 쓰지 않고 false
+  const row = { id: 'p1', cooking_en: KO, caution_en: null, ko_texts: { cooking: { from: '5분 영어', text: '5분', ai: true }, caution: null } as KoTexts };
+  const c = fake_client(false);
+  assert.equal(await save_ko_texts(c, row, [], row.ko_texts, '2026-12-13T13:00:00+00:00'), false);
+  assert.equal(c.calls[0].guard.updated_at, '2026-12-13T13:00:00+00:00');
+  // 두 호출 자리 모두 읽은 줄의 updated_at을 넘긴다 (동시 순서 재현은 격리 DB 시험 pg_late67로 확인)
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/features/products/save.ts', import.meta.url), 'utf8');
+  const calls = [...src.matchAll(/save_ko_texts\(client, [^\n]*/g)].map((m) => m[0]).filter((l) => !l.includes('before?.product.ko_texts') && !l.includes('restored_text'));   // 시연 모드(DB 없음) 두 자리는 뺀다
+  assert.equal(calls.length, 3);   // 일반 저장 · 되돌리기 · 목록
+  for (const l of calls) assert.match(l, /updated_at\)/);
+});

@@ -150,8 +150,17 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
   }
   // 12/11 채채: 조리방법 · 주의 문구 한국어 값 저장 (라벨 탭용). 실패해도 저장은 그대로 (목록 화면에서 빠진 것 다시 채움)
   // 12/13: 저장된 모양(앞뒤 빈칸을 뗀 값)으로 번역 · 대조한다. 입력칸 글 그대로 쓰면 DB 값과 달라 본래 칸을 못 바꾼다
-  await save_ko_texts(client, { id: f.id, cooking_en: r.product.cooking_en ?? null, caution_en: r.product.caution_en ?? null, ko_texts: before?.product.ko_texts ?? null },
-    [f.p.name_ko, f.p.name_en, ...f.comps.map((c) => c.name)].filter((n): n is string => !!n)).catch(() => false);
+  // 12/13 PR #67 4차: 번역 줄은 본문 저장 뒤 DB를 다시 읽은 값(번역 줄 · 저장 시각)을 기준으로 쓴다. 저장 전에 읽은 번역 줄을 기준으로 삼으면
+  // 번역을 기다리는 사이 다른 창의 되돌리기가 되살린 영어 원문 · 한국어 쌍을 옛 줄로 덮는다. 그 사이 다른 저장이 있었으면 쓰지 않는다 (목록에서 다시 채움)
+  const names = [f.p.name_ko, f.p.name_en, ...f.comps.map((c) => c.name)].filter((n): n is string => !!n);
+  if (!client) await save_ko_texts(client, { id: f.id, cooking_en: r.product.cooking_en ?? null, caution_en: r.product.caution_en ?? null, ko_texts: before?.product.ko_texts ?? null }, names).catch(() => false);
+  else {
+    try {
+      const got = await client.from('products').select('id, cooking_en, caution_en, ko_texts, updated_at').eq('id', f.id).maybeSingle();
+      const row = got.error ? null : got.data as { id: string; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null; updated_at: string | null } | null;
+      if (row) await save_ko_texts(client, { ...row, ko_texts: row.ko_texts ?? null }, names, row.ko_texts ?? null, row.updated_at);
+    } catch { /* 번역 줄은 목록을 열 때 다시 채운다 */ }
+  }
   revalidatePath('/products');
   revalidatePath(`/products/${f.code}`);
   return { ok: true, code: f.code };
@@ -495,15 +504,16 @@ export async function fill_missing_ko_texts(token?: string): Promise<number> {
   let client: Awaited<ReturnType<typeof product_editor_db>>;
   try { client = await product_editor_db(token); } catch { return 0; }
   if (!client) return 0;
-  const { data, error } = await client.from('products').select('id, name_ko, name_en, cooking_en, caution_en, ko_texts').neq('status', 'archived');
+  const { data, error } = await client.from('products').select('id, name_ko, name_en, cooking_en, caution_en, ko_texts, updated_at').neq('status', 'archived');
   if (error || !data) return 0;   // 마이그레이션 전(ko_texts 칸 없음)이면 조용히 끝
   let n = 0;
-  for (const row of data as { id: string; name_ko: string | null; name_en: string | null; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null }[]) {
+  for (const row of data as { id: string; name_ko: string | null; name_en: string | null; cooking_en: string | null; caution_en: string | null; ko_texts: KoTexts | null; updated_at?: string | null }[]) {
     const raw = { ...row, ko_texts: row.ko_texts ?? null };
     const empty_old = !row.ko_texts && !row.cooking_en && !row.caution_en;
     if (empty_old) continue;
     if (!needs_ko_fill(raw) && !needs_ko_swap(raw) && row.ko_texts) continue;
-    if (await save_ko_texts(client, raw, [row.name_ko, row.name_en].filter((x): x is string => !!x))) n += 1;
+    // 읽은 뒤 다른 저장(되돌리기 등)이 있었으면 쓰지 않는다: 본문은 같고 번역 줄만 바뀐 저장을 옛 줄로 덮지 않게 (PR #67 4차). 다음에 목록을 열 때 다시 채움
+    if (await save_ko_texts(client, raw, [row.name_ko, row.name_en].filter((x): x is string => !!x), raw.ko_texts, row.updated_at)) n += 1;
   }
   if (n) revalidatePath('/products');
   return n;

@@ -1002,3 +1002,6 @@
 - 새 입력으로 본 것(PGlite, 마이그레이션 72개, 가짜 AI): 영어를 폼으로 저장(본래 칸 한국어 · 통로 value 영어 · 확인 상태 유지), 다른 칸만 고쳐 저장(AI 호출 0), 영어일 때 연 옛 폼으로 번역 뒤 저장(한국어 유지), 한국어를 사람이 고침(그 글이 원문), 줄바꿈 CRLF + 끝 빈칸, 한 칸 한국어 + 한 칸 영어, 한 칸만 AI 실패 뒤 목록에서 다시 채움, 영어 칸 비움, 보관 제품(안 바뀜), 번역 줄 없는 옛 기록으로 되돌리기, 변경 없는 저장 → 모두 기대대로.
 - tests/products_ko_store_1213_test.mts 16건 통과(3건 추가), 제품 시험 536건 중 535(실패 1 = places_1211, 전부터), 규제 · CoA · HOME · 로그인 등 나머지 tests 863건 중 실패 0(건너뜀 68), 라벨 시험 1,086건 통과, tsc 오류 0, eslint 전체 오류 0(경고 2, 전부터), PRODUCT_SAMPLE_MODE=1 next build 통과.
 - 미검증: 브라우저 화면 전부(상세 · 수정 · 엑셀 내려받기 · 되돌리기 안내 창 · 라벨 · 규제 · 서류 화면), 실제 AI 호출, 팀 DB(updated_at 조건 포함), 다른 계정(보기 전용) 로그인 상태에서 목록 열기는 코드로만 확인.
+- PR #67 4차 검토 1건 (12/13 밤, a96968e 위): 고치기 전 pg_late67에서 list · save의 restore_incomplete · both_incomplete 4건 실패(다른 창 완료 뒤 원문이 '4분간 끓이세요.')를 그대로 재현. 고친 뒤 6건 모두 통과(원문 'Boil for 4 minutes.' 유지, 주의 문구는 다시 채울 때 번역). 앞선 pg_saves67 · pg_select67 · pg_overlap67 · 자체 검토 10가지 결과는 전과 같음.
+- tests/products_ko_store_1213_test.mts 17건 통과(1건 추가), 제품 시험 537건 중 536(실패 1 = places_1211, 전부터), tsc 오류 0, eslint(src/features/products · 새 시험) 오류 0, PRODUCT_SAMPLE_MODE=1 next build 통과. develop 46a9666과 가상 병합 충돌 0. 라벨 · 규제 시험은 이번에 다시 돌리지 않음(바뀐 파일이 save.ts뿐).
+- 미검증: 팀 DB(실제 Supabase에서 updated_at 조건), 실제 AI, 브라우저, 실제 두 계정 동시 저장.
