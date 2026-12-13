@@ -36,9 +36,8 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
  if(production) {
   const checked=review_production(product,draft.country,draft.pack,production.input);
   if(JSON.stringify(checked)!==JSON.stringify(production)) throw new Error('생산분 검토 결과 불일치');
-  // 12/3: 제품 관리 값으로 미리 채운 줄(source_fill, 예: 제조원 이름)은 생산분 값이 비어 있을 때 그대로 둔다(apply_production과 같은 규칙).
-  // 2026-12-13: 제조원 줄은 생산분 값이 아니라 배포 설정 값(with_manufacturer)으로 채우므로 이 대조에서 뺀다.
- for(const row of draft.rows) if(row.key!=='manufacturer' && Object.hasOwn(checked.values,row.key) && row.status!=='edited' && row.text!==checked.values[row.key] && !(row.source_fill && !checked.values[row.key])) throw new Error('생산분 표시 문구 불일치');
+  // 12/3: 제품 관리 값으로 미리 채운 줄(source_fill)은 생산분 값이 비어 있을 때 그대로 둔다(apply_production과 같은 규칙). 제조원 줄은 예외(생산분 입력만 씀, 2026-12-13).
+ for(const row of draft.rows) if(Object.hasOwn(checked.values,row.key) && row.status!=='edited' && row.text!==checked.values[row.key] && !(row.key!=='manufacturer' && row.source_fill && !checked.values[row.key])) throw new Error('생산분 표시 문구 불일치');
  }
  // 제품 API 기반 검토와 생산분 입력 검토를 동일 출력 스냅샷에 연결한다.
  const output_review=structuredClone(review), output_evidence=structuredClone(evidence);
@@ -66,7 +65,7 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
 
 // 제품 마스터와 생산분/수출 건은 분리한다. 확인된 입력도 법적 승인으로 승격하지 않는다.
 export type Entry = { value: string; confirmed: boolean };
-// contact: 선택 연락처(전화·이메일 등 자유 입력). 지금은 수출자에만 쓴다(12/7). 없으면 라벨에 넣지 않는다.
+// contact: 선택 연락처(전화·이메일 등 자유 입력). 지금은 [제조원 (선택)](저장 칸 exporter)에만 쓴다(12/7). 없으면 라벨에 넣지 않는다.
 export type Party = { name: Entry; address: Entry; country: string; contact?: string };
 // 2026-12-10(최유진, 담당자 결정): 저장된 사업자 목록(재사용)을 없애 saved_id·saved_fp·saved_role 표시도 뺐다. 예전 저장본에 남아 있어도 읽을 때 쓰지 않는다.
 export type LocalParty = Party & { role: string };
@@ -82,7 +81,7 @@ export type ProductionInput = {
  // 12/7: 로트 번호 표시 여부. 없거나 true면 입력·표시(기본), false면 입력하지 않고 라벨에도 넣지 않는다(국가·품목별 표시 의무 확인은 별도).
  lot_enabled?: boolean;
  // 12/9(발견 사항 59): 싱가포르에서 별도 LOT를 표시하지 않을 때, 제품 포장에 LOT 식별 표시(배치 번호·생산 코드·제조 공장과 생산 로트를 추적할 수 있는 날짜 표시 등)가 이미 인쇄되어 있다는 사용자 확인. 이 확인 없이는 LOT 생략 불가(2026-01-30부터).
- lot_alternative?: boolean;
+ lot_alternative?: boolean;   // 2026-12-13부터 쓰지 않음(예전 저장본 호환용 필드, 읽지 않음) — output_checks.sg_lot_printed
  // 2026-12-10(최유진, 2단계): 출력 전 사람이 확인한 항목(services/output_checks.ts의 id → 체크 여부). 포장별로 저장하고 다른 포장으로 이어받지 않는다.
  // 2026-12-10(최유진, 4단계 후속): na_instructions·na_storage = 비어 있는 조건부 항목(조리 방법, 외박스 보관 방법)이 이 제품·포장에 해당 없음 → 라벨에서 줄을 뺀다.
  // 2026-12-10(최유진, 레퍼런스 대조): fr_date_ddm·fr_date_dlc = 담당자가 고른 프랑스 기한 종류(EU 제24조). 고르기 전에는 FR 기한 줄을 만들지 않는다.
@@ -130,7 +129,9 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
  // 2026-12-10(레퍼런스 대조): FR 기한 줄은 EU 기한 종류를 고른 뒤에만 나오므로(review_production) LOT 생략도 그때만 허용한다(R412-4·2011/91/EU 제5조).
  const fr_kind=(input.output_checks?.fr_date_ddm===true)!==(input.output_checks?.fr_date_dlc===true);   // 2026-12-12(PR #59 리뷰 ①): 정확히 하나를 골랐을 때만
  const fr_ok=country==='fr'&&fr_kind&&valid_date(e)&&order_ok&&type_ok&&type_matches;
- const sg_ok=country==='sg'&&(today<sg_lot_mandatory_from||input.lot_alternative===true);
+ // 2026-12-13(담당자 결정): SG 생략 조건 확인은 입력 화면 체크박스(lot_alternative)에서 라벨 LOT 줄 [확인](output_checks.sg_lot_printed)으로 옮겼다.
+ //  예전 저장본의 lot_alternative는 읽지 않는다 — LOT 줄 [확인]에서 다시 확인해야 생략된다(확인 없이 생략되는 일 방지).
+ const sg_ok=country==='sg'&&(today<sg_lot_mandatory_from||input.output_checks?.sg_lot_printed===true);
  return fr_ok||sg_ok?null:lot_omit_reason(country);
 }
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
@@ -172,11 +173,15 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  // S2-B: 제조원 이름은 제품 관리 확인값만 사용한다. 제품 관리에서 확인되지 않았으면 라벨에서 대신 확정하지 않는다.
  // 2026-12-12(담당자 결정): 제조원은 두 나라 모두 법정 필수가 아니다
  // (SG 식품규정 5(4)(e) — 수입 식품은 현지 수입자·유통업자·대리인과 원산지, 제조원은 국내 생산 식품만 / FR EU 1169/2011 제9조 제1항 (h)·제8조 — 책임사업자).
- // 입력 칸도 없으므로 라벨에 넣지 않는다: 값·검토 사유를 만들지 않고, 미리보기·출력에서 줄을 뺀다(label_workspace hidden_rows, saved_retail_labels).
- values.manufacturer='';
- // 12/7: 수출자 연락처(선택)는 이름·주소가 라벨에 쓰일 때만 한 줄 덧붙인다(연락처만으로 수출자 줄을 만들지 않음).
- const exporter_base=party_text(snapshot.exporter),contact=snapshot.exporter?.contact?.trim()??'';
- put('exporter',exporter_base&&contact?`${exporter_base}\n${country==='fr'?'Contact : ':'Contact: '}${contact}`:exporter_base,'수출자 이름·주소 확인 필요');
+ // 2026-12-13(담당자 결정): 혜윰은 수출자 = 제조원이다. 예전 [수출자 (선택)] 입력 칸을 [제조원 (선택)]으로 바꾸고(저장 칸은 exporter 그대로),
+ //  그 값을 제조원 줄(Fabricant·Manufacturer, 원산지 아래)에 낸다. 수출자 줄은 더 채우지 않는다. 비어 있으면 줄을 뺀다(review_display.optional_row_keys).
+ //  배포 설정(LABEL_MANUFACTURER)으로 4종에 자동으로 넣던 방식과 제품 관리 제조원 이름 미리 채우기는 없앴다.
+ //  FR은 주소 끝의 영문 국가명만 원산지 줄과 같은 프랑스어로 바꾼다(", Republic of Korea" → ", Corée du Sud").
+ // 12/7: 연락처(선택)는 이름·주소가 라벨에 쓰일 때만 한 줄 덧붙인다(연락처만으로 줄을 만들지 않음).
+ const maker_raw=party_text(snapshot.exporter),maker_base=country==='fr'?maker_raw.replace(/,\s*Republic of Korea$/i,', Corée du Sud'):maker_raw,contact=snapshot.exporter?.contact?.trim()??'';
+ values.manufacturer=maker_base&&contact?`${maker_base}\n${country==='fr'?'Contact : ':'Contact: '}${contact}`:maker_base;
+ if(snapshot.exporter&&!values.manufacturer)reasons.push('제조원 이름·주소 확인 필요');   // 선택 항목: 체크하지 않았으면 사유 없음
+ values.exporter='';
  const eligible=(p:Party|null)=>eligible_local_party(country,p);
  const roles=operator_roles[country] as readonly string[];
  // 2026-12-11(담당자 결정): 현지 사업자는 한 곳만 입력한다(production_form). 예전에 여러 명이 저장됐어도 화면에 보이는 첫 한 곳만 표시한다.
@@ -224,26 +229,12 @@ export function apply_production(draft:LabelDraft, production?:ProductionReview)
  const rows=draft.rows.map(row=>{
   if(!keys.has(row.key)||row.status==='edited')return row;
   const value=production?.values[row.key]??'';
-  if(!value&&row.source_fill)return row;
+  if(!value&&row.source_fill&&row.key!=='manufacturer')return row;   // 2026-12-13: 제조원은 생산분 입력([제조원 (선택)])만 쓴다
   return {...row,text:value,meaning:null,status:value?'candidate' as const:'pending' as const,reason:production?'생산분·사업자 입력 기반 검토 후보 · 현지 표시 형식 및 법적 책임 확인 필요':'라벨 필수 사항 입력 필요'};
  });
  const next:LabelDraft={...draft,rows};
  if(production)next.production_signature=production.signature;else delete next.production_signature;
  return next;
-}
-// 2026-12-13(담당자 결정): 라벨 4종(FR·SG × 개별포장·외박스) 모두 원산지 아래에 혜윰 제조원 줄을 넣는다(회사 기존 영문 라벨의 Manufacturer Information과 같은 값).
-//  제조원은 두 나라 모두 법정 필수가 아니다(12/12 확인 — 선택 정보). 값은 저장소(공개)에 두지 않고 서버 환경변수 LABEL_MANUFACTURER에서 읽어
-//  라벨 화면(app/labels/page.tsx)이 넘긴다. 없으면 지금처럼 줄을 숨긴다. 생산분 입력(review_production)과는 별개 값이라 생산분 검토 결과에는 넣지 않는다.
-//  FR은 끝의 영문 국가명만 FR 원산지 줄과 같은 프랑스어로 바꾼다(", Republic of Korea" → ", Corée du Sud"). 주소의 로마자 표기는 그대로다.
-export function manufacturer_text(raw:string|null|undefined, country:LabelCountry):string {
- const t=(raw??'').replace(/\s+/g,' ').trim().slice(0,300);
- if(!t)return '';
- return country==='fr'?t.replace(/,\s*Republic of Korea$/i,', Corée du Sud'):t;
-}
-/** 제조원 줄을 채운다. 직접 고친 줄은 그대로 두고, 값이 없으면 초안을 바꾸지 않는다. */
-export function with_manufacturer(draft:LabelDraft, line:string):LabelDraft {
- if(!line)return draft;
- return {...draft,rows:draft.rows.map(row=>row.key==='manufacturer'&&row.status!=='edited'?{...row,text:line,meaning:'제조원: 혜윰(영문 주소)',status:'candidate' as const,reason:'혜윰 제조원(배포 설정) · 제조원은 법정 필수 아님'}:row)};
 }
 export function attach_production(draft:LabelDraft, production:ProductionReview):LabelDraft {
  if(draft.edited||draft.source_signature!==production.source_signature||draft.country!==production.input.country||draft.pack!==production.input.pack||JSON.parse(draft.key)[0]!==production.input.product_id)throw new Error('생산분 초안 불일치 또는 수정본 덮어쓰기 금지');

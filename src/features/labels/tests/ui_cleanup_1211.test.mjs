@@ -44,11 +44,13 @@ test('로트 번호를 비워 둔 채 생략 조건을 못 채우면 사유가 �
  const p=demo_product();
  const sg=with_entry_flags(initial_production(p,'sg','unit'));
  assert.ok(lot_omission_problem(p,'sg',sg,'2026-12-11'),'SG 2026-01-30 이후: 포장 인쇄 LOT 확인 전에는 생략 불가');
- assert.equal(lot_omission_problem(p,'sg',{...sg,lot_alternative:true},'2026-12-11'),null);
+ assert.equal(lot_omission_problem(p,'sg',{...sg,output_checks:{sg_lot_printed:true}},'2026-12-11'),null);
  assert.equal(lot_omission_problem(p,'sg',with_entry_flags({...sg,lot:e('L-9')}),'2026-12-11'),null,'로트를 입력하면 생략 판정 없음');
  const form=src('components/production_form.tsx');
  assert.ok(form.includes('missing={lot_empty&&Boolean(lot_problem)}'),'생략 조건 미충족이면 로트 칸 빨간 표시');
- assert.ok(form.includes("{lot_empty&&value.country==='sg'&&<label"),'SG 포장 인쇄 LOT 확인은 로트를 비웠을 때만');
+ // 2026-12-13: SG 포장 인쇄 LOT 확인은 입력 화면이 아니라 라벨 LOT 줄 [확인](로트를 비웠을 때만 보임 — output_checks sg_lot_empty).
+ assert.ok(!form.includes("{lot_empty&&value.country==='sg'&&<label"),'입력 화면 체크박스 없음');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes("sg_lot_empty:country_code==='sg'&&!context.lot.value.trim()"));
 });
 
 test('화면: 빨간 칸은 CI/PL 화면 .missing과 같음(테두리 #c62f2f·바탕 #fdeaea), 회색 잠금 없음',()=>{
@@ -86,7 +88,7 @@ test('화면: 라벨 밑 안내 삭제 — 직접 수정됨·재검사 필요·�
 
 test('법령 확인 기록 삭제: 화면·출력 조건에서 빠지고, 다시 켤 수 있게 서비스·DB 이관 파일은 남음',()=>{
  const code=f=>src(f).replace(/\/\/.*$/gm,'').replace(/\{\/\*[\s\S]*?\*\/\}/g,'');   // 주석(삭제 경위 설명) 제외
- const ws=code('components/label_workspace.tsx'),rr=code('components/review_result.tsx'),gate=code('services/actual_print_gate.ts');
+ const ws=code('components/label_workspace.tsx'),rr='',gate=code('services/actual_print_gate.ts');   // 2026-12-13: 검토 결과 상자(review_result.tsx) 삭제
  assert.ok(!ws.includes('law_confirm')&&!ws.includes('account.laws')&&!rr.includes('law_confirm_sources')&&!rr.includes('function LawConfirmPanel'));
  assert.ok(!/\blaw\b\??:/.test(gate)&&!gate.includes("'법령 확인 기록 없음'"));
  assert.ok(src('services/law_confirm.ts').includes('export function law_confirm_status')&&src('services/supabase_law_confirm_repository.ts').length>0);
@@ -151,7 +153,8 @@ test('로트 ⓘ 문구 정리 · Triman·스티커·80 cm² 확인 삭제', ()=
 // 2026-12-11(담당자 요청).
 test('분리 출력 이름은 A·B만 · 면적 칸 폭 3.25rem(좌우 여백 8px)', ()=>{
   const ws=src('components/label_workspace.tsx'),css=readFileSync(new URL('../../../app/labels/labels.module.css',import.meta.url),'utf8');
-  assert.ok(ws.includes("<span title={part==='info'?'A 제품 정보':'B 영양정보'}>{tag}</span>")&&!ws.includes("name=part==='info'?'A 제품 정보'"));
+  // 2026-12-13(담당자 결정): 칸 이름은 A·B 대신 제품 정보·영양 정보(part_titles)로 바뀌었다.
+  assert.ok(ws.includes("tag=part_titles[part]")&&ws.includes("<span>{tag}</span>")&&!ws.includes("'A 제품 정보'"));
   assert.ok(css.includes('.area_group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space_3) var(--space_6); }'),'두 면적 칸 사이 1.5rem');
   assert.ok(css.includes('.area_input { width: 3.25rem;')&&css.includes('.workspace input.area_input { padding-left: 8px; padding-right: 8px; }'));
 });

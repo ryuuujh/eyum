@@ -77,12 +77,13 @@ test('3 완제품 제조국: North Korea·French Polynesia·American Samoa 등�
 // ───── 4. 포장별 LOT 실물 확인 ─────
 test('4 SG: 개별포장의 "LOT 식별 표시 인쇄" 확인은 외박스로 이어받지 않고 새로 받는다(생산분·날짜는 이어받음)',()=>{
  const product0={source:{item_id:'fixture'},date_type:'소비기한'};
- const unit={...ensure_ids(initial_production(product0,'sg','unit'),s=>s+'-fixture'),lot_alternative:true};
+ const unit={...ensure_ids(initial_production(product0,'sg','unit'),s=>s+'-fixture'),output_checks:{sg_lot_printed:true}};
  const outer=snapshot_on_switch({unit},{},'unit','outer','outer').outer;
- assert.equal(outer.lot_alternative,undefined);assert.equal(outer.batch_id,unit.batch_id,'생산분 식별자는 이어받음');assert.equal(carry_production(unit,'outer').lot_alternative,undefined);
+ // 2026-12-13: 확인 위치가 라벨 LOT 줄 [확인](output_checks.sg_lot_printed)으로 바뀌었고, 포장별 확인(pack_specific_checks)이라 여전히 이어받지 않는다.
+ assert.equal(outer.output_checks?.sg_lot_printed,undefined);assert.equal(outer.batch_id,unit.batch_id,'생산분 식별자는 이어받음');assert.equal(carry_production(unit,'outer').output_checks?.sg_lot_printed,undefined);
  assert.equal(lot_omission_problem(product0,'sg',unit,'2026-12-10'),null);
  assert.ok(lot_omission_problem(product0,'sg',outer,'2026-12-10'),'외박스는 별도 확인 전까지 경고');
- assert.equal(lot_omission_problem(product0,'sg',{...outer,lot_alternative:true},'2026-12-10'),null,'외박스에서 직접 확인하면 해소');
+ assert.equal(lot_omission_problem(product0,'sg',{...outer,output_checks:{sg_lot_printed:true}},'2026-12-10'),null,'외박스에서 직접 확인하면 해소');
 });
 // ───── 5. 팀원에서 해제된 계정의 기존 공유 결과 ─────
 test('5 SQL·모의 DB: 임시저장은 본인 규칙, 결과 저장본은 작성자 본인도 "현재 팀원"일 때만 조회·삭제(팀원 해제 후 접근 불가), 팀원끼리 다른 작성자의 결과 수정·삭제는 유지',async()=>{

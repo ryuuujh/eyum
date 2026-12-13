@@ -73,7 +73,7 @@ test('제조원 이름은 제품 관리 확인값만 사용',()=>{
  const q=product(with_master());assert.equal(product_manufacturer_name(q),'Demo Maker');
  const i=with_product_terms({...base(q),manufacturer:party('TH','Other name')},q);
  assert.equal(i.manufacturer.name.value,'Demo Maker');
- // 2026-12-12(담당자 결정): 제조원은 두 나라 모두 라벨에 넣지 않는다(법정 필수 아님·입력 칸 없음) — 확인값이 있어도 값·사유 없음.
+ // 2026-12-12·13(담당자 결정): 제조원 줄은 [제조원 (선택)] 입력(저장 칸 exporter)으로만 채운다 — 예전 제조원 입력·제품 관리 확인값은 쓰지 않고, 체크하지 않았으면 사유도 없다.
  for(const c of ['fr','sg']){const r=review_production(q,c,'unit',{...i,country:c});assert.equal(r.values.manufacturer,'');assert.ok(!r.reasons.some(x=>x.includes('제조원')),r.reasons.join('|'));}
 });
 

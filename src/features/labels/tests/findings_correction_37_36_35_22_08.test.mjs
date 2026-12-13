@@ -220,7 +220,7 @@ test('08·09 사유 분류: 면적 입력 오류·가로/세로 초과·워터�
  const r=check_exact_fit(m).reasons,area=r.filter(is_area_reason),non=r.filter(x=>!is_area_reason(x));
  assert.equal(area.length,3,'가로·세로·워터마크');assert.equal(non.length,2,'글꼴·글자 높이');assert.ok(non.some(x=>x.includes('글꼴'))&&non.some(x=>x.includes('x-height')));
  assert.equal(is_area_reason(validate_exact_area('','10').reason),true);assert.equal(is_area_reason(validate_exact_area('abc','10').reason),true);
- assert.equal(is_area_reason('영양정보 줄이 없어 B(영양정보)를 만들 수 없어요.'),false);assert.equal(is_area_reason('출력 준비 중 오류가 발생했습니다.'),false);
+ assert.equal(is_area_reason('영양정보 줄이 없어 영양 정보 라벨을 만들 수 없어요.'),false);assert.equal(is_area_reason('출력 준비 중 오류가 발생했습니다.'),false);
 });
 test('08·09 화면 연결(소스 검사 — 실제 UI·브라우저 측정 검증 아님): 실패 안내는 대상별 기록에 저장해 부착 면적 입력 옆(합본·A·B)에 보이고, 성공 때만 그 대상 기록을 지우며, 성공 메시지는 "준비"일 뿐 측정·부착 검증으로 쓰지 않는다',()=>{
  const ws=src('components/label_workspace.tsx'),fn=ws.slice(ws.indexOf('async function export_pdf_exact'),ws.indexOf('// 12/8(34)'));

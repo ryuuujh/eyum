@@ -44,10 +44,12 @@ export type ActualPrintGate = { allowed: boolean; blockers: string[]; notes: str
 // 2026-12-10(최유진, 3단계): 시트가 "확인 필요" 자리표시([À vérifier]·[Confirmation required])로 그리는 빈 줄·빈 영양 수치의 항목명.
 // label_sheet와 같은 규칙(선택 문구·후보 상태의 빈 알레르기 줄은 시트에서 숨김, 영양 줄은 표가 있으면 표의 빈 칸)을 쓴다. 최종 저장 차단 사유에 없는 빈 줄(제조원·수출자·조건부 항목 등)도 실제 부착용에서는 막는다.
 // 인쇄 직전에는 출력 복사본의 표식(label_exact_pdf.pending_places)으로 한 번 더 막는다.
-export function placeholder_rows(rows: { key: string; text: string; status?: string; label_ko: string }[] | undefined, nutrition: { rows: { ko: string; value: string | null }[] } | null | undefined): string[] {
+export function placeholder_rows(rows: { key: string; text: string; status?: string; label_ko: string }[] | undefined, nutrition: { rows: { ko: string; value: string | null }[] } | null | undefined, country?: 'fr' | 'sg'): string[] {
   const out: string[] = [];
+  // 2026-12-13(담당자 결정): FR은 원재료 줄이 있으면 빈 알레르기 줄을 시트에 자리표시로 그리지 않는다(label_sheet allergen_tail과 같은 규칙). SG는 예전처럼 별도 줄.
+  const has_ingredients = country === 'fr' && (rows ?? []).some(r => r.key === 'ingredients');
   for (const r of rows ?? []) {
-    if (r.text.trim() || optional_row_keys.includes(r.key) || (r.key === 'allergens' && r.status === 'candidate')) continue;
+    if (r.text.trim() || optional_row_keys.includes(r.key) || (r.key === 'allergens' && (r.status === 'candidate' || has_ingredients))) continue;
     if (r.key === 'nutrition' && nutrition) { const empty = nutrition.rows.filter(n => n.value == null).map(n => n.ko); if (empty.length) out.push(`${r.label_ko}(${empty.join('·')})`); continue; }
     out.push(r.label_ko);
   }

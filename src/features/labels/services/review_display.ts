@@ -55,7 +55,8 @@ export const product_value_keys = ['net_weight', 'count', 'unit_quantity', 'gros
 export const form_row_keys = ['production_date', 'expiry_date', 'lot', 'origin', 'manufacturer', 'exporter', 'importer', 'operator', 'nutrition'];
 // 국가·품목별 표시 의무가 확인되지 않아 모든 제품에 강제하지 않는 선택 문구.
 // 2026-12-10 최유진(3단계): 수출자도 입력 화면에서 "(선택)"이고 두 나라 모두 필수 표시 항목이 아니다(FR 제9조 제1항 (h)·SG 5(4)(e)는 식품사업자·현지 수입자) → 비어 있으면 라벨에서 줄을 뺀다(자리표시로 인쇄하지 않음).
-export const optional_row_keys = ['precaution', 'exporter'];
+// 2026-12-13(담당자 결정): 제조원도 [제조원 (선택)] 입력 칸에서 넣을 때만 라벨에 나온다(법정 필수 아님) → 비어 있으면 줄을 뺀다. 수출자 줄은 더 채우지 않는다.
+export const optional_row_keys = ['precaution', 'exporter', 'manufacturer'];
 // 미리보기에서 수입자·책임사업자를 한 줄로 합치는지. 같은 사업자면 합친다(12/3 PM).
 // 2026-12-11(최유진, 담당자 결정): 둘 다 비어 있을 때도 "Importateur / Opérateur responsable: [À vérifier]" 한 줄.
 // 법정 표시는 책임 식품사업자 한 곳(EU 1169/2011 제8조 제1항·제9조 제1항 (h): EU 밖 제조면 EU 수입자 / SG 식품규정 5(4)(e): 현지 수입자·유통업자·대리인)이라 빈 자리표시 두 줄은 불필요.
@@ -64,7 +65,7 @@ export const local_rows_merged = (importer?: { text: string }, operator?: { text
 // 생산분 검토 사유가 가리키는 라벨 필수 사항 영역. 그 영역에 빨간 칸이 있으면 같은 원인이라 반복하지 않는다.
 type Area = 'date' | 'lot' | 'party' | 'exporter' | 'other';
 export function production_area(reason: string): Area {
-  if (/수출자/.test(reason)) return 'exporter';
+  if (/수출자|제조원/.test(reason)) return 'exporter';   // 2026-12-13: 선택 입력 칸 이름이 제조원
   // 2026-12-10(레퍼런스 대조): FR 기한 종류 미선택은 출력 전 확인 사유(output_check_problems)가 같은 원인을 이미 보여 준다 → 한 번만 보이게 일반 안내로 분류.
   if (/^프랑스 기한 종류/.test(reason)) return 'other';
   // 12/9(59): LOT 생략 불가 사유는 문구에 "기한"이 들어가도 기한 빈칸(빨간 칸)과 같은 원인이 아니므로 로트 영역으로 분류해 항상 표시한다.
@@ -77,7 +78,7 @@ export function production_area(reason: string): Area {
 // 12/3 박진혁: 라벨 필수 사항의 명확한 입력 오류(빈칸 말고 값이 틀린 것). 라벨 검토 결과 "라벨 필수 사항 확인 필요"와 [저장] 제한이 같은 기준을 쓴다.
 // 빨간 칸(빈 필수 칸)이 있는 영역의 사유는 같은 원인이라 빼고, 선택 항목인 수출자는 입력했을 때만, 일반 안내·제조원 주소 사유(other)는 오류로 보지 않는다.
 export function production_input_errors(missing_inputs: string[], production_reasons: string[], exporter_entered = false): string[] {
-  const red = { date: missing_inputs.some(m => m === '제조일' || m === '기한'), lot: missing_inputs.includes('로트 번호'), party: missing_inputs.some(m => m.startsWith('현지 사업자')), exporter: missing_inputs.some(m => m.startsWith('수출자')) };
+  const red = { date: missing_inputs.some(m => m === '제조일' || m === '기한'), lot: missing_inputs.includes('로트 번호'), party: missing_inputs.some(m => m.startsWith('현지 사업자')), exporter: missing_inputs.some(m => m.startsWith('제조원')) };
   return production_reasons.filter(r => { const a = production_area(r); return !(a === 'other' || red[a] || (a === 'exporter' && !exporter_entered)); });
 }
 export function label_review_result(input: {
@@ -209,9 +210,8 @@ export function production_summary(input: ProductionInput, review?: ProductionRe
   const state = (entry: { value: string; confirmed: boolean }) => !entry.value.trim() ? '미입력' : entry.confirmed ? '확인됨' : '확인 전';
   // 2026-12-11: 목록 방식은 첫 한 곳만 쓴다(0 또는 1명). 예전 단일 입력(importer·operator)은 그대로 센다.
   const parties = Math.min((input.local_parties ?? []).length, 1) + (input.local_parties?.length ? 0 : [input.importer, input.operator].filter(Boolean).length);
-  const address = input.manufacturer ? state(input.manufacturer.address) : '미입력';
-  const items = [`제조일 ${input.manufactured_enabled===false?'미입력':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 주소 ${address}`];
-  if (input.exporter) items.push('수출자 입력됨');
+  // 2026-12-13: 제조원은 [제조원 (선택)] 입력(저장 칸 exporter)으로만 라벨에 나온다.
+  const items = [`제조일 ${input.manufactured_enabled===false?'미입력':state(input.manufactured_at)}`, `실제 기한 ${state(input.expiry_at)}`, `LOT ${state(input.lot)}`, `현지 사업자 ${parties}명`, `제조원 ${input.exporter ? '입력됨' : '미입력'}`];
   if (review) items.push(`검토 사항 ${review.reasons.length}건`);
   return items;
 }

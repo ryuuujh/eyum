@@ -11,7 +11,7 @@ import { conditional_row_keys } from './review_display.ts';
 // 2026-12-11(최유진, 담당자 요청): Triman·Info-tri 포장 표시(fr_triman — 포장 인쇄물이라 라벨에서 만들지 않음), 스티커가 기존 표시를 가리지 않음(sticker_no_cover — 라벨 출력에서 확인할 일 아님),
 //  가장 큰 면 80 cm² 미만(fr_small_pack — 혜윰 포장에 해당 없음, FR 글자 높이는 늘 1.2 mm)을 뺐다. 예전 저장본에 남은 이 키는 읽어도 쓰지 않는다.
 export type OutputCheckId = 'compound_ingredients' | 'sg_nip_not_required' | 'sg_nip_duty_none' | 'sg_nip_duty_yes' | 'sg_date_mark' | 'na_instructions' | 'na_storage' | 'sg_allergen_list' | 'fr_allergen_emphasis' | 'fr_primary_origin'
-  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims' | 'organic_terms';
+  | 'food_name' | 'fr_date_ddm' | 'fr_date_dlc' | 'fr_quid' | 'fr_quick_frozen' | 'additive_statements' | 'sg_added_water' | 'sg_ingredient_names' | 'fr_ingredient_names' | 'gluten_free_claim' | 'sg_drained_weight' | 'sg_prohibited_claims' | 'fr_prohibited_claims' | 'organic_terms' | 'sg_lot_printed';
 // group = 같은 묶음 안에서 하나만 고르는 항목(라디오). 필수 묶음은 하나를 골라야 통과한다.
 // note: 설명(label)을 짧게 두고 세부 예외는 근거 아래 작은 글씨로 보인다(2026-12-12, SG 넣은 물).
 // quiet = 선택 확인이지만 줄 옆 표시에서 "선택 n"으로 세지 않는다(하지 않아도 끝난 상태인 확인: SG 영양정보 패널 빼기).
@@ -21,7 +21,8 @@ export type OutputCheck = { id: OutputCheckId; title: string; label: string; bas
 // gluten_free_claim = 제품명(등록 영문·한글명, 미리보기 제품명 줄)에 글루텐 프리 표시(gluten·글루텐·"GF")가 있음 → 글루텐 프리 표시 요건 확인을 보인다.
 // sg_nip_duty_none = 담당자가 SG 영양정보 패널 "표시 의무 없음"을 골랐음 → 이때만 "영양정보 패널 빼기" 확인을 보인다.
 // storage_conditional = 개별포장 보관 방법이 조건부인지(storage_is_conditional). 외박스는 늘 조건부.
-export type OutputCheckContext = { sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean; storage_conditional?: boolean; organic?: boolean };
+// sg_lot_empty = SG 로트 번호 칸이 비어 있음 → LOT 줄 [확인]에 "포장에 LOT 식별 표시가 이미 인쇄되어 있음"을 보인다(2026-12-13).
+export type OutputCheckContext = { sg_lot_empty?: boolean; sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean; storage_conditional?: boolean; organic?: boolean };
 // 2026-12-13(담당자 결정): 원재료(하위 원재료 포함)에 유기농 표기(유기농·organic·biologique 또는 유기 표시)가 있으면 유기 인증 확인을 보인다. inorganic·organic acid(유기산)는 유기농 표기가 아니므로 제외.
 type OrganicItem = { name: string; name_en?: string | null; origin?: string | null; is_organic?: boolean; children: OrganicItem[] };
 export function has_organic(components: { ingredients: OrganicItem[] }[]): boolean {
@@ -233,12 +234,12 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
   // 2026-12-13(담당자 요청): SG 알레르기 줄 [확인] — 식품규정 5(4)(ea) 8개 항목에 포함되는 원재료가 있으면 별도 기재.
   // 원문 확인: SSO 식품규정 5(4)(ea)·(b)(vii) · SFA 라벨 가이드(2025-11) (A)3 Table 2·"Contains" statement. 연체동물은 Table 2에 따라 (iv) 어류에 포함.
   // 2026-12-13(담당자 요청): 설명을 쉬운 말로 바꾸고 8개 항목을 접지 않고 본문에 늘 보이게 했다(note에는 표기 예만).
-  // 같은 날 담당자 결정: 별도 "Contains" 줄을 없애고 원재료 줄 안에서 굵게·밑줄로 표시한다(5(4)(ea)는 표시만 요구, 문구 형식 지정 없음).
+  // 같은 날 담당자 결정: SG는 별도 알레르기 줄("Contains:")을 그대로 둔다(원재료 줄 안 강조·한 줄 합치기는 FR만).
   if (country === 'sg') out.push({ id: 'sg_allergen_list', title: '과민반응 식품 표시 확인', required: true,
     label: '원재료 중 아래 8개 항목(밀·대두·우유 등)에 해당하는 것이 있으면'
       + ' · 원재료 줄: 무엇인지 알 수 있는 이름으로 적혀 있는지 확인(예: 땅콩기름은 "vegetable oil"이 아니라 "peanut oil", 대두 추출물은 "seasoning"이 아니라 "soybean extract")'
-      + ' · 원재료 줄에서 그 알레르기 이름이 굵게·밑줄로 강조됐는지 확인(앱이 강조한 이름이 맞는지)'
-      + ' · 교차오염(같은 시설 등)은 원재료 줄 끝의 "May contain"으로만 표시'
+      + ' · Contains 줄: 그 알레르기 이름이 원재료 줄 바로 뒤에 적혀 있는지 확인(예: "Contains: soybean.")'
+      + ' · 교차오염(같은 시설 등)은 Contains가 아니라 "May contain"으로만 표시'
       + ' · (i) 글루텐 함유 곡류: 밀·호밀·보리·귀리·스펠트와 그 교배종·가공품'
       + ' · (ii) 갑각류·그 가공품: 가재·새우·바닷가재·게'
       + ' · (iii) 알류·그 가공품: 닭·오리·칠면조·메추리·거위 등의 알'
@@ -280,14 +281,24 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       ? '감미료: 제품명에 "avec édulcorant(s)" 기재(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐: E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" 기재 · 폴리올 10% 초과: "Une consommation excessive peut avoir des effets laxatifs." 기재 · 보호 가스 포장: "conditionné sous atmosphère protectrice" 기재 · 색소 E110·E104·E122·E129·E102·E124: "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" 기재 · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III 다른 항목: 해당 원문 문구 기재'
       : '타르트라진: 원재료 줄에 "tartrazine" 또는 "colour (102)"로 기재 · 아스파탐: "Phenylketonurics: Contains phenylalanine" 기재 · 로열젤리: 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS." 기재 · 지정 감미료 음료·과일 통조림: 어린이 섭취 권고 문구 기재',
     basis: country === 'fr' ? 'EU 1169/2011 부속서 III · 규칙 1333/2008 부속서 V' : '싱가포르 식품규정 5(4)(c)·(f) · 151A · SFA 라벨 가이드 (C)3·7' });
+  // 2026-12-13(담당자 결정): SG 로트 번호를 비웠을 때 입력 화면 체크박스 대신 라벨의 LOT 줄 [확인]에서 생략 조건을 확인한다.
+  //  원문(싱가포르 식품규정 5(4)(da), 2026-01-30부터): 제조 공장과 생산 로트를 식별하는 표시(lot identification)가 있어야 한다.
+  //  체크하면 빈 LOT 줄이 라벨에서 빠지고(label_workspace hidden_rows), 체크 전에는 빈 LOT 줄이 자리표시로 남아 출력·최종 저장이 막힌다(label_output.lot_omission_problem).
+  //  로트 번호를 넣거나 이 확인을 체크해야 하므로 필수 확인(줄 옆 빨간 [확인])으로 보이되, 차단 사유 문장은 lot_omission_problem 하나로만 낸다(output_check_problems에서 제외, 중복 사유 방지).
+  if (country === 'sg' && ctx.sg_lot_empty) out.push({ id: 'sg_lot_printed', title: 'LOT 식별 표시 생략', required: true,
+    label: '제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 체크 시 빈 LOT 줄 라벨에서 제외',
+    note: '예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시',
+    basis: '싱가포르 식품규정 5(4)(da)' });
   return out;
 }
 // 필수 확인 중 체크되지 않은 것 → "라벨 필수 사항 확인 필요"(최종 저장·실제 부착용 출력 차단) 사유.
 // 2026-12-12(PR #59 리뷰 ①): 묶음(group)은 정확히 하나를 골라야 통과한다. 저장 데이터에 둘 이상 켜져 있으면(화면 라디오로는 생기지 않지만 예전 저장본·직접 수정 등)
 // 다시 고를 때까지 막는다. 모순 상태에서 라벨 문구도 정하지 않는다(SG 영양정보 패널 유지 `sg_nip_omitted`, FR 기한 줄 보류 `fr_date_prefix`·label_output).
+// 2026-12-13: 차단 사유를 다른 곳에서 내는 필수 확인(SG LOT — label_output.lot_omission_problem)은 여기서 사유를 또 만들지 않는다.
+const problem_elsewhere: OutputCheckId[] = ['sg_lot_printed'];
 export function output_check_problems(checks: OutputCheck[], state: Partial<Record<OutputCheckId, boolean>> | undefined): string[] {
   const out: string[] = [], seen = new Set<string>();
-  for (const c of checks.filter(c => c.required)) {
+  for (const c of checks.filter(c => c.required && !problem_elsewhere.includes(c.id))) {
     if (c.group) {
       if (seen.has(c.group)) continue; seen.add(c.group);
       const on = checks.filter(o => o.group === c.group && state?.[o.id] === true).length;
@@ -323,10 +334,22 @@ export const check_row_keys: Partial<Record<OutputCheckId, string>> = {
   sg_drained_weight: 'net_weight',
   compound_ingredients: 'ingredients', fr_quid: 'ingredients', additive_statements: 'ingredients', sg_added_water: 'ingredients', sg_ingredient_names: 'ingredients', fr_ingredient_names: 'ingredients',
   fr_date_ddm: 'expiry_date', fr_date_dlc: 'expiry_date', sg_date_mark: 'expiry_date',
-  sg_allergen_list: 'ingredients', fr_allergen_emphasis: 'ingredients', organic_terms: 'ingredients', fr_primary_origin: 'origin',   // 2026-12-13: 알레르기는 원재료 줄 안 표시
-  na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition', sg_nip_duty_none: 'nutrition', sg_nip_duty_yes: 'nutrition',
+  sg_allergen_list: 'allergens', fr_allergen_emphasis: 'ingredients', organic_terms: 'ingredients', fr_primary_origin: 'origin',   // 2026-12-13: FR 알레르기는 원재료 줄 안 표시, SG는 별도 알레르기 줄
+  sg_lot_printed: 'lot', na_instructions: 'instructions', na_storage: 'storage', sg_nip_not_required: 'nutrition', sg_nip_duty_none: 'nutrition', sg_nip_duty_yes: 'nutrition',
 };
 export const check_fallback_row = 'product_name';
+// 2026-12-13(담당자 결정): 같은 제품·같은 수출국이면 개별포장과 외박스 라벨 내용이 입수·총중량만 빼고 같으므로,
+//  한 포장에서 [확인]을 체크하거나 풀면 다른 포장에도 같게 반영한다(label_workspace pick_sheet_check, 처음 포장을 바꿀 때 carry_production).
+//  포장마다 실물이나 조건이 다른 확인은 공유하지 않는다:
+//  - na_storage: 개별포장(보관 조건에 따라 필수·조건부)과 외박스(늘 조건부)의 표시 조건·문구가 다르다.
+//  - sg_lot_printed: 포장에 LOT 식별 표시가 인쇄되어 있는지는 포장 실물마다 다르다.
+//  입수·총중량 줄에는 [확인]이 없다.
+export const pack_specific_checks: OutputCheckId[] = ['na_storage', 'sg_lot_printed'];
+export function shared_checks(state: CheckState): Partial<Record<OutputCheckId, boolean>> {
+  const out: Partial<Record<OutputCheckId, boolean>> = { ...state };
+  for (const id of pack_specific_checks) delete out[id];
+  return out;
+}
 export function split_output_checks(checks: OutputCheck[], sheet_keys: string[] | null): { rows: Record<string, OutputCheck[]>; panel: OutputCheck[] } {
   const rows: Record<string, OutputCheck[]> = {}, panel: OutputCheck[] = [];
   const fallback = sheet_keys?.includes(check_fallback_row) ? check_fallback_row : sheet_keys?.[0];

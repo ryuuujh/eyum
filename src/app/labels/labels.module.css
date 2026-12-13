@@ -35,33 +35,7 @@
 .tab[aria-pressed="true"] { border-bottom-color: var(--color_primary); color: var(--color_text); font-weight: 700; }
 .tab:disabled { cursor: progress; }
 .tab_badge { display: inline-grid; place-items: center; min-width: 1.125rem; height: 1.125rem; padding: 0 .3rem; border-radius: 999px; background: #fdecec; color: #c0362c; font-size: .6875rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-.reg_box { padding: var(--space_4) var(--space_5); border-radius: var(--radius_card); background: #fdf3dc; }
-.workspace .reg_box details { margin-top: var(--space_2); padding-top: var(--space_2); border-top-color: #f0dfb4; }
-.workspace .reg_box summary { margin-bottom: 0; font-size: var(--text_label); }
-.reg_title { margin: 0; font-size: var(--text_body); font-weight: 750; }
-.reg_meta { margin-top: var(--space_1); color: var(--color_muted); font-size: var(--text_label); }
-/* 12/3 박진혁: 라벨 검토 결과(조치 필요 → 검토 필요 → 자료 확인됨 접힘). 노란 상자(reg_box)는 최유진 PM 디자인 그대로. */
-.reg_box > .section_head { margin-bottom: var(--space_2); }
-.result_group { margin-top: var(--space_3); }
-.action_head, .review_head { display: flex; align-items: center; gap: var(--space_2); margin: 0 0 var(--space_1); font-size: var(--text_label); font-weight: 750; }
-.action_head { color: #b42318; }
-.alert_icon { display: inline-grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: #d92d20; color: #fff; font-size: .75rem; font-weight: 800; line-height: 1; }
-.action_list, .review_list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.action_list > li { color: #b42318; overflow-wrap: anywhere; }
-.action_list > li a { color: inherit; text-decoration: underline; }
-.action_lines, .action_list .check_body, .action_list .detail { color: var(--color_text); }
-.action_list .check_body a { color: var(--color_primary); }
-/* 12/3 박진혁(최유진 PM 의견): 공통 법령 근거 줄과 토글 안 본문. 테두리 상자 대신 들여쓰기만. */
-.check_sources { display: grid; gap: 2px; margin: 0; padding-inline-start: 1.1rem; }
-.check_sources a { text-decoration: underline; }
-.detail_body { margin-top: var(--space_2); font-size: var(--text_label); }
-.workspace .reg_box .detail_body .detail { margin: 0; padding: 0 0 var(--space_1); border: 0; }
-.workspace .reg_box .detail_body .detail .detail { margin-top: var(--space_2); padding-left: var(--space_3); }
-.workspace .reg_box .check_item > .detail { margin: var(--space_1) 0 var(--space_2) 1.1rem; padding: 0; border: 0; font-size: var(--text_label); }
-.workspace .reg_box .check_item { margin: 0; padding: 0; border: 0; }
-.workspace .reg_box .check_item > summary { margin: 0; font-size: var(--text_body); cursor: pointer; }
-.workspace .reg_box .checked_fold { margin-top: var(--space_3); padding-top: var(--space_2); border-top: 1px solid #f0dfb4; }
-.workspace .reg_box .checked_fold > summary { font-weight: 700; }
+/* 2026-12-13: 라벨 검토 결과 노란 상자(reg_box 등) 스타일은 상자를 화면에서 지우며 함께 지웠다. */
 .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space_4); align-items: start; }
 .left { display: grid; gap: var(--space_4); min-width: 0; }
 /* 2026-12-11(최유진, 담당자 요청): 오른쪽 칸을 화면 높이로 자르고 안에서 스크롤하던 sticky·max-height·overflow를 없앴다. 페이지 스크롤 하나로 끝까지 본다. */
@@ -177,12 +151,17 @@
 .country_hint.warn { color: #b42318; }
 .date_title { display: flex; flex-wrap: nowrap; align-items: center; gap: .1rem .5rem; min-height: 1.5rem; white-space: nowrap; }
 /* 12/7: 제조일·기한·로트 번호 세 칸의 제목 줄·체크박스·입력칸 위치와 높이를 같게 한다. */
-.checked_field { width: 9.5rem; align-content: start; }
+/* 2026-12-13(담당자 결정): 로트 번호 칸 오른쪽 끝을 현지 사업자 주소·주의 문구 칸 오른쪽 선(32rem, .party_box·.precaution_field)에 맞춘다.
+   세 칸(제조일·기한·로트 번호)이 줄 폭을 나눠 채우고, 사이 간격 두 개(.row_fields gap = --space_3)를 합쳐 32rem을 넘지 않는다.
+   입력 카드가 32rem보다 좁으면 카드 폭까지(주소·주의 문구 칸도 카드 폭에서 끝남). */
+.checked_field { flex: 1 1 8rem; max-width: calc((32rem - 2 * var(--space_3)) / 3); align-content: start; }
 /* 12/9: 제조일·로트는 기본이 "입력 안 함"이라 체크 전에는 회색으로 잠근다. */
 .area_part_row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-weight: 400; font-size: var(--text_label); }
 /* 2026-12-11(최유진, 담당자 요청): A·B 면적 칸을 한 줄에 나란히(좁으면 줄바꿈), 제목 옆 켜고 끄는 스위치. */
 /* 2026-12-11(담당자 요청): 두 칸 사이 가로 여백 .75rem → 1.5rem(줄 사이는 그대로). */
 .area_group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space_3) var(--space_6); }
+/* 2026-12-13(담당자 결정): 부착 면적 묶음은 늘 제조일·기한·로트 번호 줄 아래 새 줄에서 시작한다(좁은 화면에서 로트 칸 옆으로 올라와 로트 칸 끝선이 어긋나지 않게). */
+.row_fields > .area_group { flex-basis: 100%; }
 .area_parts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_1) var(--space_3); }
 .split_switch { display: flex; align-items: center; gap: .5rem; min-height: 1.5rem; cursor: pointer; }
 .area_title { display: flex; align-items: center; min-height: 1.5rem; }
@@ -220,9 +199,6 @@
 .check_popup_law { margin: 0 0 .5rem; padding: 0 0 .5rem; border-bottom: 1px solid #e5e7eb; }
 /* 2026-12-13: 항목명 법령 팝업(.law_term·.law_popup) 삭제 — 항목명에는 한국어 뜻 툴팁만 */
 @media print { .term, .part { border-bottom: 0; } }
-
-/* 12/4 라벨 검토 결과: 참고·연동 대기 안내(조치 아님) */
-.note_list { margin: var(--space_2) 0 0; padding-inline-start: 1.1rem; font-size: var(--text_label); }
 /* 2026-12-11(최유진): 출력 전 확인을 미리보기 줄 옆 [확인] 표시·팝업으로. 표시는 <button>이라 인쇄·PDF 복사본에서 지워진다. */
 .check_badge { margin-left: .35rem; padding: 0 .5rem; border: 1px solid; border-radius: 999px; font: inherit; font-size: .72rem; font-weight: 700; line-height: 1.55; letter-spacing: 0; vertical-align: .1em; white-space: nowrap; cursor: pointer; }
 .check_badge_todo { border-color: #f04438; background: #fef3f2; color: #b42318; }
@@ -271,6 +247,10 @@
 .local_title { font-size: var(--text_label); font-weight: 600; }
 .local_row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space_2); min-width: 0; }
 .local_row > input { box-sizing: border-box; }
+/* 2026-12-13(담당자 결정): 현지 사업자 줄의 오른쪽 끝을 주의 문구 칸(.precaution_field, max-width 32rem)과 같게.
+   묶음 폭을 32rem으로 두고 주소 칸이 남는 폭을 채운다(주소 칸 최대 폭 제한만 풀고, 좁으면 지금처럼 줄바꿈). */
+.party_box { max-width: 32rem; }
+.party_box .local_row > .w_addr { max-width: none; }
 /* 2026-12-12(담당자 요청): 수출자·주의 문구 선택 체크. 체크하면 아래에 입력칸이 나온다(토글 스위치·접기 대신) */
 .opt_check { display: inline-flex; align-items: center; gap: .45rem; width: fit-content; font-size: var(--text_label); font-weight: 600; cursor: pointer; }
 .opt_check input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--color_primary); cursor: pointer; }

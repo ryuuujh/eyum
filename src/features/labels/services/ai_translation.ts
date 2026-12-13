@@ -408,11 +408,11 @@ function build_ingredients(product: MappedProduct, ai: AiResult, summary: Allerg
 (제품 관리 등록 한국어명)` : (r.back_ko?.trim() || item.name) });
       // 2026-12-10(최유진, 2단계): SG도 원재료 이름에 등록 알레르기 이름이 없으면 "(wheat, soybean)"을 덧붙인다 — 싱가포르 식품규정 5(4)(b)(vii)(2026-01-30부터):
       // 원재료에서 넘어온 과민반응 성분은 원재료 목록에 구체 이름으로 적어야 한다.
-      // 2026-12-13(담당자 결정): 알레르기는 별도 줄 없이 원재료 줄 안에서 두 나라 모두 굵게·밑줄로 강조한다(SG는 강조 의무는 없지만 같은 표기로 통일).
+      // 강조(굵게·밑줄)는 FR만 만든다 — EU 1169/2011 제21조. SG는 별도 "Contains:" 줄로 밝힌다(2026-12-13 담당자 결정: SG는 예전처럼 따로).
       const fr = ai.country === 'fr', terms = terms_by_path.get(`${refs[i].ref}|${path}`) ?? [];
       const missing: string[] = [];
-      for (const name of terms) { const hit = (fr ? [name] : name_variants(name)).map(n => find_term(text.slice(start), n)).find(Boolean) ?? null; if (hit) emphasis.push({ start: start + hit[0], end: start + hit[1] }); else missing.push(name); }
-      if (missing.length) { text += ' ('; missing.forEach((name, n) => { if (n) text += ', '; const a = text.length; text += name; emphasis.push({ start: a, end: text.length }); }); text += ')'; }
+      for (const name of terms) { const hit = (fr ? [name] : name_variants(name)).map(n => find_term(text.slice(start), n)).find(Boolean) ?? null; if (hit) { if (fr) emphasis.push({ start: start + hit[0], end: start + hit[1] }); } else missing.push(name); }
+      if (missing.length) { text += ' ('; missing.forEach((name, n) => { if (n) text += ', '; const a = text.length; text += name; if (fr) emphasis.push({ start: a, end: text.length }); }); text += ')'; }
       if (r.origin_text) { text += ' ('; const o0 = text.length; text += r.origin_text; parts.push({ start: o0, end: text.length, ko: item.origin ?? '원산지' }); text += ')'; }
       if (item.children.length) { text += ' ['; render(item.children, path); text += ']'; }
     });
@@ -451,17 +451,21 @@ export function component_name_problem(source: string, name_text: string, ingred
   const hit = ingredients.find(i => i.text.trim() && norm(i.text) === norm(name_text) && norm(i.source) !== norm(source));
   return hit ? `구성품 이름이 원재료 이름(${hit.text})으로 바뀜 · 원문 구성품 이름(${source})을 번역·로마자 표기해야 함` : null;
 }
-// 2026-12-13(담당자 결정): 직접 함유 알레르기는 두 나라 모두 별도 "Contains" 줄 없이 원재료 줄 안에서 굵게·밑줄로 표시한다.
-//  FR: EU 1169/2011 제21조 제1항(원재료 목록에서 강조). SG: 식품규정 5(4)(ea)는 과민반응 식품을 표시하라고만 정하고 "Contains" 문구를 요구하지 않는다(원재료 줄에 구체 이름, 5(4)(b)(vii)).
-//  알레르기 줄에는 혼입 가능 문구(Peut contenir / May contain)만 남고, 미리보기에서는 원재료 줄 끝에 이어 붙는다(label_sheet).
-export function build_allergen_line(_country: 'fr' | 'sg', summary: AllergenSummary): string {
-  return [...new Set(summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => (c.text ?? c.source) as string))].join('\n');
+// 2026-12-13(담당자 결정): FR은 직접 함유를 원재료 줄 안 굵게·밑줄로만 밝히고(EU 1169/2011 제21조 제1항), 알레르기 줄에는 혼입 가능 문구만 남는다
+//  (미리보기에서는 원재료 문단 끝에 이어 붙음, label_sheet). SG는 예전처럼 별도 "Contains:" 줄 + 혼입 가능 문구.
+export function build_allergen_line(country: 'fr' | 'sg', summary: AllergenSummary): string {
+  const direct = country === 'fr' ? [] : direct_allergen_names(country, summary);
+  const cross_texts = [...new Set(summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => (c.text ?? c.source) as string))];
+  const lines: string[] = [];
+  if (direct.length) lines.push(`Contains: ${direct.join(', ')}.`);
+  lines.push(...cross_texts);
+  return lines.join('\n');
 }
-// 직접 함유 알레르기만 있고 혼입 가능 문구가 없으면 알레르기 줄은 비운다(원재료 목록 강조로 표시). 확인 문제가 있으면 보류. 이름은 예전 그대로(FR에서 시작).
-export const fr_direct_in_ingredients = (_country: 'fr' | 'sg', summary: AllergenSummary): boolean => summary.direct.some(g => g.listed);
+// 2026-12-10(최유진): FR에서 직접 함유 알레르기만 있고 혼입 가능 문구가 없으면 알레르기 줄은 비운다(원재료 목록 강조로 표시). 확인 문제가 있으면 보류.
+export const fr_direct_in_ingredients = (country: 'fr' | 'sg', summary: AllergenSummary): boolean => country === 'fr' && summary.direct.some(g => g.listed);
 function fr_direct_row(row: DraftRow, summary: AllergenSummary, blocked: boolean): DraftRow {
   return { ...row, text: '', emphasis: undefined, meaning: null, status: blocked ? 'pending' : 'candidate', source_fill: undefined, ai: undefined,
-    reason: blocked ? `알레르기 확인 필요 · ${summary.issues[0] ?? '원재료 미확인'}` : '직접 함유 알레르기는 원재료 목록 안에 굵게·밑줄로 표시(EU 1169/2011 제21조 · SG 식품규정 5(4)(ea)) · 별도 "Contains" 줄 없음' };
+    reason: blocked ? `알레르기 확인 필요 · ${summary.issues[0] ?? '원재료 미확인'}` : '직접 함유 알레르기는 원재료 목록 안에 굵게·밑줄로 표시(EU 1169/2011 제21조) · 별도 "Contient" 줄 없음' };
 }
 // 12/10(최종 개발 마무리 3·8): AI 없이도 만들 수 있는 알레르기 줄 — 직접 함유 등록값 + 알레르기 이름 목록 교차접촉(예: "대두, 밀")을 현지어 문구로 바꾼다.
 // 확인된 자유 문장 교차접촉이 있으면(AI 번역 필요) null을 돌려 기존 흐름(원문 + 번역 필요)을 따른다. 모든 원재료의 알레르기 상태가 확인 완료이고 알레르기 문구가 필요 없으면(함유·교차접촉 없음) 줄을 비운 채 확인된 줄로 둔다.

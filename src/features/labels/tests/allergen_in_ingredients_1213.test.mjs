@@ -1,4 +1,5 @@
-// 2026-12-13(담당자 결정): 직접 함유 알레르기는 두 나라 모두 원재료 줄 안에서 굵게·밑줄로만 밝히고 별도 알레르기 줄(Contains)은 두지 않는다.
+// 2026-12-13(담당자 결정): FR은 직접 함유 알레르기를 원재료 줄 안에서 굵게·밑줄로만 밝히고 별도 알레르기 줄을 두지 않는다(혼입 가능 문구는 원재료 문단 끝).
+//  같은 날 담당자 결정: SG는 예전처럼 별도 알레르기 줄("Contains:")을 둔다.
 // 유기농 표기가 있으면 인증서 확인을 원재료 줄에 붙이고, SG 열량은 FR과 같은 방식(영양성분 × 계수)으로 Codex CXG 2-1985 3.3.1 계수를 쓴다.
 // 원문: EU 1169/2011 제21조, SG 식품규정 5(4)(ea)·9(5), EU 2018/848 제30조 제2항·제5항, Codex CXG 2-1985 3.3.1(2024 개정본).
 import test from 'node:test';
@@ -58,4 +59,13 @@ test('미리보기: 알레르기 줄은 따로 그리지 않고 원재료 문단
  assert.ok(sheet.includes("!(row.key === 'allergens' && (Boolean(ingredients_row)"),'원재료 줄이 있으면 알레르기 줄을 따로 그리지 않음');
  assert.ok((sheet.match(/className=\{styles\.allergen_em\}/g)??[]).length>=2,'원재료 강조 두 곳(번역 확인 조각·일반 문구)');
  assert.match(css,/\.allergen_em\s*\{[^}]*font-weight:\s*700[^}]*text-decoration:\s*underline/);
+});
+
+test('라벨 검토 결과 노란 상자 삭제(알레르기 상세 포함) · "알레르기 확인 필요" 판정·저장 차단은 그대로',async()=>{
+ const {existsSync}=await import('node:fs');
+ assert.equal(existsSync(new URL('../components/review_result.tsx',import.meta.url)),false,'상자 컴포넌트 없음');
+ const ws=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
+ assert.ok(!ws.includes('<ReviewResult')&&ws.includes('final_blocker_message(final_gate)'),'저장 버튼 비활성 사유로 보임');
+ const rd=readFileSync(new URL('../services/review_display.ts',import.meta.url),'utf8');
+ assert.ok(rd.includes("allergen_check"),'알레르기 확인 필요 조치 항목 유지');
 });

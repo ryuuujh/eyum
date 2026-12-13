@@ -88,7 +88,6 @@ function EditPopup({ row, original, references, open, lang, on_text, on_apply, o
       <ul>{references.map((ref, i) => <li key={i}><span className={styles.muted}>{ref.label}</span> {ref.text} <span className={styles.muted}>({ref.note})</span></li>)}</ul>
     </details>}
     {row.mock_translation && <p className={styles.warn}>모의 번역 · 등록 원문: {row.mock_translation.source_text} · {row.mock_translation.source_field}</p>}
-    {row.key === 'manufacturer' && <p className={styles.muted}>제품 관리의 제조원 원본은 바뀌지 않아요. 라벨에 쓸 외국어 명칭은 공식 명칭을 확인해 직접 입력하세요(AI가 만들지 않음 · 입력해도 공식 명칭 확인·법령 검증 완료가 아님).</p>}
     {popup_reason(row.reason) && <p className={styles.muted}>{popup_reason(row.reason)}</p>}
     <label className={styles.edit_popup_label}>라벨 문구 ({shown_title(row)})
       <textarea autoFocus className={styles.edit_popup_input} rows={3} value={open.text} lang={lang} onChange={event => on_text(event.target.value)} />
@@ -202,11 +201,13 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   //  CI/PL과 같은 물류 표기로 두 줄에 합쳐 보인다: "Contents: 24 × 220 g", "G.W. 6.7 kg / N.W. 5.28 kg". "packs"는 컵 제품에 틀려서 쓰지 않는다.
   //  화면 표시만 합친다(초안·저장·엑셀 데이터는 네 줄 그대로, PDF는 이 화면을 복사).
   const outer_qty = outer_quantity_rows(rows);
-  // 2026-12-13(담당자 결정): 알레르기는 별도 줄 없이 원재료 칸 안에 쓴다. 직접 함유는 원재료 이름을 굵게·밑줄로 강조하고(emphasis),
-  //  알레르기 줄에 남는 혼입 가능 문구(Peut contenir / May contain)나 미확인 자리표시는 원재료 문구 바로 뒤에 이어 붙인다(화면 표시만, 데이터는 두 줄 그대로).
-  const ingredients_row = rows.find(row => row.key === 'ingredients');
+  // 2026-12-13(담당자 결정): FR은 알레르기를 별도 줄 없이 원재료 칸 안에 쓴다. 직접 함유는 원재료 이름을 굵게·밑줄로 강조하고(emphasis),
+  //  알레르기 줄에 남는 혼입 가능 문구(Peut contenir)는 원재료 문구 바로 뒤에 이어 붙인다(화면 표시만, 데이터는 두 줄 그대로). SG는 예전처럼 별도 알레르기 줄.
+  const ingredients_row = country_code === 'fr' ? rows.find(row => row.key === 'ingredients') : undefined;
   const allergens_row = rows.find(row => row.key === 'allergens');
-  const allergen_tail = ingredients_row && allergens_row && (allergens_row.text.trim() || allergens_row.status !== 'candidate') ? allergens_row : null;
+  // 2026-12-13(담당자 결정): 알레르기는 원재료 줄 안 굵게·밑줄로 밝히므로, 비어 있는 알레르기 줄은 원재료 문단 끝에 자리표시([À vérifier])로 붙이지 않는다.
+  //  교차오염 문구가 있을 때만 붙인다. 교차오염 미확인 등은 라벨 검토 결과의 "알레르기 확인 필요"가 그대로 저장을 막는다.
+  const allergen_tail = ingredients_row && allergens_row?.text.trim() ? allergens_row : null;
   // 팝업 위치: 누른 문구 바로 아래, 시트 안쪽 기준. 시트 너비를 넘지 않게 왼쪽 위치를 맞춘다.
   const opener_for = (row: DraftRow) => edit?.editable.has(row.key) ? (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
     const target = event.currentTarget, box = wrap.current;

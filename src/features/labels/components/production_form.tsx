@@ -13,15 +13,17 @@ type Width = 'w_date'|'w_short'|'w_mid'|'w_name'|'w_addr';
 //  수출자는 FR·SG 모두 법정 필수 표시가 아니다(라벨 필수는 현지 사업자). 접기·상자를 없애고 [수출자 (선택)] 체크 상자를 두며,
 //  체크하면 현지 사업자처럼 제목 아래 한 줄(사업자명·주소·연락처)이 나온다. 체크를 풀면 입력값을 지우고 라벨에서 뺀다(exporter = null).
 //  빨간 칸 기준은 그대로: 한 칸이라도 입력하면 사업자명·주소를 요구한다(workspace_state.exporter_missing). 소재국은 화면에 없고 기본값 KR.
+// 2026-12-13(담당자 결정): 혜윰은 수출자 = 제조원이므로 이 칸을 [제조원 (선택)]으로 바꾸고, 라벨에는 제조원 줄(Manufacturer·Fabricant)로 낸다.
+//  저장 칸 이름은 예전 저장본과 맞추려고 exporter 그대로 둔다(label_output.review_production이 제조원 줄로 옮김).
 function ExporterInput({party,onChange}:{party:Party|null;onChange:(p:Party|null)=>void}) {
  const on=party!==null;
  const p=party??{...empty_party(),country:exporter_default_country};
  const gap=exporter_missing(party);
- const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],red=gap.includes(`수출자 ${label}`);return <input className={`${cx(ui.input)} ${styles[width]} ${red?styles.missing_input:''}`} aria-label={`수출자 ${label}`} aria-invalid={red?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange({...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}})}/>;};
+ const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],red=gap.includes(`제조원 ${label}`);return <input className={`${cx(ui.input)} ${styles[width]} ${red?styles.missing_input:''}`} aria-label={`제조원 ${label}`} aria-invalid={red?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange({...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}})}/>;};
  return <div className={styles.local_parties}>
-  <label className={styles.opt_check}><input type="checkbox" checked={on} onChange={e=>onChange(e.target.checked?p:null)}/>수출자 (선택)</label>
+  <label className={styles.opt_check}><input type="checkbox" checked={on} onChange={e=>onChange(e.target.checked?p:null)}/>제조원 (선택)</label>
   {on&&<div className={styles.local_row}>{input('name','사업자명','w_name')}{input('address','주소','w_addr')}
-   <input className={`${cx(ui.input)} ${styles.w_addr}`} aria-label="수출자 연락처 (선택)" value={p.contact??''} maxLength={60} placeholder="연락처 (선택) · 전화·이메일 등" onChange={e=>onChange({...p,contact:e.target.value})}/></div>}
+   <input className={`${cx(ui.input)} ${styles.w_addr}`} aria-label="제조원 연락처 (선택)" value={p.contact??''} maxLength={60} placeholder="연락처 (선택) · 전화·이메일 등" onChange={e=>onChange({...p,contact:e.target.value})}/></div>}
  </div>;
 }
 // 12/7: 제목 옆 [직접 입력] 체크 + 입력칸(제조일·기한·로트 번호 공통)이었다.
@@ -45,7 +47,8 @@ function DateLotField({title,type='text',missing=false,info,entry,onChange}:{tit
 function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['country'];parties:LocalParty[];onChange:(list:LocalParty[])=>void}) {
  const p=parties[0]??empty_local_party(country);
  const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],empty=!e.value.trim();return <input className={`${cx(ui.input)} ${styles[width]} ${empty?styles.missing_input:''}`} aria-label={`현지 사업자 ${label}`} aria-invalid={empty?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange([{...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}}])}/>;};
- return <div className={styles.local_parties}>
+ // 2026-12-13(담당자 결정): 주소 칸 오른쪽 끝을 주의 문구 칸 오른쪽 선에 맞춘다(party_box — CSS 참고).
+ return <div className={`${styles.local_parties} ${styles.party_box}`}>
   <span className={styles.local_title}>현지 사업자 (수입자·유통업자·대리인)</span>
   <div className={styles.local_row}>{input('name','사업자명','w_name')}{input('address','주소','w_addr')}</div>
  </div>;
@@ -68,7 +71,7 @@ export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{v
  const lot_empty=!value.lot.value.trim();
  const lot_info=value.country==='fr'
   ?'생략 조건(프랑스): 일·월이 명확히 표시된 기한(DDM·DLC 선택)이 라벨에 있을 때만 가능 · 근거: Directive 2011/91/EU 제5조 · 소비자법 R412-4'
-  :'생략 조건(싱가포르): 제조 공장·생산 로트를 식별하는 표시(배치 번호·생산 코드·추적 가능한 날짜 표시 등)가 포장에 이미 인쇄되어 있을 때만 가능(칸 아래 확인 체크) · 근거: 식품규정 5(4)(da)';
+  :'생략 조건(싱가포르): 제조 공장·생산 로트를 식별하는 표시(배치 번호·생산 코드·추적 가능한 날짜 표시 등)가 포장에 이미 인쇄되어 있을 때만 가능(라벨 LOT 줄 [확인]에서 체크) · 근거: 식품규정 5(4)(da)';
  return <div className={styles.production_form}>
  <div className={styles.row_fields}>
  {/* 2026-12-11(최유진, 담당자 요청): [직접 입력] 체크 삭제. 제조일·로트 번호는 비워 두면 라벨에서 빠지고(값 유무로 판단), 기한은 제조일 + 제품 관리 기간으로 자동 계산한다.
@@ -77,8 +80,8 @@ export function ProductionForm({value,lot_problem,date_period,extra,onChange}:{v
  <DateLotField title="제조일" type="date" info="선택 입력 · 기한 자동 계산용(라벨에는 표시 안 함) · 비우면 기한 직접 입력" entry={value.manufactured_at} onChange={manufactured_at=>set({manufactured_at,manufactured_enabled:manufactured_at.value.trim()!==''})}/>
  <DateLotField title="기한" type="date" missing={expiry_missing} info={auto?'제조일 + 제품 관리 기간으로 자동 계산 · 직접 고치면 그 날짜 사용 · 지우면 다시 자동 계산':date_on?`${period_note(date_period)}`:'제조일이 없어 자동 계산 불가 · 기한 직접 입력'} entry={value.expiry_at} onChange={expiry_at=>set({expiry_at,expiry_manual:auto&&expiry_at.value.trim()!==''})}/>
  <DateLotField title="로트 번호" missing={lot_empty&&Boolean(lot_problem)} info={lot_info} entry={value.lot} onChange={lot=>set({lot,lot_enabled:lot.value.trim()!==''})}/>{extra}</div>
- {/* 12/9(발견 사항 59): LOT를 비워 둘 때 국가별 생략 조건. 싱가포르는 제조 공장·생산 로트 식별 대체 표시가 포장에 있을 때만 생략 가능(확인 체크). 조건 미충족은 빨간 칸·사유·최종 저장에서 알린다. */}
- {lot_empty&&value.country==='sg'&&<label className={styles.expiry_hint}><input type="checkbox" checked={value.lot_alternative===true} onChange={e=>set({lot_alternative:e.target.checked})}/> 제품 포장에 LOT 식별 표시가 이미 인쇄되어 있음 · 예) 배치 번호, 생산 코드, 제조 공장과 생산 로트를 추적할 수 있는 날짜 표시</label>}
+ {/* 12/9(발견 사항 59): LOT를 비워 둘 때 국가별 생략 조건. 조건 미충족은 빨간 칸·사유·최종 저장에서 알린다.
+     2026-12-13(담당자 결정): 싱가포르 "포장에 LOT 식별 표시가 이미 인쇄되어 있음" 체크박스를 여기서 없애고, 라벨에 LOT 줄을 미리 두어 그 줄 [확인]에서 체크한다(output_checks.sg_lot_printed). */}
  {/* 2026-12-11: 기한 자동 계산 불가 사유는 기한 제목 옆 ⓘ로 옮겼다. 기한 종류(소비기한·품질유지기한)가 비어 있으면 제품 관리에서 확인 필요. */}
  {!value.date_type&&<p className={styles.expiry_hint}>기한 종류는 제품 관리에서 확인 필요</p>}
  <LocalPartiesInput country={value.country} parties={value.local_parties??[]} onChange={local_parties=>set({local_parties,importer:null,operator:null})}/>

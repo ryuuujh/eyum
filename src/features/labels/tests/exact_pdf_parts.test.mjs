@@ -54,7 +54,7 @@ test('미번역 표시 공통 함수: 표식이 붙은 요소 앞에 "[번역 �
 });
 test('파일 이름·제목: A·B 접미사와 실규격 표시(A+B는 기존 이름)',()=>{
  const meta={product_name:'떡볶이',country:'fr',pack:'outer',area:null,now:new Date('2026-12-07T01:00:00')};
- for(const [part,suffix] of [['info','_A_제품정보'],['nutrition','_B_영양정보']])assert.ok(export_file_name({...meta,part},'pdf').includes(suffix));
+ for(const [part,suffix] of [['info','_제품정보'],['nutrition','_영양정보']])assert.ok(export_file_name({...meta,part},'pdf').includes(suffix));
  assert.ok(!export_file_name({...meta,part:'all'},'pdf').includes('_A_')&&!export_file_name({...meta,part:'all'},'pdf').includes('_B_'));
  assert.ok(!src('components/label_workspace.tsx').includes('_실규격'));   // 12/9 변경(박진혁): A4 검토용 PDF 3종을 메뉴에서 빼고, 남은 3종의 (실규격) 표시·파일명 접미사 _실규격·실규격 PDF 안내 문구를 뺐다. 출력 동작(실규격 면적 검사)은 그대로.
 });
@@ -68,7 +68,7 @@ test('A·B 분리 면적 저장·복원: 저장본에 부분 면적이 남고(�
 });
 test('메뉴·화면: A4 검토용 A·B·A+B 유지 + 실규격 A·B·A+B, 엑셀 없음, 면적 입력은 "분리 출력 면적" 한 곳(2026-12-11 접힘 없이 라벨 부착 면적 오른쪽)',()=>{
  const header=src('components/label_header.tsx');
- for(const label of ['>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: 검토용·실규격 표시 제거');
+ for(const label of ['>전체 내보내기<','>제품 정보만<','>영양 정보만<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: 검토용·실규격 표시 제거');
  for(const p of parts)assert.ok(!header.includes(`on_pdf('${p}')`)&&!header.includes(`on_pdf_exact('${p}')`)&&header.includes(`on_pdf_actual('${p}')`),p);   // 12/9: A4 검토용 메뉴 제거 · 2026-12-11: 정보용(DRAFT) 메뉴도 제거, 실제 부착용만
  assert.ok(!/>\s*(엑셀|Excel)/.test(header));
  const ws=src('components/label_workspace.tsx');
@@ -85,5 +85,5 @@ for(const c of countries)for(const k of packs)test(`${c} ${k}: A·B 분리 규�
  const a=make(true);assert.deepEqual(split_sheet_copy(a,'info'),{ok:true});assert.deepEqual(a.children.map(x=>x.name),rows);
  const b=make(true);assert.deepEqual(split_sheet_copy(b,'nutrition'),{ok:true});assert.deepEqual(b.children.map(x=>x.name),['영양']);
  const all=make(true);assert.deepEqual(split_sheet_copy(all,'all'),{ok:true});assert.equal(all.children.length,4);
- const none=make(false);const r=split_sheet_copy(none,'nutrition');assert.equal(r.ok,false);assert.match(r.reason,/영양정보 줄이 없어 B/);assert.equal(none.children.length,3,'실패해도 내용은 그대로');n++;void n;
+ const none=make(false);const r=split_sheet_copy(none,'nutrition');assert.equal(r.ok,false);assert.match(r.reason,/영양정보 줄이 없어 영양 정보 라벨/);assert.equal(none.children.length,3,'실패해도 내용은 그대로');n++;void n;
 });

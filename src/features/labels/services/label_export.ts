@@ -3,7 +3,8 @@
 // 12/7(기업 답변): 프랑스 등에서 라벨을 영양정보 기준으로 2장으로 나눠 붙이기도 한다. A = 제품 정보(영양정보 앞까지), B = 영양정보, A+B = 한 장 전체.
 // 실규격 PDF가 부분마다 따로 mm 면적을 받아 같은 data-label-part 표시로 나눈다.
 export type LabelPart = 'all' | 'info' | 'nutrition';
-export const part_file_suffix: Record<LabelPart, string> = { all: '', info: '_A_제품정보', nutrition: '_B_영양정보' };
+// 2026-12-13(담당자 결정): 파일 이름에서도 A·B를 뺀다(제품 정보만 → _제품정보, 영양 정보만 → _영양정보, 전체는 접미사 없음).
+export const part_file_suffix: Record<LabelPart, string> = { all: '', info: '_제품정보', nutrition: '_영양정보' };
 export type ExportMeta = { product_name: string; country: 'fr' | 'sg'; pack: 'unit' | 'outer'; area: { width_mm: number; height_mm: number } | null; now: Date; part?: LabelPart };
 
 const country_names = { fr: '프랑스', sg: '싱가포르' } as const;
@@ -21,7 +22,7 @@ export function split_sheet_copy(copy: Element, part: LabelPart): { ok: true } |
   if (part === 'all') return { ok: true };
   const nutrition = copy.querySelector('[data-label-part="nutrition"]');
   if (part === 'info') { nutrition?.remove(); return { ok: true }; }
-  if (!nutrition) return { ok: false, reason: '영양정보 줄이 없어 B(영양정보)를 만들 수 없어요.' };
+  if (!nutrition) return { ok: false, reason: '영양정보 줄이 없어 영양 정보 라벨을 만들 수 없어요.' };
   for (const child of Array.from(copy.children)) if (child !== nutrition) child.remove();
   return { ok: true };
 }

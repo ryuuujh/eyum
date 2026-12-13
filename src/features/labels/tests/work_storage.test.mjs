@@ -80,10 +80,10 @@ test('수출자(선택): 비어 있으면 요구하지 않고, 한 칸이라도 
  const party=(name,address,country)=>({name:e(name),address:e(address),country});
  assert.deepEqual(exporter_missing(null),[]);
  assert.deepEqual(exporter_missing(party('','','')),[]);
- assert.deepEqual(exporter_missing(party('Hyeum Co., Ltd.','','')),['수출자 주소','수출자 소재국']);
+ assert.deepEqual(exporter_missing(party('Hyeum Co., Ltd.','','')),['제조원 주소','제조원 소재국']);
  assert.deepEqual(exporter_missing(party('Hyeum Co., Ltd.','Seoul','KR')),[]);
  const base={...empty_production(p(),'sg','unit'),manufactured_at:e('2026-11-01'),lot:e('L1'),local_parties:[{role:'importer',name:e('SG'),address:e('1 Road'),country:'SG'}]};
- assert.deepEqual(required_missing({...base,exporter:party('Hyeum Co., Ltd.','','')},'12개월',true),['수출자 주소','수출자 소재국']);
+ assert.deepEqual(required_missing({...base,exporter:party('Hyeum Co., Ltd.','','')},'12개월',true),['제조원 주소','제조원 소재국']);
 });
 
 // ───── 12/4 PR #26 의견 2: 저장본 복원 ─────

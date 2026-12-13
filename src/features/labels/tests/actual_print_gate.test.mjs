@@ -78,7 +78,7 @@ test('실제 부착용 연결: 인쇄 호출 전에 같은 복사본 측정값�
 
 test('자동 법령 조회 코드는 삭제됨(4단계): 서비스·라우트 없음 · 2026-12-11 담당자 확인 기록 화면도 뺌', () => {
   for (const p of ['../services/law_monitor.ts', '../services/law_view.ts', '../../../app/api/labels/law_check/route.ts']) assert.equal(fs.existsSync(new URL(p, import.meta.url)), false, p);
-  const ui = fs.readFileSync(new URL('../components/review_result.tsx', import.meta.url), 'utf8');
-  assert.ok(!ui.includes('law_check') && !ui.includes('<LawConfirmPanel') && !ui.includes('법령 확인 기록 {'));
+  // 2026-12-13: 라벨 검토 결과 상자(review_result.tsx) 자체를 지웠다(법령 확인 기록 화면도 함께 없음).
+  assert.equal(fs.existsSync(new URL('../components/review_result.tsx', import.meta.url)), false);
   assert.ok(!fs.readFileSync(new URL('../services/actual_print_gate.ts', import.meta.url), 'utf8').includes('법령 확인 기록 없음'));
 });

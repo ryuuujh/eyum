@@ -27,7 +27,7 @@ for(const k of ['unit','outer']){
   assert.ok(bad.errors.some(x=>x.includes('LOT 번호 미입력')),bad.errors.join('|'));
   const item=bad.result.action.find(a=>a.id==='input_errors');assert.ok(item&&item.lines.some(x=>x.includes('싱가포르')&&x.includes('제4항(da)')),JSON.stringify(item));
   assert.ok(final_save_blockers({missing_inputs:bad.missing,result:bad.result}).some(b=>b.id==='input_errors'));
-  const ok=screen('sg',k,{lot_alternative:true});
+  const ok=screen('sg',k,{output_checks:{sg_lot_printed:true}});
   assert.ok(!ok.errors.some(x=>x.includes('로트')),ok.errors.join('|'));assert.ok(!ok.result.action.some(a=>a.lines.some(x=>x.includes('LOT 번호 미입력'))));
  });
  test(`FR ${k}: LOT 끄고 유효한 기한이 없으면 뜨고, 일·월이 있는 유효한 기한이면 뜨지 않는다`,()=>{
@@ -60,7 +60,7 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k}: 새 
  assert.ok(final_save_blockers({missing_inputs:missing,result}).some(b=>b.id==='input_errors'));
  // 충족하면 없음: FR=유효 기한, SG=포장 식별 표시 확인 / LOT를 켜면 없음
  // 2026-12-10(레퍼런스 대조): FR은 EU 기한 종류(DDM·DLC)를 골라야 기한 줄이 나오므로 그 전에는 LOT 생략도 불가.
- const ok=c==='fr'?{...inp,expiry_at:entry('2026-12-31'),output_checks:{fr_date_ddm:true}}:{...inp,lot_alternative:true};
+ const ok=c==='fr'?{...inp,expiry_at:entry('2026-12-31'),output_checks:{fr_date_ddm:true}}:{...inp,output_checks:{sg_lot_printed:true}};
  assert.equal(lot_omission_problem(p,c,ok,'2026-12-09'),null);
  if(c==='fr')assert.ok(lot_omission_problem(p,c,{...ok,output_checks:{}},'2026-12-09'),'기한 종류 미선택이면 LOT 생략 불가');
  assert.equal(lot_omission_problem(p,c,{...inp,lot_enabled:true},'2026-12-09'),null);

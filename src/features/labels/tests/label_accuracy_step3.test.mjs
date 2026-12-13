@@ -94,7 +94,7 @@ test('화면 연결: 실제 부착용 메뉴 → 출력 확인 칸 → 실측 �
   const head=src('components/label_header.tsx');
   for(const p of ['all','info','nutrition'])assert.ok(head.includes(`on_pdf_actual('${p}')`),p);
   // 2026-12-11: 실제 부착용만 남겨 메뉴 이름에서 "실제 부착용"을 뺐다.
-  for(const l of ['>PDF A+B<','>PDF A (제품 정보)<','>PDF B (영양정보)<'])assert.ok(head.includes(l),l);
+  for(const l of ['>전체 내보내기<','>제품 정보만<','>영양 정보만<'])assert.ok(head.includes(l),l);
   assert.ok(!head.includes('>실제 부착용 PDF')&&!head.includes('on_pdf_exact'),'정보용 PDF 메뉴 없음');
   const ws=src('components/label_workspace.tsx');
   assert.ok(ws.includes('legal_check_confirmed:c.content')&&ws.includes('reviewer:by')&&ws.includes('fit_ok:measured.fit_ok,min_x_height_mm:measured.min_x_height_mm'));
@@ -102,9 +102,8 @@ test('화면 연결: 실제 부착용 메뉴 → 출력 확인 칸 → 실측 �
   assert.ok(ws.includes('content_blockers=[...final_gate.map('),'내용 사유는 최종 저장 차단 사유와 같다');
   assert.ok(ws.includes('actual_open.key===key'),'다른 출력 대상(제품·수출국·포장)으로 바뀌면 확인 칸을 보이지 않는다');
   assert.ok(!/localStorage/.test(ws.replace(/\/\/.*$/gm,'')),'브라우저 저장소는 서비스(law_confirm)에서만');
-  const rr=src('components/review_result.tsx');
-  assert.ok(!rr.includes('법령 적합성 미확인 · 법령 최신성 미확인 · 실제 부착용 출력 보류'),'고정 문구 대신 실제 상태');
-  assert.ok(!rr.includes('법령 확인 기록 {law.status.fresh')&&!rr.includes('<LawConfirmPanel')&&rr.includes('PDF 출력 {actual_blockers.length'),'법령 확인 기록 화면 삭제 · PDF 출력 상태는 유지');
+  // 2026-12-13: 라벨 검토 결과 상자를 지웠다. PDF 출력 보류 사유는 출력 창(actual_preview)에서 본다.
+  assert.ok(!ws.includes('<ReviewResult')&&ws.includes('pre=actual_preview(part)'),'검토 결과 상자 삭제 · PDF 출력 보류 사유는 출력 창에 유지');
   assert.ok(!ws.includes('law_repo')&&!ws.includes('law_load')&&!ws.includes('on_law_confirm'),'법령 확인 기록 불러오기·기록 삭제');
   assert.ok(src('services/label_exact_pdf.ts').includes('if (!actual) box.append(watermark)'),'워터마크는 실제 부착용 판정을 통과한 경우에만 빠진다');
 });
@@ -127,11 +126,17 @@ import {placeholder_rows} from '../services/actual_print_gate.ts';
 test('실제 부착용 미리 판정: 시트에서 자리표시로 그려질 빈 줄(제조원·수출자·조건부 항목·빈 영양 수치)을 모은다', ()=>{
   const rows=[{key:'product_name',text:'X',label_ko:'제품명'},{key:'manufacturer',text:'',label_ko:'제조원'},{key:'directions',text:' ',label_ko:'조리 방법'},
     {key:'precaution',text:'',label_ko:'주의 문구'},{key:'allergens',text:'',status:'candidate',label_ko:'알레르기'},{key:'nutrition',text:'',label_ko:'영양성분'}];
-  assert.deepEqual(placeholder_rows(rows,{rows:[{ko:'열량',value:'1 kJ'},{ko:'식이섬유',value:null}]}),['제조원','조리 방법','영양성분(식이섬유)']);
-  assert.deepEqual(placeholder_rows(rows,null),['제조원','조리 방법','영양성분'],'영양표가 없으면 영양 줄 자체가 자리표시');
+  // 2026-12-13: 제조원은 선택 항목(빈 줄은 빠짐, 자리표시 아님)
+  assert.deepEqual(placeholder_rows(rows,{rows:[{ko:'열량',value:'1 kJ'},{ko:'식이섬유',value:null}]}),['조리 방법','영양성분(식이섬유)']);
+  assert.deepEqual(placeholder_rows(rows,null),['조리 방법','영양성분'],'영양표가 없으면 영양 줄 자체가 자리표시');
   assert.deepEqual(placeholder_rows(rows.filter(r=>r.key!=='manufacturer'&&r.key!=='directions'),{rows:[{ko:'열량',value:'1 kJ'}]}),[]);
-  assert.ok(src('components/label_workspace.tsx').includes('placeholder_rows(export_rows,nutrition)'),'시트와 같은 줄·같은 영양 모델');
+  assert.ok(src('components/label_workspace.tsx').includes('placeholder_rows(export_rows,nutrition,country_code)'),'시트와 같은 줄·같은 영양 모델·같은 나라 규칙');
   // 2026-12-13: 알레르기 줄은 원재료 칸 안에 이어 붙고(빈 확인 완료 줄은 안 보임, 미확인 빈 줄은 자리표시) — placeholder_rows와 같은 규칙
   assert.ok(src('components/label_sheet.tsx').includes("!(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && (Boolean(ingredients_row) || (row.status === 'candidate' && !row.text.trim())))"),'시트의 숨김 규칙과 같음');
-  assert.ok(src('components/label_sheet.tsx').includes("allergens_row && (allergens_row.text.trim() || allergens_row.status !== 'candidate') ? allergens_row : null"),'원재료 칸 안 자리표시 규칙');
+  assert.ok(src('components/label_sheet.tsx').includes("ingredients_row && allergens_row?.text.trim() ? allergens_row : null"),'원재료 칸 끝에는 내용 있는 혼입 가능 문구만(2026-12-13: 빈 알레르기 줄 자리표시 없음)');
+  const with_ing=[{key:'ingredients',text:'Riz',label_ko:'원재료'},{key:'allergens',text:'',status:'pending',label_ko:'알레르기'}];
+  assert.deepEqual(placeholder_rows(with_ing,null,'fr'),[],'FR: 원재료 줄이 있으면 빈 알레르기 줄은 자리표시가 아님');
+  assert.deepEqual(placeholder_rows(with_ing.slice(1),null,'fr'),['알레르기'],'FR: 원재료 줄이 없을 때는 예전과 같음');
+  assert.deepEqual(placeholder_rows(with_ing,null,'sg'),['알레르기'],'SG: 별도 알레르기 줄 유지(2026-12-13 담당자 결정) → 빈 미확인 줄은 자리표시');
+  assert.ok(src('components/label_sheet.tsx').includes("const ingredients_row = country_code === 'fr' ?"),'시트도 FR만 원재료 칸 안에 합침');
 });

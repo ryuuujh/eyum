@@ -55,21 +55,26 @@ test('원산지: 완제품 제조국을 현지어로, 목록에 없으면 한국
  const r2=raw();confirm(r2,'product.finished_country','몰디브');const q=map_product(validate_product(r2));
  const o=row(fill_from_product(q,generate_draft(q,'fr','unit')),'origin');assert.equal(o.text,'몰디브');assert.equal(o.source_fill.translate,true);
 });
-test('제조원: 제품 관리 이름만, 한글이면 번역 필요',()=>{
- const r=raw();confirm(r,'product.manufacturer_name','(주)가상떡공방');const p=map_product(validate_product(r));
- const m=row(fill_from_product(p,generate_draft(p,'sg','unit')),'manufacturer');assert.equal(m.text,'(주)가상떡공방');assert.equal(m.source_fill.translate,true);
- const r2=raw();confirm(r2,'product.manufacturer_name','Hyeum Co., Ltd.');const q=map_product(validate_product(r2));
- assert.equal(row(fill_from_product(q,generate_draft(q,'fr','unit')),'manufacturer').status,'candidate');
+// 2026-12-13(담당자 결정): 제조원 줄은 [제조원 (선택)] 입력으로만 채운다 — 제품 관리 제조원 이름으로 미리 채우지 않는다.
+test('제조원: 제품 관리 이름으로 미리 채우지 않음(한글·영문 모두)',()=>{
+ for(const name of ['(주)가상떡공방','Hyeum Co., Ltd.'])for(const c of ['fr','sg']){
+  const r=raw();confirm(r,'product.manufacturer_name',name);const p=map_product(validate_product(r));
+  const m=row(fill_from_product(p,generate_draft(p,c,'unit')),'manufacturer');assert.equal(m.text,'',`${name} ${c}`);assert.equal(m.source_fill,undefined);
+ }
 });
 const entry=(value)=>({value,confirmed:true});
-test('라벨 필수 사항 바로 반영: 입력하면 채우고, 비우면 비우고, 직접 수정한 줄·미리 채운 제조원은 유지',()=>{
+test('라벨 필수 사항 바로 반영: 입력하면 채우고, 비우면 비우고, 직접 수정한 줄은 유지 · 제조원은 [제조원 (선택)] 입력만',()=>{
  const r=raw();confirm(r,'product.manufacturer_name','Hyeum Co., Ltd.');const p=map_product(validate_product(r));
  const base=fill_from_product(p,generate_draft(p,'sg','unit'));
  const input={...empty_production(p,'sg','unit'),batch_id:'B',export_id:'E',manufactured_at:entry('2026-11-01'),lot:entry('L-1')};
  const pr=review_production(p,'sg','unit',input);
  const live=apply_production(base,pr);
  assert.equal(row(live,'lot').text,'L-1');assert.equal(row(live,'production_date').text,'','2026-12-12: 제조일은 라벨에 넣지 않음');assert.equal(live.production_signature,pr.signature);
- assert.equal(row(live,'manufacturer').text,'Hyeum Co., Ltd.','생산분 제조원 값이 비면 미리 채운 이름 유지');
+ assert.equal(row(live,'manufacturer').text,'','제조원 입력이 없으면 빈 줄(선택 항목이라 라벨에서 빠짐)');
+ const old={...base,rows:base.rows.map(x=>x.key==='manufacturer'?{...x,text:'Old maker',source_fill:{field:'product.manufacturer_name',language:'en',translate:false}}:x)};
+ assert.equal(row(apply_production(old,pr),'manufacturer').text,'','예전 저장본의 제품 관리 제조원 미리 채움도 쓰지 않음');
+ const maker=review_production(p,'sg','unit',{...input,exporter:{name:entry('Hyeum'),address:entry('1 Seoul-ro, Republic of Korea'),country:'KR'}});
+ assert.equal(row(apply_production(base,maker),'manufacturer').text,'Hyeum\n1 Seoul-ro, Republic of Korea');
  const cleared=apply_production(live);assert.equal(row(cleared,'lot').text,'');assert.equal(cleared.production_signature,undefined);
  const edited=apply_production(edit_draft(base,'lot','MY-LOT'),pr);assert.equal(row(edited,'lot').text,'MY-LOT');
  assert.throws(()=>apply_production(generate_draft(p,'fr','unit'),pr));

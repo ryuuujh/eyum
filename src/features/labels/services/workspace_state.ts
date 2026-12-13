@@ -3,6 +3,8 @@ import type { ProductionInput, Entry, Party, LocalParty } from './label_output';
 import type { MappedProduct } from '../adapters/product_api';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { shared_checks } from './output_checks.ts';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
 // 12/6 개발 묶음 A(E12·E13): 새로 추가하는 사업자의 소재국 기본값. 수입자·책임사업자는 수출국(FR·SG), 수출자는 한국(KR).
@@ -165,7 +167,9 @@ export function carry_production(from:ProductionInput,pack:LabelPack):Production
  // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
  delete copy.lot_alternative;
  // 2026-12-10(최유진): 출력 전 확인(복합 원재료 등)도 포장마다 실물이 달라 이어받지 않는다.
- delete copy.output_checks;
+ // 2026-12-13(담당자 결정): 개별포장과 외박스는 입수·총중량 말고 내용이 같아 공통 [확인]은 이어받는다. 포장마다 다른 확인(output_checks.pack_specific_checks)만 뺀다.
+ const shared=shared_checks(copy.output_checks);
+ if(Object.keys(shared).length)copy.output_checks=shared;else delete copy.output_checks;
  return {...copy,pack};
 }
 // 12/7(채주현 피드백 7·8, 기업·PM 최종 확인 대상): 포장(개별포장↔외박스)을 처음 바꿀 때 한 번만 지금 포장의 생산분·현지 사업자를 새 포장으로 복사한다(최초 이어받기).
@@ -187,7 +191,7 @@ export function exporter_entered(p:Party|null):boolean {
 export function exporter_missing(p:Party|null):string[] {
  if(!p||!exporter_entered(p))return [];
  const filled={name:p.name.value.trim()!=='',address:p.address.value.trim()!=='',country:p.country.trim()!==''};
- return [...(filled.name?[]:['수출자 사업자명']),...(filled.address?[]:['수출자 주소']),...(filled.country?(is_iso_country(p.country.trim())?[]:['수출자 소재국 코드 확인']):['수출자 소재국'])];
+ return [...(filled.name?[]:['제조원 사업자명']),...(filled.address?[]:['제조원 주소']),...(filled.country?(is_iso_country(p.country.trim())?[]:['제조원 소재국 코드 확인']):['제조원 소재국'])];   // 2026-12-13: 입력 칸 이름이 [제조원 (선택)]
 }
 // 12/3 PM 결정: [저장]은 라벨 필수 사항의 빨간 칸(필수 입력 빈칸)이 없을 때만 누를 수 있다.
 // 화면의 빨간 표시(production_form·부착 면적)와 같은 기준으로 빈 칸 이름 목록을 돌려준다. 기한은 자동 계산이면 제조일로 판단한다.

@@ -71,11 +71,11 @@ test('FR 개별포장: 번역 적용, 원재료 구조·순서 보존, 대두추
  for(const k of ['net_weight','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition'])assert.deepEqual(row(d,k),row(plain,k),k);
  assert.ok(d.rows.every(r=>!/\*\*|<|>/.test(r.text)),'HTML·Markdown 없음');
 });
-// 2026-12-13(담당자 결정): SG도 "Contains" 줄 없이 원재료 줄 안에서 알레르기 이름을 굵게·밑줄로 강조한다. 알레르기 줄에는 교차접촉 문장만.
-test('SG: Contains 줄 없음 · 교차접촉 문장만 · 원재료 줄 알레르기 이름 강조 · 해당 없음은 교차접촉 문장에 없음',()=>{
+// 2026-12-13(담당자 결정): 원재료 줄 안 강조·알레르기 줄 합치기는 FR만. SG는 예전처럼 별도 Contains 줄.
+test('SG: Contains 문구(시연용)와 교차접촉 분리, 원재료는 굵게 없음, 해당 없음은 교차접촉 문장에 없음',()=>{
  const {draft:d}=run(demo(),'sg','unit');
- assert.equal(row(d,'allergens').text,'Manufactured in a facility that also processes wheat.');
- assert.ok(row(d,'ingredients').emphasis.length>0);
+ assert.equal(row(d,'allergens').text,['Contains: soybean.','Manufactured in a facility that also processes wheat.'].join('\n'));
+ assert.equal(row(d,'ingredients').emphasis.length,0);
  assert.equal(row(d,'instructions').text.startsWith('Add 60 ml'),true,'SG 조리법은 영문 원문 그대로(번역 대상 아님)');
 });
 test('외박스: 보관 줄은 AI로 채우지 않고, 조리 방법·원재료·알레르기는 개별포장과 같은 결과(2026-12-12 조리 방법 외박스 적용)',()=>{
@@ -164,10 +164,10 @@ test('서버 핵심: 꺼짐·빈 요청·길이·민감정보는 호출 안 함,
  const slow=create_translate_core({model:'m',call_model:(r,m,signal)=>new Promise((_,rej)=>signal.addEventListener('abort',()=>rej(new Error('aborted')))),check_safe:()=>[],limits:{timeout_ms:20}});
  const t=await slow.translate(req,'a');assert.equal(t.status,'failed');assert.match(t.message,/시간/);
 });
-test('검토 결과·출력: 번역 필요 목록에 한글 제조원·제조국, AI 불확실·알레르기 확인 필요 표시, Excel 상태·법적 승인 제한 유지',()=>{
+test('검토 결과·출력: 번역 필요 목록에 한글 제조국(제조원은 입력 칸만), AI 불확실·알레르기 확인 필요 표시, Excel 상태·법적 승인 제한 유지',()=>{
  const p=demo();const plain=fill_from_product(p,generate_draft(p,'fr','unit'));
  const r=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:plain.rows,all_rows:plain.rows,held_reasons:[],allergen_issues:allergen_summary(p,'fr',null).issues});
- const tr=r.action.find(a=>a.id==='translate').lines.join(' ');assert.ok(tr.includes('제조원'));
+ const tr=r.action.find(a=>a.id==='translate').lines.join(' ');assert.ok(!tr.includes('제조원'),'2026-12-13: 제조원은 [제조원 (선택)] 입력만 써서 번역 대상이 아님');
  assert.ok(r.action.find(a=>a.id==='allergen_check'));
  const req=build_ai_request(p,'fr');const ai=validate_ai_response(req,mock(req,{text:{storage:'Conserver à -18 °C maximum. Recongeler après décongélation.'}}),'m');
  const d=apply_ai_result(p,plain,ai);const r2=label_review_result({evidence:null,review:null,missing_inputs:[],missing_fields:[],rows:d.rows,all_rows:d.rows,held_reasons:[],ai_issues:ai.problems});

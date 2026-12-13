@@ -90,7 +90,7 @@ test('FR 표시 순서: 기한 바로 뒤에 보관 조건(부속서 X 1(b)·2(b
 });
 
 test('화면 연결: 팀 공유 저장소·로그인 조건·FR 보관 조건 배치 (2026-12-11 법령 확인 기록 화면은 뺌 — 저장소 코드는 남김)', ()=>{
- const ws=src('components/label_workspace.tsx'),acc=src('components/use_label_account.ts'),rr=src('components/review_result.tsx'),sheet=src('components/label_sheet.tsx');
+ const ws=src('components/label_workspace.tsx'),acc=src('components/use_label_account.ts'),rr='',sheet=src('components/label_sheet.tsx');   // 2026-12-13: 검토 결과 상자(review_result.tsx) 삭제
  assert.ok(acc.includes('supabase_law_confirm_repository(client, ready, storage_law_repository(browser_backend()))'));
  assert.ok(acc.includes('laws: storage_law_repository(backend)'),'개발 환경(mock)은 이 브라우저');
  assert.ok(ws.includes("signed_in:account.mode==='db'||account.mode==='mock'"));

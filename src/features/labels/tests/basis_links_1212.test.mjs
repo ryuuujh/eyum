@@ -124,7 +124,7 @@ test('SG 체크리스트 보충: 고형물 중량(내용량 줄)·금지 표현(
 });
 
 // 2026-12-12(담당자 결정: 제조원 선택 전환·알레르기 별도 줄은 항상 유지·FR 금지 표현 넣기)
-test('제조원은 FR·SG 모두 라벨에서 뺌(2026-12-12 담당자 결정), 알레르기 별도 줄 빼기 확인 없음, FR 금지 표현 확인', () => {
+test('제조원은 [제조원 (선택)] 입력으로만(2026-12-13 담당자 결정), 알레르기 별도 줄 빼기 확인 없음, FR 금지 표현 확인', () => {
   const sg = (ctx) => output_checks('sg', 'unit', { sg_nutrition_held: false, ...ctx });
   for (const pack of ['unit', 'outer']) assert.ok(!output_checks('sg', pack, { sg_nutrition_held: false }).some(x => x.id === 'sg_allergen_line_omit'), '알레르기 줄 빼기 확인 없음');
   const fr = output_checks('fr', 'unit', { sg_nutrition_held: false }).find(x => x.id === 'fr_prohibited_claims');
@@ -133,11 +133,11 @@ test('제조원은 FR·SG 모두 라벨에서 뺌(2026-12-12 담당자 결정), 
   assert.deepEqual(href(fr.basis), [`${eu}CELEX:02011R1169-20250401#art_7`, `${eu}CELEX:32006R1924`]);
   assert.ok(!sg({}).some(x => x.id === 'fr_prohibited_claims'));
   const out = readFileSync(new URL('../services/label_output.ts', import.meta.url), 'utf8');
-  assert.ok(out.includes(" values.manufacturer='';") && !out.includes("put('manufacturer'"), '제조원 값·사유 없음');
+  // 2026-12-13(담당자 결정): 수출자 = 제조원 → [제조원 (선택)] 입력값으로 제조원 줄을 채우고, 비어 있으면 선택 문구처럼 줄을 뺀다.
+  assert.ok(out.includes("const maker_raw=party_text(snapshot.exporter)") && out.includes("values.exporter='';"), '제조원 값은 [제조원 (선택)] 입력에서');
   const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
-  // 2026-12-13(담당자 결정): 혜윰 제조원 설정(LABEL_MANUFACTURER)이 있으면 원산지 아래에 제조원 줄을 보인다. 생산분 값·사유는 여전히 없다.
-  assert.ok(ws.includes("const hidden_rows=new Set<string>(['production_date',...(manufacturer_line?[]:['manufacturer']),"), '설정이 없을 때만 제조원 줄 숨김');
-  assert.ok(readFileSync(new URL('../components/saved_retail_labels.tsx', import.meta.url), 'utf8').includes('row.reason?.startsWith("혜윰 제조원")'), '저장본 보기는 설정으로 채운 줄·직접 고친 줄만');
+  assert.ok(!ws.includes('manufacturer_line') && !ws.includes('with_manufacturer'), '배포 설정 제조원 줄 없음');
+  assert.ok(readFileSync(new URL('../components/saved_retail_labels.tsx', import.meta.url), 'utf8').includes('row.reason?.startsWith("생산분·사업자 입력")'), '저장본 보기는 입력·예전 설정으로 채운 줄·직접 고친 줄만');
   assert.ok(!ws.includes('sg_allergen_line'), '알레르기 줄은 숨김 대상 아님');
 });
 

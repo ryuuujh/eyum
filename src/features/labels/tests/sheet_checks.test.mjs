@@ -87,10 +87,11 @@ test('라벨 검토 결과: 입력칸에 보이는 사유는 요약 한 줄, 다
 });
 
 test('화면 연결: LOT 사유는 로트 번호 ⓘ·빨간 테두리로(칸 아래 문장 없음), 검토 결과는 display를 먼저 씀, 미체크 필수 항목은 빨강', ()=>{
-  const form=src('components/production_form.tsx'),ws=src('components/label_workspace.tsx'),rr=src('components/review_result.tsx');
+  const form=src('components/production_form.tsx'),ws=src('components/label_workspace.tsx');
   assert.ok(!form.includes('{lot_problem&&<p')&&form.includes('missing={lot_empty&&Boolean(lot_problem)}'),'2026-12-11: LOT 사유 문장은 칸 아래에서 빼고 ⓘ·빨간 테두리로만');
   assert.ok(ws.includes('lot_problem={lot_problem}')&&ws.includes('inline_input_errors:inline_errors')&&ws.includes('extra_input_errors:extra_errors'));
-  assert.ok(rr.includes('(item.display ?? item.lines).join'));
+  // 2026-12-13: 검토 결과 상자를 지웠다. 입력 오류는 저장 버튼 비활성 사유로 보인다.
+  assert.ok(ws.includes('input_errors.length?`입력 오류: ${input_errors.join'));
 });
 
 // 2026-12-11(담당자): 수입자·책임사업자가 둘 다 비어 있으면 자리표시 두 줄 대신 한 줄. 필수 항목이라 숨기지는 않는다.

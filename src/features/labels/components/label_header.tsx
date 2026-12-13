@@ -12,6 +12,7 @@ type Pack = 'unit' | 'outer';
 // 12/3 PM: 오른쪽 끝에 [내보내기 ▾] 하나. 누르면 PDF(A+B·A·B)를 고른다(엑셀은 12/7 기업 의견으로 뺌). 지금 보이는 라벨 미리보기 내용을 내보낸다.
 // 2026-12-10 최유진(3단계): 아래쪽에 "실제 부착용 PDF"(워터마크 없음) 3종을 더했다. 누르면 바로 인쇄하지 않고 화면의 출력 확인 칸(담당자·문구 대조·분리 부착 확인)을 연다.
 // 2026-12-11 최유진(담당자 결정): 정보용(워터마크 DRAFT) PDF 3종을 메뉴에서 빼고 실제 부착용만 남겼다. 하나뿐이라 "실제 부착용" 문구도 뺐다(PDF A+B·A·B).
+// 2026-12-13 최유진(담당자 결정): 메뉴 이름에서 A·B를 없애고 [전체 내보내기]·[제품 정보만]·[영양 정보만]으로 바꿨다(출력 내용은 그대로).
 export function LabelHeader({ pack, on_pack, can_export, on_pdf_actual }: {
   pack: Pack; on_pack: (pack: Pack) => void; can_export: boolean; on_pdf_actual: (part: LabelPart) => void;
 }) {
@@ -27,9 +28,9 @@ export function LabelHeader({ pack, on_pack, can_export, on_pdf_actual }: {
       {open && can_export && <div role="menu" aria-label="내보내기 형식" className={styles.menu}>
         {/* 12/7(기업 답변): A(제품 정보)·B(영양정보)·A+B(전체) 중에서 고른다. 모두 인쇄 창에서 "PDF로 저장". */}
         {/* 12/7 실규격 통합: 12/9: 예전 A4 인쇄용 3종은 메뉴에서 뺐다(박진혁). 실규격(입력한 부착 면적 크기의 1페이지)만 남긴다. 엑셀은 복원하지 않는다. */}
-        <button type="button" role="menuitem" className={styles.menu_item} onClick={() => pick(() => on_pdf_actual('all'))}>PDF A+B</button>
-        <button type="button" role="menuitem" className={styles.menu_item} onClick={() => pick(() => on_pdf_actual('info'))}>PDF A (제품 정보)</button>
-        <button type="button" role="menuitem" className={styles.menu_item} onClick={() => pick(() => on_pdf_actual('nutrition'))}>PDF B (영양정보)</button>
+        <button type="button" role="menuitem" className={styles.menu_item} onClick={() => pick(() => on_pdf_actual('all'))}>전체 내보내기</button>
+        <button type="button" role="menuitem" className={styles.menu_item} onClick={() => pick(() => on_pdf_actual('info'))}>제품 정보만</button>
+        <button type="button" role="menuitem" className={styles.menu_item} onClick={() => pick(() => on_pdf_actual('nutrition'))}>영양 정보만</button>
       </div>}
     </div>
   </div>;
