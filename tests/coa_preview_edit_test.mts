@@ -294,7 +294,8 @@ test("띄어쓰기·줄 나눔만 바꾼 칸은 처음 번역의 글로 검사�
   const issues = (blocks: DocBlock[]) => JSON.stringify([...verify_blocks(blocks, "fr").entries()]);
   const first = "Code produit / N° de lot : 5JN09JSEZ01";
   const clean = issues(doc(first, first));
-  assert.equal(issues(doc("Code produit / N° de lot : 5 JN09JSEZ01", first)), clean, "번호 가운데 빈칸");
+  assert.equal(issues(doc("Code produit / N° de  lot : 5JN09JSEZ01", first)), clean, "낱말 사이 빈칸");
+  assert.notEqual(issues(doc("Code produit / N° de lot : 5 JN09JSEZ01", first)), clean, "번호 가운데 빈칸은 띄어쓰기 고침이 아니다 (PR #66 재검토 — 값 토막은 쪼갤 수 없다)");
   assert.equal(issues(doc("Code produit /\nN° de lot : 5JN09JSEZ01", first)), clean, "줄 나눔");
   assert.notEqual(issues(doc("Code produit / N° de lot : 5JN09JSEZ02", first)), clean, "글자를 바꾸면 알린다");
   // 처음 번역부터 틀린 값은 띄어쓰기를 바꿔도 그대로 알린다
@@ -304,6 +305,6 @@ test("띄어쓰기·줄 나눔만 바꾼 칸은 처음 번역의 글로 검사�
   // 원본 파일 대조도 같다
   const source_text = "Product Code / Batch No.: 5JN09JSEZ01";
   const count = (blocks: DocBlock[]) => check_against_source(source_text, blocks).count;
-  assert.equal(count(doc("Code produit / N° de lot : 5 JN09JSEZ01", first)), count(doc(first, first)));
+  assert.equal(count(doc("Code  produit / N° de lot : 5JN09JSEZ01", first)), count(doc(first, first)));
   assert.equal(count(doc("Code produit / N° de lot :\n5JN09JSEZ01", first)), count(doc(first, first)));
 });

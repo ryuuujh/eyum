@@ -3152,8 +3152,38 @@ export function edited_fixes(ai_target: string, target: string) {
  */
 export function only_spacing_changed(before: string, after: string) {
   const bare = (text: string) => text.replace(/[ \t\u00a0\n]+/g, "");
-  const numbers = (text: string) => (text.match(/\d[\d.,]*/g) ?? []).join("|");
-  return bare(before) === bare(after) && numbers(before) === numbers(after);
+  return bare(before) === bare(after) && value_runs(before) === value_runs(after);
+}
+
+/** 숫자 뒤에 오는 단위 (빈칸으로 떨어져 있어도 숫자와 한 값이다). '/'·'°'·'%'·'µ'가 든 토막은 이 목록과 상관없이 값 토막 */
+const unit_run_re = /^(?:[mkµμnd]?g|[mcdkµμ]?l|ppm|ppb|ppt|cfu|ufc|iu|ui|k?cal|kj|[mck]?m|h|hr|min|s|sec|bar|k?pa|mpa|mol|mmol|meq|ea|pcs|oz|lb|ph)[.,;:)\]]*$/iu;
+/** 숫자 앞에 오는 부호·비교 기호만으로 된 토막 */
+const sign_run_re = /^[-+−–±≤≥<>~≈=]+$/u;
+
+/**
+ * 띄어쓰기·줄 나눔으로 바뀌면 값이 달라져 보이는 것들의 지문 (PR #66 재검토 2026-12-13 — '-18°C'의 부호와 숫자, 'mg/kg' 안에서 줄을 나눌 수 있었음).
+ * ① 값 토막: 숫자나 단위 기호(/ ° % µ)가 든 붙은 글자 토막('-18°C', 'mg/kg', '5JN09JSEZ01', '[2025-06-09]')과 숫자 뒤의 단위 토막('12 mg'의 'mg') —
+ *    쪼개거나 이웃과 붙일 수 없다.
+ * ② 값 짝: 부호 토막 + 숫자('≤ 0.2', '± 24'), 숫자 + 단위('0.5 mg/kg', '12 %') — 사이에 빈칸은 되지만 줄을 나눌 수 없다.
+ * 지문이 앞뒤 글에서 같아야 띄어쓰기·줄 나눔만 바뀐 것으로 본다. 그 밖의 토막 사이와 보통 낱말 안은 자유
+ */
+function value_runs(text: string) {
+  const parts = text.trim().split(/([ \t\u00a0\n]+)/);
+  const runs = parts.filter((_, index) => index % 2 === 0);
+  const gaps = parts.filter((_, index) => index % 2 === 1);
+  const has_value = (run: string) => /[\d/°%µμ‰]/u.test(run);
+  const ends_number = (run: string | undefined) => run !== undefined && /\d[^\p{L}]*$/u.test(run);
+  const starts_number = (run: string | undefined) => run !== undefined && /^[^\p{L}\d]*\d/u.test(run);
+  const is_unit = (run: string, index: number) => ends_number(runs[index - 1]) && (unit_run_re.test(run) || /^[^\d\s]*[/°%µμ‰]/u.test(run));
+  const out: string[] = [];
+  runs.forEach((run, index) => {
+    if (has_value(run) || is_unit(run, index)) out.push(run);
+    const next = runs[index + 1];
+    if (next === undefined) return;
+    const pair = (sign_run_re.test(run) && starts_number(next)) || is_unit(next, index + 1);
+    if (pair) out.push(`${run}${gaps[index].includes("\n") ? "\n" : " "}${next}`);
+  });
+  return out.join("\u0000");
 }
 
 /**
@@ -3205,6 +3235,12 @@ function verify_unit(source: string, target: string, ignored: string[] | undefin
   // 표시만 지우고 그 자리에 아무것도 채우지 않았으면, 아직 원본을 보고 채울 곳이다 (AI가 못 읽음 그대로: 직접 확인)
   if (cleared_marks(marked(base), marked(target)) && !issues.some((issue) => issue.kind === "unclear") && !(ignored ?? []).includes("unclear_cleared"))
     issues.push({ kind: "unclear", message: "원문 확인 필요 표시를 지우고 값을 채우지 않았습니다", key: "unclear_cleared" });
+  // 글자는 그대로인데 값(숫자·부호·단위) 안이나 값 짝 사이의 띄어쓰기·줄 나눔이 바뀐 것: 낱말 비교에는 안 걸리지만 출력되는 값이 갈라지므로 알린다
+  // (PR #66 재검토 2026-12-13 — 번역문 수정 화면에서 '-18°C'를 '-'와 '18°C' 두 줄로 나눠도 '모두 일치'였음)
+  if (!fixes.length && base !== target && !only_spacing_changed(base, target) && base.replace(/\s+/gu, "") === target.replace(/\s+/gu, "")) {
+    const shown = (text: string) => text.trim().replace(/[ \t\u00a0]*\n[ \t\u00a0]*/gu, " ⏎ ");
+    fixes.push(`${shown(target)} → ${shown(base)}`);
+  }
   const key = `edited:${target.trim()}`;
   const from = ai_target !== undefined ? "ai" : "saved";
   if (fixes.length && !(ignored ?? []).includes(key)) {
@@ -3511,37 +3547,73 @@ export function with_label_tabs(blocks: DocBlock[]): DocBlock[] {
 const list_number_re = /^(\(\d{1,2}\)|\d{1,2}[.)]|[①-⑳])\s+(\S.*)$/u;
 
 /**
- * 번호로 시작하는 원본 줄('1. …', '(2) …', '③ …')을 AI가 글머리표로 읽어 번호를 떼었으면 번호를 되돌린다
+ * 번호로 시작하는 원본 줄('1. …', '(2) …', '③ …')의 번호가 원문·번역문 어느 쪽에서든 빠졌으면 되돌린다
  * (2026-12-13 담당자 지적 — 번호 붙은 비고 9줄이 '•' 목록이 되고, 원본에는 있는 번호가 번역문에 없어 줄마다 '불일치 1'이 떴음).
- * 원본 글자에서 번호를 뗀 줄이 그 줄의 원문과 같거나(쪽 너비에서 줄이 바뀐 긴 줄은) 원문이 그 줄로 시작할 때만, 짝이 하나뿐일 때만 되돌린다.
- * 되돌린 줄은 문단으로 바꾼다 (글머리표 줄은 화면·문서에서 앞에 '•'가 붙으므로). 원본 글자를 읽지 못한 원본(그림·스캔)은 그대로
+ * 되돌린 줄은 문단으로 바꾼다 (글머리표 줄은 화면·문서에서 앞에 '•'가 붙으므로). 원본 글자를 읽지 못한 원본(그림·스캔)은 그대로.
+ *
+ * 원본의 번호 줄 하나는 번역본의 한 칸에만 쓴다 (PR #66 재검토 2026-12-13 — 번호가 이미 있는 칸을 세지 않아 같은 글의 다음 줄에도 번호가 붙었음).
+ * 번호 줄마다 맞는 칸을 세 등급으로 찾아 가장 높은 등급에 칸이 하나뿐일 때만 그 칸의 번호로 본다:
+ *   ① 원문에 이미 그 번호가 있는 칸  ② 번호를 뗀 글이 원본 줄(쪽 너비에서 바뀐 줄은 이어진 줄까지)과 똑같은 칸  ③ 긴 줄(12자 이상)로 시작하는 칸.
+ * 한 칸이 번호가 다른 여러 줄과 맞으면 어느 번호인지 알 수 없어 그대로 둔다
  */
 export function with_list_numbers(blocks: DocBlock[], source_text: string | null | undefined): DocBlock[] {
   if (!source_text?.trim()) return blocks;
   const flat = (text: string) => text.replace(/\s+/gu, " ").trim();
-  const numbered = source_text.split(/\r?\n/u).flatMap((line) => {
-    const found = list_number_re.exec(flat(line));
-    return found ? [{ mark: found[1], text: found[2] }] : [];
+  const squash = (text: string) => text.replace(/\s+/gu, "");
+  const lines = source_text.split(/\r?\n/u).map(flat);
+  const numbered = lines.flatMap((line, index) => {
+    const found = list_number_re.exec(line);
+    return found ? [{ index, mark: found[1], text: found[2] }] : [];
   });
   if (!numbered.length) return blocks;
   const listed = (block: DocBlock): block is Extract<DocBlock, { kind: DocTextKind }> => block.kind === "bullet" || block.kind === "paragraph";
-  const fits = (source: string, text: string) => source === text || (text.length >= 12 && source.startsWith(text));
-  return blocks.map((block) => {
-    if (!listed(block)) return block;
+  /** 번호를 뗀 글이 그 번호 줄(과 이어진 다음 줄들)을 붙인 것과 똑같은지 — 빈칸은 빼고 본다 (쪽 너비에서 줄이 바뀐 자리) */
+  const same_lines = (bare: string, item: { index: number; text: string }) => {
+    const want = squash(bare);
+    let joined = squash(item.text);
+    for (let next = item.index + 1; joined.length < want.length && next < lines.length; next++) joined += squash(lines[next]);
+    return joined === want;
+  };
+  const units = blocks.map((block) => {
+    if (!listed(block)) return null;
     const source = flat(block.source);
-    if (!source || list_number_re.test(source)) return block;
-    const lines = numbered.filter((item) => fits(source, item.text));
-    if (lines.length !== 1) return block;
-    // 같은 원본 줄이 다른 줄과도 맞으면 어느 쪽 번호인지 알 수 없다
-    if (blocks.filter((other) => listed(other) && fits(flat(other.source), lines[0].text)).length !== 1) return block;
-    const mark = lines[0].mark;
-    const add = (text: string) => (text.trim() && !text.trimStart().startsWith(mark) ? `${mark} ${text.trimStart()}` : text);
+    if (!source) return null;
+    const own = list_number_re.exec(source);
+    return { mark: own ? own[1] : null, bare: own ? own[2] : source };
+  });
+  /** 번호 표시의 수: '1.' '1)' '(1)' '①' 모두 1 (AI가 원문의 번호 모양을 바꿔 적어도 같은 줄로 본다) */
+  const number_of = (mark: string) => (/\d/u.test(mark) ? Number(mark.replace(/\D/gu, "")) : mark.codePointAt(0)! - 0x245f);
+  /** 등급: 3 = 원문에 그 번호가 있음, 2 = 글이 똑같음, 1 = 긴 줄로 시작함, 0 = 아님 */
+  const rank = (unit: NonNullable<(typeof units)[number]>, item: (typeof numbered)[number]) => {
+    if (unit.mark !== null && number_of(unit.mark) !== number_of(item.mark)) return 0;
+    const same = same_lines(unit.bare, item);
+    const starts = item.text.length >= 12 && unit.bare.startsWith(item.text);
+    if (!same && !starts) return 0;
+    return unit.mark !== null ? 3 : same ? 2 : 1;
+  };
+  // 칸마다 그 칸의 것으로 정해진 번호들
+  const marks = new Map<number, Set<string>>();
+  for (const item of numbered) {
+    const ranks = units.map((unit) => (unit ? rank(unit, item) : 0));
+    const best = Math.max(0, ...ranks);
+    if (!best) continue;
+    const winners = ranks.flatMap((value, index) => (value === best ? [index] : []));
+    if (winners.length !== 1) continue;
+    marks.set(winners[0], (marks.get(winners[0]) ?? new Set()).add(item.mark));
+  }
+  // 한 칸에 번호가 다른 줄이 둘 이상 정해졌으면 어느 번호인지 알 수 없어 그대로 둔다
+  return blocks.map((block, index) => {
+    const found = marks.get(index);
+    if (!listed(block) || !found || found.size !== 1) return block;
+    const [mark] = found;
+    // 이미 번호로 시작하는 글에는 붙이지 않는다. 수치 '1.5 mg/kg'의 '1.'은 번호가 아니다 (번호 뒤에는 빈칸이 온다)
+    const add = (text: string) => (text.trim() && !list_number_re.test(flat(text)) ? `${mark} ${text.trimStart()}` : text);
     const next = { ...block, kind: "paragraph" as const, source: add(block.source), target: add(block.target) };
     for (const key of ["ai_target", "saved_target", "approved_target"] as const) {
       const value = block[key];
       if (value !== undefined) next[key] = add(value);
     }
-    return next;
+    return next.kind === block.kind && next.source === block.source && next.target === block.target ? block : next;
   });
 }
 
