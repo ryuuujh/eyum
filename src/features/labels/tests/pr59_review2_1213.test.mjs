@@ -131,7 +131,7 @@ test('② 저장할 행에 읽었던 버전을 붙인다 · 없던 행과 버전
   assert.ok(out.every(r => !('revision' in r)), '저장할 행에는 revision을 보내지 않음(DB가 올림)');
 });
 
-test('② 재현 → 수정: 늦게 끝난 실행은 먼저 저장된 최신 비교 기준을 덮어쓰지 못하고 superseded로 끝난다', async () => {
+test('② 재현 → 수정: 늦게 끝난 실행은 먼저 저장된 최신 비교 기준을 덮어쓰지 못한다(3차 검토: 자기만 본 변경의 알림은 남긴다)', async () => {
   const store = fake_store();
   await run_law_watch_job(deps_for(store, 'A', T(0)));
   // 느린 실행: 기준 A를 읽고, 사이트에서 예전 내용 B를 읽은 채 멈춰 있다
@@ -143,10 +143,11 @@ test('② 재현 → 수정: 늦게 끝난 실행은 먼저 저장된 최신 비
   assert.equal(fast.ran, true); assert.equal(fast.new_notices, 2);
   const after_fast = JSON.stringify([...store.snapshots.values()]), notices_after_fast = store.notices.length;
   release();
-  assert.deepEqual(await slow, { ran: false, reason: 'superseded' });
+  // 2026-12-13 3차 검토: 느린 실행(먼저 읽음)이 본 A→B는 실제로 있었던 변경이라 알림으로 남긴다. 비교 기준은 더 늦게 읽은 C 그대로.
+  assert.deepEqual(await slow, { ran: true, checked: 12, failed: 0, changes: 2, new_notices: 2, reviewed: 0, rebased: true });
   assert.equal(JSON.stringify([...store.snapshots.values()]), after_fast, '먼저 저장된 비교 기준 그대로(과거 값으로 돌아가지 않음)');
   assert.equal(store.snapshots.get(sg_pdf.id).snapshot.page_hashes[1], 'p2-C');
-  assert.equal(store.notices.length, notices_after_fast, '버려진 실행의 알림도 남지 않음(비교 기준과 알림은 함께)');
+  assert.equal(store.notices.length, notices_after_fast + 2, '느린 실행만 본 변경(A→B) 알림이 더해짐');
   // 다음 실행은 먼저 저장된 기준(C)과 비교한다 → 그 사이 바뀐 내용을 놓치지 않는다
   const next = await run_law_watch_job(deps_for(store, 'B', T(2)));
   assert.equal(next.ran, true); assert.equal(next.new_notices, 2, 'C→B 알림');
@@ -197,7 +198,7 @@ test('② DB 함수·저장소(문구 확인): 저장을 한 줄로 세우고 �
   assert.match(store, /return typeof data === 'number' \? data : 0;/, '-1을 그대로 돌려줌');
   const job = read('src/features/labels/server/law_watch_job.ts');
   assert.match(job, /deps\.save_run\(with_base_revision\(rows, states\), notices\)/);
-  assert.match(job, /if \(new_notices <= law_watch_save_conflict\) return \{ ran: false, reason: 'superseded' \};/);
+  assert.match(job, /if \(new_notices > law_watch_save_conflict\) return \{ ran: true, /, '충돌(-1)이 아니면 끝 · 충돌이면 재비교(pr59_review3_1213)');
 });
 
 // ───── ③ SG 영양정보 필수 + 단백질만 비어 있음 ─────

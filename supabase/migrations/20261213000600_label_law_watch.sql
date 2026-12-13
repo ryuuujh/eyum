@@ -60,6 +60,7 @@ create index if not exists label_law_notices_open on public.label_law_notices (d
 --     2) p_states의 행 하나라도 지금 버전(행이 없으면 0)이 base_revision과 다르면 아무것도 쓰지 않고 -1을 돌려준다(알림도 남기지 않음).
 --        base_revision이 없는 행도 다른 것으로 본다(버전 확인 없이 덮어쓰는 호출을 받지 않음).
 --     3) 같으면 알림과 비교 기준을 저장하고 덮어쓴 행의 revision을 1 올린다(새 행은 1).
+--     -1을 받은 앱은 최신 기준을 다시 읽어 자기가 읽은 내용과 재비교한 뒤, 달라진 출처의 행만(없으면 알림만, p_states = []) 다시 저장한다(PR #59 3차 검토).
 --   security invoker: 부르는 쪽(service_role)의 표 권한으로만 동작한다.
 create or replace function public.label_law_watch_save(p_states jsonb, p_notices jsonb)
 returns integer

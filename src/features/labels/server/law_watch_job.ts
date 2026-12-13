@@ -8,6 +8,10 @@ import type { WatchNoticeRow, WatchSaveRow, WatchStateRow } from '../services/la
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { review_targets, verify_law_review } from '../services/law_change_review.ts';
 import type { LawReviewInput } from '../services/law_change_review';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { compare_snapshot, law_watch_sources } from '../services/law_watch.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { compare_fr_snapshot, fr_watch_sources } from '../services/law_watch_fr.ts';
 
 type Run<S, C> = { snapshots: Partial<Record<string, S>>; changes: C[] };
 export type LawWatchJobDeps = {
@@ -28,9 +32,41 @@ export type LawWatchJobDeps = {
 export const law_review_max_calls = 6;
 export type LawWatchJobResult =
   | { ran: false; reason: 'not_due' }
-  // 이 실행이 도는 동안 다른 실행이 먼저 저장함 → 이 실행의 결과(비교 기준·알림)는 버린다. 먼저 저장된 결과가 새 기준이고, 다음 실행이 그 기준과 비교한다.
+  // 이 실행이 도는 동안 다른 실행이 먼저 저장했고, 최신 기준과 다시 비교해 보니 이 실행에 더 남길 것이 없음(찾은 변경 없음·같은 내용).
   | { ran: false; reason: 'superseded' }
-  | { ran: true; checked: number; failed: number; changes: number; new_notices: number; reviewed: number };
+  // rebased = 저장 충돌 뒤 최신 기준을 다시 읽어 이 실행이 읽은 내용과 재비교해 저장함(2026-12-13 PR #59 3차 검토).
+  | { ran: true; checked: number; failed: number; changes: number; new_notices: number; reviewed: number; rebased?: true };
+// 저장 충돌 뒤 다시 비교·저장을 시도하는 횟수. 다시 저장하는 사이 또 다른 실행이 끼어들면 한 번 더 한다. 모두 충돌하면 조용히 버리지 않고 오류로 끝낸다.
+export const law_watch_conflict_retries = 5;
+
+type FoundChange = { country: 'SG' | 'FR'; change: LawWatchChange | FrWatchChange };
+/** 2026-12-13(PR #59 3차 검토): 저장 충돌 뒤의 재비교. 사이트는 다시 읽지 않는다.
+ *  fresh = 이 실행이 이번에 읽는 데 성공한 출처의 행, latest = 방금 다시 읽은 최신 비교 기준, original = 이 실행이 처음(읽었던 기준과) 비교해 찾은 변경.
+ *  출처마다 어느 쪽이 더 늦게 읽었는지(checked_at)로 나눈다.
+ *   - 최신 기준에 내용이 없음(먼저 저장한 실행이 읽지 못함): 이 실행의 내용을 기준으로 채운다.
+ *   - 이 실행이 더 늦게 읽음: 최신 기준 → 이 실행의 내용을 다시 비교해, 다르면 그 변경을 알리고 이 실행의 내용을 새 기준으로 남긴다.
+ *   - 이 실행이 더 먼저(또는 같은 때) 읽음: 원문은 "읽었던 기준 → 이 실행의 내용 → 최신 기준" 순서로 바뀐 것이므로 처음 찾은 변경(original)을 그대로 알리고 기준은 최신 그대로 둔다.
+ *     (먼저 저장한 실행이 같은 변경을 봤다면 같은 기준·같은 변경이라 알림 키가 같아 DB가 한 번만 남긴다.)
+ *  읽는 순서 판단이 실제와 달라도 변경은 빠지지 않는다 — 알림은 어느 쪽이든 남고, 다음 실행이 남은 기준과 원문을 비교한다.
+ *  읽기 실패 알림은 다시 남기지 않는다(먼저 저장한 실행의 결과가 최신). rows = 최신 버전 위에 덮어쓸 비교 기준(없으면 알림만 더한다). */
+export function rebase_run(fresh: WatchStateRow[], latest: WatchStateRow[], original: FoundChange[]): { rows: WatchStateRow[]; changes: FoundChange[] } {
+  const by_id = new Map(latest.map(r => [r.source_id, r]));
+  const rows: WatchStateRow[] = [], changes: FoundChange[] = [];
+  for (const mine of fresh) {
+    if (!mine.snapshot || !mine.checked_at) continue;
+    const cur = by_id.get(mine.source_id), prev = cur?.snapshot ?? null;
+    const mine_later = !prev || !cur?.checked_at || Date.parse(mine.checked_at) > Date.parse(cur.checked_at);
+    if (!mine_later) { changes.push(...original.filter(c => c.change.source_id === mine.source_id && c.change.kind !== 'unreadable')); continue; }
+    const sg = law_watch_sources.find((s: { id: string }) => s.id === mine.source_id), fr = fr_watch_sources.find((s: { id: string }) => s.id === mine.source_id);
+    const found: (LawWatchChange | FrWatchChange)[] = mine.country_code === 'SG'
+      ? (sg ? compare_snapshot(sg, prev as never, mine.snapshot as never) : [])
+      : (fr ? compare_fr_snapshot(fr, prev as never, mine.snapshot as never) : []);
+    if (prev && !found.length) continue;
+    for (const change of found) changes.push({ country: mine.country_code, change });
+    rows.push({ source_id: mine.source_id, country_code: mine.country_code, snapshot: mine.snapshot, checked_at: mine.checked_at, attempted_at: mine.attempted_at });
+  }
+  return { rows, changes };
+}
 
 export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: boolean } = {}): Promise<LawWatchJobResult> {
   const now = (deps.now ?? (() => new Date()))();
@@ -53,28 +89,45 @@ export async function run_law_watch_job(deps: LawWatchJobDeps, opts: { force?: b
   //  이제 AI 정리까지 마친 뒤 비교 기준과 알림을 save_run 한 번으로 함께 저장한다.
   const notices: WatchNoticeRow[] = [...notice_rows('SG', sg_run.changes, now, deps.hash), ...notice_rows('FR', fr_run.changes, now, deps.hash)];
   // 발췌가 있는 알림만 AI 정리를 받는다. AI가 실패해도 알림·발췌는 그대로 남긴다(AI 답은 검증 후에만 붙인다).
+  //  reuse = 저장 충돌 뒤 재비교 때, 처음에 이미 정리를 받은 알림(같은 출처·종류·같은 발췌)의 정리를 다시 쓴다(AI를 또 부르지 않음).
   let calls = 0;
-  for (const [i, row] of notices.entries()) {
-    if (!row.review || !deps.ask_review) continue;
-    if (calls >= law_review_max_calls) { row.review = { ...row.review, ai_error: '이번 실행의 AI 정리 상한을 넘어 발췌만 남김' }; continue; }
-    calls += 1;
-    const change = [...sg_run.changes, ...fr_run.changes][i];
-    const input: LawReviewInput = { country: row.country_code, source_label: change.label, change_summary: change.summary, excerpts: row.review.excerpts, checks: review_targets(row.country_code === 'FR' ? 'fr' : 'sg') };
-    try {
-      const { raw, model } = await deps.ask_review(input);
-      const ai = verify_law_review(raw, input, { model, created_at: now.toISOString() });
-      row.review = { ...row.review, ai, ai_error: ai ? null : 'AI 답 형식이 달라 정리를 쓰지 않음' };
-    } catch (e) {
-      row.review = { ...row.review, ai_error: `AI 정리 실패(${e instanceof Error ? e.message.slice(0, 120) : '알 수 없는 오류'}) · 발췌로 직접 확인` };
+  const add_reviews = async (list: WatchNoticeRow[], list_changes: (LawWatchChange | FrWatchChange)[], reuse: WatchNoticeRow[]) => {
+    for (const [i, row] of list.entries()) {
+      if (!row.review || !deps.ask_review) continue;
+      const same = reuse.find(r => r.source_id === row.source_id && r.kind === row.kind && r.review && JSON.stringify(r.review.excerpts) === JSON.stringify(row.review!.excerpts));
+      if (same) { row.review = same.review; continue; }
+      if (calls >= law_review_max_calls) { row.review = { ...row.review, ai_error: '이번 실행의 AI 정리 상한을 넘어 발췌만 남김' }; continue; }
+      calls += 1;
+      const change = list_changes[i];
+      const input: LawReviewInput = { country: row.country_code, source_label: change.label, change_summary: change.summary, excerpts: row.review.excerpts, checks: review_targets(row.country_code === 'FR' ? 'fr' : 'sg') };
+      try {
+        const { raw, model } = await deps.ask_review(input);
+        const ai = verify_law_review(raw, input, { model, created_at: now.toISOString() });
+        row.review = { ...row.review, ai, ai_error: ai ? null : 'AI 답 형식이 달라 정리를 쓰지 않음' };
+      } catch (e) {
+        row.review = { ...row.review, ai_error: `AI 정리 실패(${e instanceof Error ? e.message.slice(0, 120) : '알 수 없는 오류'}) · 발췌로 직접 확인` };
+      }
     }
-  }
-  // 2026-12-13(PR #59 재검토 ②): 예전에는 늦게 끝난 실행이 먼저 저장된 최신 비교 기준을 자기가 읽었던 예전 기준의 결과로 덮어썼다
-  //  (실패한 나라는 예전 기록을 그대로 다시 써서 최신 기록이 과거 값으로 돌아갔다). 이제 읽었던 버전을 함께 보내 저장 시점에 다시 확인한다.
+  };
+  await add_reviews(notices, [...sg_run.changes, ...fr_run.changes], []);
   const new_notices = await deps.save_run(with_base_revision(rows, states), notices);
-  if (new_notices <= law_watch_save_conflict) return { ran: false, reason: 'superseded' };
   const failed = [...sg_run.changes, ...fr_run.changes].filter(c => c.kind === 'unreadable').length;
   // 이번에 읽기에 성공한 출처 = 마지막 성공 시각이 바뀐 출처(실패한 출처는 지난 시각 그대로)
   const before = new Map(states.map(s => [s.source_id, s.checked_at]));
-  const checked = rows.filter(r => r.checked_at && r.checked_at !== before.get(r.source_id)).length;
-  return { ran: true, checked, failed, changes: notices.length, new_notices, reviewed: calls };
+  const fresh = rows.filter(r => r.checked_at && r.checked_at !== before.get(r.source_id));
+  if (new_notices > law_watch_save_conflict) return { ran: true, checked: fresh.length, failed, changes: notices.length, new_notices, reviewed: calls };
+  // 2026-12-13(PR #59 3차 검토): 저장 충돌 = 이 실행이 도는 동안 다른 실행이 먼저 저장함. 예전(재검토 ②)에는 여기서 이 실행의 결과를 통째로 버려,
+  //  먼저 저장한 실행이 "변경 없음(A)"을 봤고 이 실행만 변경(B)을 본 경우 B 알림이 사라졌다(다음 정기 확인 전에 원문이 A로 돌아오면 끝내 남지 않음).
+  //  이제 최신 기준을 다시 읽어 이 실행이 읽은 내용과 재비교하고(rebase_run), 이 실행만 본 변경의 알림과 비교 기준을 최신 버전 위에 다시 저장한다.
+  for (let attempt = 0; attempt < law_watch_conflict_retries; attempt += 1) {
+    const latest = await deps.load_states();
+    const again = rebase_run(fresh, latest, [...sg_run.changes.map(change => ({ country: 'SG' as const, change })), ...fr_run.changes.map(change => ({ country: 'FR' as const, change }))]);
+    if (!again.rows.length && !again.changes.length) return { ran: false, reason: 'superseded' };
+    const again_changes = again.changes.map(c => c.change);
+    const again_notices: WatchNoticeRow[] = again.changes.flatMap(c => notice_rows(c.country, [c.change], now, deps.hash));
+    await add_reviews(again_notices, again_changes, notices);
+    const saved = await deps.save_run(with_base_revision(again.rows, latest), again_notices);
+    if (saved > law_watch_save_conflict) return { ran: true, checked: fresh.length, failed, changes: again_notices.length, new_notices: saved, reviewed: calls, rebased: true };
+  }
+  throw new Error('label_law_watch_conflict');
 }
