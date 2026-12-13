@@ -7,7 +7,7 @@
 // - 2026-12-13(feature_spec §124): EU 법령이 바뀌었다고 알릴 때 이전 판(지난 기록의 판, 첫 실행이면 라벨 규칙 대조 판) 본문도 받아 바뀐 조·부속서의 이전·이후 발췌를 붙인다.
 //   [확인] 근거가 인용한 조·부속서를 먼저 고른다. 이전 판을 받지 못하면 발췌 없이 알린다. 소비법은 조항 본문을 기록에 남겨 다음 변경 때 발췌한다.
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시(law_watch_core.ts와 같은 방식)
-import { act_parts, cellar_url, compare_fr_snapshot, with_changed_parts, ec_guidance_items, fr_watch_sources, fr_watch_sparql_url, legifrance_article_key, legifrance_consumer_code, legifrance_targets, parse_sparql_latest, part_name, part_order, sparql_latest_query } from '../services/law_watch_fr.ts';
+import { act_parts, cellar_url, compare_fr_snapshot, with_changed_parts, ec_guidance_items, fr_watch_sources, fr_watch_sparql_url, legifrance_article_key, legifrance_consumer_code, legifrance_extra_articles, legifrance_targets, parse_sparql_latest, part_name, part_order, sparql_latest_query } from '../services/law_watch_fr.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { act_number, cited_parts, excerpt_pair, pick_excerpts, review_targets } from '../services/law_change_review.ts';
 import type { ChangeExcerpt } from '../services/law_change_review';
@@ -24,6 +24,11 @@ export type FrWatchRun = { snapshots: Partial<Record<FrWatchSourceId, FrWatchSna
 
 const unreadable = (s: FrWatchSource, error: unknown): FrWatchChange => ({ source_id: s.id, label: s.label, kind: 'unreadable', sections: [], url: s.url,
   summary: `자동 확인 실패: ${error instanceof Error ? error.message : '알 수 없는 오류'} · 링크를 직접 열어 확인` });
+
+// 통합본이 있는 것으로 아는 판: 지난 기록의 판, 기록이 없으면(첫 실행) 라벨 규칙 대조 판. 없으면 null(원문만 있는 법령).
+const known_version = (a: Extract<FrWatchSource, { kind: 'eu_act' }>, before: FrWatchSnapshot | undefined): string | null => (before ? before.version : a.baseline) ?? null;
+export const sparql_missing_note = (known: string) => `최신 통합본 목록에 이 법령이 없음(알고 있는 판 ${known}) — 목록 응답에서 빠진 것으로 보고 기록을 그대로 둠`;
+export const sparql_empty_note = '최신 통합본 목록이 비어 있음 — 목록 응답을 믿을 수 없어 기록을 그대로 둠';
 
 export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrWatchSnapshot>>, deps: FrWatchDeps, sources: FrWatchSource[] = fr_watch_sources): Promise<FrWatchRun> {
   const now = deps.now?.() ?? new Date(), at = now.toISOString();
@@ -46,11 +51,18 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
     try {
       const bases = acts.map(a => a.celex);
       latest = parse_sparql_latest(await deps.fetch_json(`${fr_watch_sparql_url}?query=${encodeURIComponent(sparql_latest_query(bases))}`, { Accept: 'application/sparql-results+json' }), bases);
-    } catch (error) { for (const a of acts) changes.push(unreadable(a, error)); }
+      // 2026-12-13(PR #59 7차 검토 ①): 통합본이 있는 것으로 아는 법령이 있는데 목록에 통합본이 하나도 없으면(빈 목록) 응답 전체를 믿지 않는다 — EU 법령 모두 읽기 실패.
+      if (acts.some(a => known_version(a, prev[a.id]) !== null) && Object.values(latest).every(v => v === null)) throw new Error(sparql_empty_note);
+    } catch (error) { latest = null; for (const a of acts) changes.push(unreadable(a, error)); }
     const seen = stamp();   // 최신 통합본 목록을 받은 시각 — 이 실행의 모든 EU 법령 기록에 같은 시각을 쓴다
     if (latest) for (const a of acts) {
       try {
         const version = latest[a.celex], before = prev[a.id];
+        // 2026-12-13(PR #59 7차 검토 ①): 목록에 이 법령 줄이 없다고(version null) 통합본이 없어진 것이 아니다 — 통합본은 생기면 없어지지 않는다.
+        //  지난 기록(첫 실행이면 라벨 규칙 대조 판)에 판이 있었는데 이번 목록에 없으면 응답에서 그 줄이 빠진 것으로 보고 읽기 실패로 둔다(기록은 그대로, 다음 실행에 다시 본다).
+        //  예전에는 판을 null(원문)로 받아들여 원법 본문을 받고 "새 통합본 원문 · 바뀐 곳: …" 알림과 원법 문구 발췌를 남겼고, 다음 실행에 목록이 돌아오면 같은 알림이 한 번 더 생겼다.
+        const known = known_version(a, before);
+        if (version === null && known !== null) throw new Error(sparql_missing_note(known));
         if (before && before.version === version) { snapshots[a.id] = { ...before, checked_at: seen }; continue; }
         // 2026-12-12 실제 실행: 828/2014 통합본(02014R0828-20140731)은 SPARQL에 있지만 Cellar 본문이 404 → 원문 본문으로 비교한다.
         // 2026-12-13(PR #59 5차 검토 ②): 그렇게 대신 받은 원문(원법) 본문은 요청한 판의 본문이 아니다. 기록에 body_missing으로 표시하고,
@@ -98,7 +110,11 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
         const toc = await deps.legifrance('/consult/code/tableMatieres', { textId: legifrance_consumer_code, date: at.slice(0, 10), nature: 'CODE' });
         const toc_seen = stamp();   // 목차(조항의 판 id)를 받은 시각 — 조항 본문은 그 id로 받는다
         const parts: Record<string, string> = {}, texts: Record<string, string> = {};
-        for (const t of legifrance_targets(toc)) {
+        const targets = legifrance_targets(toc);
+        // 2026-12-13(PR #59 7차 검토 ①과 같은 문제): 목차에서 제2절 조항이 통째로 빠지면(따로 보는 조항만 남음) 조항이 모두 폐지된 것이 아니라 목차 응답이 덜 온 것으로 본다 — 읽기 실패, 기록 유지.
+        //  그대로 받으면 "R412-2(삭제·폐지) …" 알림이 남고 다음 실행에 "(새 조항)" 알림이 한 번 더 생긴다.
+        if (!targets.some(t => !legifrance_extra_articles.includes(t.num))) throw new Error('목차의 제2절에 조항이 하나도 없음(목차 응답 누락 가능)');
+        for (const t of targets) {
           const a = legifrance_article_key(await deps.legifrance('/consult/getArticle', { id: t.id }));
           parts[a.num] = `${a.id}|${a.date}|${a.etat}|${deps.hash(a.text)}`;
           texts[a.num] = a.text;

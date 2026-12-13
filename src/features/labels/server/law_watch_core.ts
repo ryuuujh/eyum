@@ -46,7 +46,14 @@ export async function run_law_watch(prev: Partial<Record<LawWatchSourceId, LawWa
       // 2026-12-13(PR #59 4차 검토 ①): checked_at = 이 출처의 자료를 받은 시각(예전: 실행을 시작한 시각). 5차 ①부터는 출처 페이지를 받은 시각(위 seen).
       //  동시에 돈 두 실행 중 어느 쪽 자료가 더 최신인지는 받은 순서로 가린다 — 먼저 시작했어도 늦게 받은 자료가 더 최신이다(law_watch_job.ts rebase_run).
       const read = await read_source(source, deps, html_of, at);
-      const next = { ...read, checked_at: seen.get(source.page_url) ?? (deps.now?.() ?? new Date()).toISOString() };
+      const before = prev[source.id];
+      // 2026-12-13(PR #59 7차 검토 ①과 같은 문제 — "이번 응답에 없다"는 "없어졌다"가 아니다):
+      //  의견 수렴 페이지에서 지난 기록에 있던 개정안 제목을 이번에 하나도 찾지 못하면(페이지가 덜 왔거나 구성이 바뀜) 읽기 실패로 두고 기록을 유지한다.
+      //  빈 목록을 기준으로 저장하면 다음 실행에 목록이 돌아올 때 모두 "새 개정안"으로 알린다. 일부만 빠진 것은 실제로 내려간 개정안일 수 있어 그대로 받는다.
+      if (source.kind === 'page' && before?.items.length && !read.items.length) throw new Error('페이지에서 식품규정 개정안 목록을 찾지 못함(지난 확인에는 있었음 — 페이지 구성 변경 가능)');
+      //  페이지 갱신 날짜를 이번에 찾지 못하면 지난 날짜를 그대로 둔다 — 비워 저장하면 다음 실행에 날짜가 다시 보일 때 "페이지 갱신(이전 없음)"으로 알린다.
+      const page_updated = read.page_updated ?? before?.page_updated ?? null;
+      const next = { ...read, page_updated, checked_at: seen.get(source.page_url) ?? (deps.now?.() ?? new Date()).toISOString() };
       changes.push(...compare_snapshot(source, prev[source.id] ?? null, next));
       snapshots[source.id] = next;
     } catch (error) {

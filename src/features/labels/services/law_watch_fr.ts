@@ -158,6 +158,9 @@ export function legifrance_targets(toc: unknown, section_id: string = legifrance
 export function legifrance_article_key(json: unknown): { id: string; num: string; date: string; etat: string; text: string } {
   const a = (json as { article?: Record<string, unknown> })?.article;
   if (!a || typeof a.id !== 'string' || typeof a.num !== 'string') throw new Error('Légifrance 조항 응답 형식이 다름');
+  // 2026-12-13(PR #59 7차 검토 ①과 같은 문제): 응답에 본문이 없으면 조항 본문이 지워진 것이 아니라 응답이 덜 온 것이다 — 오류로 두어 읽기 실패(기록 유지).
+  //  그대로 받으면 "조항 변경" 알림(이전 본문 → 빈 글)이 남고, 다음 실행에 본문이 돌아오면 한 번 더 생긴다.
+  if (typeof a.texte !== 'string' || !text_of(a.texte)) throw new Error(`Légifrance 조항 응답에 본문이 없음(${a.num})`);
   const ms = typeof a.dateDebut === 'number' ? a.dateDebut : NaN;
   return { id: a.id, num: a.num, date: Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : '', etat: typeof a.etat === 'string' ? a.etat : '', text: text_of(typeof a.texte === 'string' ? a.texte : '') };
 }
