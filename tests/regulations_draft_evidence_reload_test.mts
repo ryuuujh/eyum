@@ -74,9 +74,14 @@ for (const country of Object.values(countries)) for (const delayed of [false, tr
       store.save_draft = async () => { throw { code: "40001", message: "draft_changed" }; };
       await click('[data-ready-item="ci"] input');
       await act(async () => { await saver.settle(""); });
+      const notice = document.querySelector('#review_result [data-section-head] > #review_save_line');
+      assert.equal(document.querySelectorAll('#review_save_line').length, 1);
+      assert.ok(notice?.nextElementSibling?.matches('[data-head-badge]'), '③ 충돌 안내는 상태 배지 바로 앞');
+      assert.equal(notice.querySelector('[data-save-conflict] button')?.textContent, '최신 초안 불러오기');
       const gate = Promise.withResolvers<void>();
       db.faults.list_gate = gate.promise;
       await click("[data-save-conflict] button");
+      assert.equal(document.querySelector('[data-save-conflict]'), null);
       assert.equal(document.querySelector('[data-draft-choice]'), null, '충돌 복구 때 다시 선택하지 않음');
       assert.ok(document.querySelector('[data-ready-item="pl"] input').checked);
       assert.ok([...document.querySelectorAll("button")].find(b => b.textContent === "검토 결과 저장")?.disabled);
