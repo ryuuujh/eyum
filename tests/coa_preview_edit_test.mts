@@ -209,7 +209,10 @@ test("자리만 옮기기: 글자가 바뀌는 것, 숫자를 쪼개거나 붙�
   assert.equal(only_moved("0.05 %", "0.05 "), false, "글자 지우기");
   assert.equal(only_moved("12 mg", "1 2 mg"), false, "숫자 사이 빈칸 — 값이 달라진다");
   assert.equal(only_moved("12 mg", "1\n2 mg"), true, "숫자 사이 줄 나눔은 받는다 (2026-12-13 담당자 결정 — 줄 나눔은 어디서든)");
-  assert.equal(only_moved("1\n2 mg", "12 mg"), true, "나눈 줄 다시 붙이기");
+  // 견주는 글은 글자만 있는 글이다: 담당자가 넣은 줄 나눔은 그 글에 없으므로 되돌리면 처음 글과 같다 (아래 첫 줄).
+  // 원래 줄 나눔으로 떨어져 있던 숫자를 붙이는 것은 값이 합쳐지므로 받지 않는다 (2026-12-14 PR #69 검토)
+  assert.equal(only_moved("12 mg", "12 mg"), true, "담당자가 넣은 줄 나눔 되돌리기");
+  assert.equal(only_moved("1\n2 mg", "12 mg"), false, "원래 두 줄이던 숫자 붙이기");
   assert.equal(only_moved("12 mg", "1\n 2 mg"), false, "줄 나눔에 빈칸까지 넣은 것은 아니다");
   assert.equal(only_moved("1 000 mg", "1000 mg"), false, "숫자 붙이기");
   assert.equal(only_moved("0.05 %", "0. 05 %"), false);

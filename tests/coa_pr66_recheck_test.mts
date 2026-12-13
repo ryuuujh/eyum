@@ -204,11 +204,20 @@ test("담당자가 넣은 줄 나눔은 값 가운데서도 넣고 되돌릴 수
   for (const [plain, after] of [["12", "1\n2"], ["12", "1\n\n2"], ["12", "12"], ["-18°C", "-\n18°C"], ["0.5 mg/kg", "0.5\nmg/kg"], ["0.5 mg/kg", "0.5 \nmg/kg"], ["0.5 mg/kg", "0.5\n mg/kg"], ["Test Manager", "Test\n  Manager"], ["a\nb", "a\n    b"]] as const) assert.equal(only_moved(plain, after), true, `${JSON.stringify(plain)} → ${JSON.stringify(after)}`);
 });
 
-test("원본에 있던 줄 나눔을 붙이는 것은 받는다 (2026-12-13 담당자 결정 — 문서 화면의 줄 나눔은 담당자 몫)", () => {
-  assert.equal(only_moved("12\n34", "1234"), true);
-  assert.equal(only_moved("12\n34", "12 34"), true);
-  // 빈칸으로 떨어져 있던 숫자를 붙이는 것은 지금처럼 받지 않는다
+test("원래 줄 나눔으로 떨어져 있던 값을 붙이는 것은 받지 않는다 (PR #69 검토 — 출력에 1234로 나가는데 모두 일치였음)", () => {
+  for (const [plain, after] of [["12\n34", "1234"], ["0.5\n0.2 mg/kg", "0.50.2 mg/kg"], ["Lot\n5JN09", "Lot5JN09"], ["2025-06-09\n2026-10-08", "2025-06-092026-10-08"], ["Limit\n0.5 mg/kg", "Limit0.5 mg/kg"], ["-18°C\n12", "-18°C12"]] as const)
+    assert.equal(only_moved(plain, after), false, `${JSON.stringify(plain)} → ${JSON.stringify(after)}`);
+  // 빈칸으로 떨어져 있던 숫자를 붙이는 것도 지금처럼 받지 않는다
   assert.equal(only_moved("12 34", "1234"), false);
+});
+
+test("원래 줄 나눔을 빈칸으로 바꾸거나 숫자 없는 낱말끼리 붙이는 것, 담당자가 넣은 줄 나눔을 되돌리는 것은 받는다", () => {
+  for (const [plain, after] of [["12\n34", "12 34"], ["12\n34", "12\n\n34"], ["Store\nat", "Storeat"], ["Store\nat", "Store at"], ["12", "12"], ["1234", "1234"]] as const)
+    assert.equal(only_moved(plain, after), true, `${JSON.stringify(plain)} → ${JSON.stringify(after)}`);
+  // 담당자가 넣은 줄 나눔: 글자만 있는 글(plain)과 견주므로 넣었다가 되돌리면 처음 글 그대로
+  assert.equal(only_moved("1234", "12\n34"), true, "숫자 가운데 줄 나눔 넣기");
+  assert.equal(only_moved("1234", "1234"), true, "넣은 줄 나눔 되돌리기");
+  assert.equal(only_moved("12\n34", "12\n3\n4"), true, "원래 두 줄인 값 가운데에 줄 나눔 더 넣기");
 });
 
 test("문서 화면에서 값 가운데를 나눈 칸은 검수 화면에서 글자를 고쳐도 줄 나눔이 남는다", async () => {

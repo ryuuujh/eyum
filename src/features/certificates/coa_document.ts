@@ -3279,9 +3279,10 @@ export function position_only(plain: string, after: string) {
   let rest = "";
   now.gaps.forEach((gap, index) => {
     const spaces = gap.replace(/[\n\r]/gu, "");
-    // 줄 나눔만 있는 자리: 글자만 있는 글에서 떨어져 있던 자리면 떨어진 것으로, 붙어 있던 자리면 붙은 것으로 본다.
-    // 글자만 있는 글의 줄 나눔을 없앤 자리(줄 붙이기)는 그대로인 것으로 본다
-    const kept = spaces || (/[\n\r]/u.test(gap) ? (was.gaps[index] ? " " : "") : /[\n\r]/u.test(was.gaps[index]) ? " " : "");
+    // 줄 나눔만 있는 자리: 글자만 있는 글에서 떨어져 있던 자리면 떨어진 것으로, 붙어 있던 자리면 붙은 것으로 본다 (담당자가 넣은 줄 나눔은 넣고 되돌릴 수 있다).
+    // 글자만 있는 글에서 떨어져 있던 자리를 붙이면 붙은 것으로 본다 — 원래 줄 나눔으로 떨어져 있던 숫자를 붙여 값이 합쳐지는 것('12⏎34' → '1234')은
+    // 아래 값 비교에 걸린다 (PR #69 검토 2026-12-14 — 출력에 1234로 나가는데 검사는 글자만 있는 글을 보아 '모두 일치'였음). 숫자가 없는 낱말끼리 붙이는 것은 받는다
+    const kept = spaces || (/[\n\r]/u.test(gap) && was.gaps[index] ? " " : "");
     rest += kept + (now.chars[index] ?? "");
   });
   return only_spacing_changed(plain, rest);
