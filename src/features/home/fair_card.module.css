@@ -64,7 +64,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: 2.875rem minmax(0, 1fr) auto;
+  grid-template-columns: 2.375rem minmax(0, 1fr) auto;
   gap: .625rem;
   align-items: center;
   text-align: left;
@@ -75,14 +75,18 @@
 
 .row:hover { background: #f5f7f5; }
 
-.day {
-  border-radius: .375rem;
-  background: #ebf2ec;
-  color: #39674b;
-  font-size: .75rem;
+.day, .remaining {
+  color: #626f69;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
-  line-height: 1.3125rem;
-  text-align: center;
+  letter-spacing: -.01em;
+}
+
+.day { font-size: .71875rem; }
+
+.day[data-soon="true"], .remaining[data-soon="true"] {
+  color: #c13932;
+  font-weight: 700;
 }
 
 .name {
@@ -194,10 +198,10 @@
 .tag, .remaining {
   flex: none;
   font-size: .75rem;
-  font-weight: 700;
 }
 
 .tag {
+  font-weight: 700;
   background: white;
   padding: .1875rem .5rem;
   border-radius: 1rem;
@@ -205,8 +209,7 @@
   min-width: 2.125rem;
 }
 
-.remaining { color: #38643f; font-variant-numeric: tabular-nums; }
-.pending { color: #87510c; }
+.pending { color: #87510c; font-weight: 700; }
 .caption { display: grid; gap: .125rem; flex: 1; min-width: 0; }
 .caption strong { font-size: .84375rem; }
 .caption span, .hint, .warning { font-size: .75rem; color: #5d6461; }

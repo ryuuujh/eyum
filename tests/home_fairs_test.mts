@@ -1,7 +1,7 @@
 // node --import ./tests/ts_resolve_hook.mjs --test tests/home_fairs_test.mts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { active_fairs, active_notices, fair_day, fair_period } from "../src/features/home/food_fairs.ts";
+import { active_fairs, active_notices, fair_day, fair_period, is_fair_soon } from "../src/features/home/food_fairs.ts";
 import { today_key } from "../src/features/home/home_time.ts";
 import { cached_source, merge_fairs } from "../src/features/home/food_fairs_server.ts";
 import { find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "../src/features/home/fair_sources.ts";
@@ -34,6 +34,15 @@ test("한국 자정을 넘기면 D-day가 바뀌고 마지막 날을 지나면 �
   assert.equal(active_fairs([...list].reverse(), "2027-02-10")[0].name, "SAMPLE FOOD");
   assert.equal(active_fairs(list, "2027-02-11")[0].code, "AE");
   assert.equal(fair_period("2027-07-29", "2027-08-01"), "07/29 ~ 08/01");
+});
+
+test("박람회 개막과 공고 마감은 한국 날짜 기준 D-7부터 D-Day까지 강조한다", () => {
+  const date = "2027-01-01";
+  assert.equal(is_fair_soon(today_key(new Date("2026-12-24T14:59:59Z")), date), false);
+  assert.equal(is_fair_soon(today_key(new Date("2026-12-24T15:00:00Z")), date), true);
+  assert.equal(is_fair_soon("2026-12-31", date), true);
+  assert.equal(is_fair_soon(date, date), true);
+  assert.equal(is_fair_soon("2027-01-02", date), false);
 });
 
 test("연도별 농식품 종합 계획만 찾고 기업마당 본문 PDF 외부 주소는 거부", () => {
@@ -112,7 +121,7 @@ test("동시 조회는 합치고 갱신 실패 시 한시적으로 마지막 결
   assert.equal((await read()).data, null);
 });
 
-test("출처 일부 실패와 정상 0건을 구별하고 공개 응답에 인증정보를 넣지 않는다", async (t) => {
+test("공고 네 곳이 정상 0건인 경우와 일정 실패를 구별하고 공개 응답에 인증정보를 넣지 않는다", async (t) => {
   const before = process.env.DATA_GO_KR_API_KEY;
   const key = "sample-test-token";
   process.env.DATA_GO_KR_API_KEY = key;
@@ -124,6 +133,9 @@ test("출처 일부 실패와 정상 0건을 구별하고 공개 응답에 인�
     if (url.pathname.endsWith("/pblancBsnsService")) {
       return Response.json({ response: { header: { resultCode: "00" }, body: { totalCount: 0 } } });
     }
+    if (url.hostname === "global.at.or.kr") return new Response('<p class="boardCount">총 <b>0</b>건</p>');
+    if (url.hostname === "www.smes.go.kr") return new Response('<p class="page-num">[총 게시물 : <span>0</span> 건]</p>');
+    if (url.hostname === "www.gep.or.kr") return Response.json({ result: [], param: { totalCnt: 0 } });
     throw new Error(key);
   });
   const res = await GET();
@@ -132,5 +144,6 @@ test("출처 일부 실패와 정상 0건을 구별하고 공개 응답에 인�
   const data = JSON.parse(raw);
   assert.equal(data.notices.length, 0);
   assert.equal(data.notice_status, "");
+  assert.ok(data.notice_checked);
   assert.match(data.schedule_status, /조회 실패/);
 });

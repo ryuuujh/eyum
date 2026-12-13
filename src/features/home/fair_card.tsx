@@ -6,7 +6,7 @@ import styles from "./fair_card.module.css";
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
 import { country_name, hq_timezone } from "./home_constants";
-import { active_fairs, active_notices, fair_day, fair_period, type FairFeed, type FoodFair } from "./food_fairs";
+import { active_fairs, active_notices, fair_day, fair_period, is_fair_soon, type FairFeed, type FoodFair } from "./food_fairs";
 
 type FairView = { tab: "schedule" | "notices"; selected?: string };
 
@@ -70,7 +70,7 @@ export function FairCard({ today }: { today: string }) {
   const [view, set_view] = useState<FairView | null>(null);
   const fairs = active_fairs(feed?.fairs ?? [], today);
   const notices = active_notices(feed?.notices ?? [], today);
-  const notice_unavailable = failed || (feed?.notice_status && !feed.notice_checked);
+  const notice_unavailable = failed || (feed?.notice_status && !notices.length);
   const notice_label = !feed || notice_unavailable ? "공고" : "공고 " + notices.length + "건";
   const schedule_issue = failed ? "박람회 갱신 실패" : feed?.schedule_status;
 
@@ -102,7 +102,7 @@ export function FairCard({ today }: { today: string }) {
             <button key={fair_id(item)} type="button" className={styles.row} aria-haspopup="dialog"
               title={item.name + " · " + fair_place(item) + " · " + fair_period(item.start, item.end, true)}
               onClick={() => set_view({ tab: "schedule", selected: fair_id(item) })}>
-              <span className={styles.day}>{fair_day(today, item.start)}</span>
+              <span className={styles.day} data-soon={is_fair_soon(today, item.start)}>{fair_day(today, item.start)}</span>
               <span className={styles.name}>{short_names[item.name] ?? item.name}</span>
               <span className={styles.period}>{fair_period(item.start, item.end)}</span>
             </button>
@@ -141,7 +141,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
     timeZone: hq_timezone, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
   });
 
-  function entry(id: string, tag: string, title: string, sub: string, side: string, details: ReactNode) {
+  function entry(id: string, tag: string, title: string, sub: string, date: string | null, details: ReactNode) {
     const expanded = selected === id;
     return (
       <li key={id} className={styles.entry} ref={expanded ? expanded_row : null} aria-current={expanded || undefined}>
@@ -149,7 +149,10 @@ function FairDialog({ initial, today, feed, failed, close }: {
           onClick={() => set_selected(expanded ? undefined : id)}>
           <span className={styles.tag}>{tag}</span>
           <span className={styles.caption}><strong>{title}</strong><span>{sub}</span></span>
-          <span className={side === "확인 필요" ? styles.remaining + " " + styles.pending : styles.remaining}>{side}</span>
+          <span className={date ? styles.remaining : styles.remaining + " " + styles.pending}
+            data-soon={date && is_fair_soon(today, date)}>
+            {date ? (schedule ? "" : "마감 ") + fair_day(today, date) : "확인 필요"}
+          </span>
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m3 6 5 5 5-5" /></svg>
         </button>
         {expanded && <div className={styles.details}>{details}</div>}
@@ -160,7 +163,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
   return (
     <HomeDialog title="해외 식품박람회 전체" on_close={close} wide class_name={home.full_list_dialog}
       footer={<>
-        <span className={home.foot_hint}>{schedule ? "aT · 주최사 · 기업마당" : "기업마당 지원사업 공고"}{stamp && " · " + stamp + " 조회"}</span>
+        <span className={home.foot_hint}>{schedule ? "aT · 주최사 · 기업마당" : "기업마당 · aT · 중소기업 해외전시포털 · KOTRA"}{stamp && " · " + stamp + " 조회"}</span>
         <button type="button" className={home.button_secondary} onClick={close}>닫기</button>
       </>}>
       <div className={styles.window}>
@@ -170,7 +173,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
               개최 일정 <span>{fairs.length}</span>
             </button>
             <button type="button" aria-pressed={!schedule} onClick={() => { set_tab("notices"); set_selected(undefined); }}>
-              지원 공고 {feed.notice_checked && <span>{notices.length}</span>}
+              지원 공고 {feed.notice_checked && (!feed.notice_status || notices.length > 0) && <span>{notices.length}</span>}
             </button>
           </div>
           {schedule && <select value={filter} aria-label="개최 국가" onChange={(e) => { set_country(e.target.value); set_selected(undefined); }}>
@@ -183,7 +186,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
           {schedule ? (
             visible.length ? <ul className={styles.entries}>
               {visible.map((item) => entry(fair_id(item), item.code, short_names[item.name] ?? item.name,
-                fair_place(item) + " · " + fair_period(item.start, item.end, true), fair_day(today, item.start),
+                fair_place(item) + " · " + fair_period(item.start, item.end, true), item.start,
                 <>
                   {short_names[item.name] && <strong>{item.name}</strong>}
                   <p>{item.tentative ? "한국관 참가 여부 미정 · " : ""}개최 기간과 참가 신청 기간은 다릅니다. 최신 일정은 원문에서 확인하세요.</p>
@@ -196,10 +199,10 @@ function FairDialog({ initial, today, feed, failed, close }: {
               <p className={styles.hint}>참가 모집 {booth_count}건 · 홍보 지원 {notices.length - booth_count}건</p>
               <ul className={styles.entries}>
                 {notices.map((item) => entry(item.url, item.category, item.title, item.agency + " · " + item.period,
-                  item.deadline ? "마감 " + fair_day(today, item.deadline) : "확인 필요",
+                  item.deadline,
                   <>
                     <p>{item.summary}</p>
-                    <a href={item.url} target="_blank" rel="noopener noreferrer">기업마당 공고 원문 보기 ↗</a>
+                    <a href={item.url} target="_blank" rel="noopener noreferrer">{item.source} 공고 원문 보기 ↗</a>
                   </>,
                 ))}
               </ul>

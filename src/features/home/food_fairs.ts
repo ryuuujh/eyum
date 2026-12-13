@@ -12,12 +12,17 @@ export type FoodFair = {
 };
 
 export type FairNotice = {
+  source: "기업마당" | "aT" | "중소기업 해외전시포털" | "KOTRA";
   title: string;
   category: "참가 모집" | "홍보 지원";
   agency: string;
   summary: string;
   period: string;
+  start?: string;
   deadline: string | null;
+  // aT는 한국 시각으로 접수 시작·종료 시각까지 제공한다.
+  opens_at?: number;
+  closes_at?: number;
   url: string;
 };
 
@@ -35,6 +40,11 @@ export function fair_day(today: string, start: string) {
   return start < today ? "진행 중" : d_day_label(diff_days(today, start));
 }
 
+export function is_fair_soon(today: string, date: string) {
+  const days = diff_days(today, date);
+  return days >= 0 && days <= 7;
+}
+
 export function fair_period(start: string, end: string, full = false) {
   const first = full ? start.replaceAll("-", ".") : start.slice(5).replace("-", "/");
   if (start === end) return first;
@@ -48,7 +58,9 @@ export function active_fairs(fairs: FoodFair[], today: string) {
     .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, "ko"));
 }
 
-export function active_notices(notices: FairNotice[], today: string) {
-  return notices.filter((item) => !item.deadline || item.deadline >= today)
+export function active_notices(notices: FairNotice[], today: string, now = Date.now()) {
+  return notices.filter((item) =>
+    (!item.start || item.start <= today) && (!item.deadline || item.deadline >= today) &&
+    (item.opens_at === undefined || item.opens_at <= now) && (item.closes_at === undefined || item.closes_at > now))
     .sort((a, b) => (a.deadline ?? "상시").localeCompare(b.deadline ?? "상시", "ko"));
 }

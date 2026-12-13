@@ -6,7 +6,7 @@ export const bizinfo = "https://www.bizinfo.go.kr";
 export const notice_url = (id: string) => bizinfo + "/sii/siia/selectSIIA200Detail.do?pblancId=" + id;
 
 type SourceRow = Record<string, unknown>;
-function plain(value: unknown) {
+export function plain(value: unknown) {
   if (typeof value !== "string") return "";
   return value.replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -18,14 +18,14 @@ function date_key(year: string, month: string, day: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
-function dates(text: string) {
+export function dates(text: string) {
   const matches = [...text.matchAll(/\b(20\d{2})[./-]?(\d{2})[./-]?(\d{2})\b/g)];
   return matches.map(([, year, month, day]) => date_key(year, month, day));
 }
 
-const food = /식품|푸드|농수산물|쌀가공|가공식|떡볶이|스낵|food|thaifex|anuga|sial\b|fha\b/i;
-const exhibition = /박람회|전시회|식품전|전시[·ㆍ 및]*홍보|엑스포|페어|한국관|부스|expo|foodex|thaifex|anuga|sial\b|fha\b/i;
-const specialized = /(?<!농)수산(물|식품|가공)|임산물|건강기능식품|기능성\s*식품|축산물|주류|반려동물|펫푸드|식품기계|농기계|포장기계/;
+export const food = /식품|푸드|농수산물|쌀가공|가공식|떡볶이|스낵|식음료|food|f\s*&\s*b\b|thaifex|anuga|sial\b|fha\b/i;
+const exhibition = /박람회|전시회|식품전|전시[·ㆍ 및]*홍보|엑스포|페어|한국관|부스|수출\s*컨소시엄|expo|foodex|thaifex|anuga|sial\b|fha\b/i;
+export const specialized = /(?<!농)수산(물|식품|가공)|임산물|건강\s*기능\s*식품|기능성\s*식품|축산물|주류|반려동물|펫푸드|식품기계|농기계|포장기계|seafood|pet\s*food|vitafoods/i;
 const overseas = /해외|국제|한국관|글로벌|수출컨소시엄|현지|foodex|thaifex|anuga|sial\b/i;
 
 const locations = new Map(world_countries.filter((item) => item.code !== "KR").map((item) => [item.name, item.code]));
@@ -64,7 +64,7 @@ export function parse_notice(row: SourceRow): FairNotice | null {
     title, category: /비대면\s*홍보|전시[ㆍ· 및]*홍보|홍보물/.test(title) ? "홍보 지원" : "참가 모집",
     agency: plain(row.excInsttNm) || plain(row.jrsdInsttNm) || "기업마당",
     summary: summary.length > 360 ? summary.slice(0, 359) + "…" : summary,
-    period, deadline, url: notice_url(id),
+    source: "기업마당", period, start: parts.length > 1 ? parts[0] ?? undefined : undefined, deadline, url: notice_url(id),
   };
 }
 

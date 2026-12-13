@@ -1,7 +1,8 @@
 import "server-only";
 import { today_key } from "./home_time";
-import { active_fairs, active_notices, type FairFeed, type FoodFair } from "./food_fairs";
+import { active_fairs, active_notices, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
 import { bizinfo, find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "./fair_sources";
+import { load_at_notices, load_kotra_notices, load_sme_notices, merge_notices, type NoticeBatch } from "./fair_notices";
 
 // 2026-12-14 주최사에서 확인한 일정. 해당 출처를 못 읽을 때만 기한이 남은 항목을 보완한다.
 const istanbul: FoodFair = {
@@ -26,8 +27,8 @@ const endpoints = {
   events: "https://apis.data.go.kr/B554618/bizinfo/eventService",
 };
 
-async function read_source(url: URL, max_bytes: number) {
-  const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12000) });
+async function read_source(url: URL, max_bytes: number, signal = AbortSignal.timeout(12000)) {
+  const response = await fetch(url, { cache: "no-store", redirect: "error", signal });
   if (!response.ok || !response.body) throw new Error("박람회 출처 응답 실패");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -99,7 +100,7 @@ async function load_plans() {
 const hour = 3_600_000;
 
 // 서버 프로세스별로 출처마다 한 번만 요청한다. 실패한 출처만 짧게 재시도를 늦춘다.
-export function cached_source<T>(load: () => Promise<T>, ttl: number) {
+export function cached_source<T>(load: () => Promise<T>, ttl: number, incomplete?: (data: T) => boolean) {
   let saved: { data: T; checked: number } | undefined;
   let retry_after = 0;
   let pending: Promise<void> | undefined;
@@ -107,7 +108,7 @@ export function cached_source<T>(load: () => Promise<T>, ttl: number) {
     if (Date.now() >= retry_after) {
       pending ??= load().then((data) => {
         saved = { data, checked: Date.now() };
-        retry_after = saved.checked + ttl;
+        retry_after = saved.checked + (incomplete?.(data) ? 10 * 60_000 : ttl);
       }).catch(() => {
         // 외부 오류에는 인증키가 포함된 URL이 있을 수 있어 응답·로그로 전달하지 않는다.
         retry_after = Date.now() + 10 * 60_000;
@@ -121,9 +122,41 @@ export function cached_source<T>(load: () => Promise<T>, ttl: number) {
 
 const get_plans = cached_source(load_plans, 24 * hour);
 const get_events = cached_source(() => load_bizinfo("events", parse_event), 6 * hour);
-const get_notices = cached_source(() => load_bizinfo("notices", parse_notice), 6 * hour);
 const get_istanbul = cached_source(() => load_organizer("istanbul", istanbul), 24 * hour);
 const get_paris = cached_source(() => load_organizer("paris", paris), 24 * hour);
+
+function notice_cache(load: (read: (url: URL) => Promise<string>, today: string) => Promise<NoticeBatch>) {
+  return cached_source(() => {
+    // 한 출처의 모든 페이지와 상세 요청이 동일한 제한 시간을 공유한다.
+    const signal = AbortSignal.timeout(12_000);
+    return load(async (url) => (await read_source(url, 2_000_000, signal)).toString("utf8"), today_key());
+  }, 6 * hour, (data) => data.partial);
+}
+
+const notice_sources: Record<FairNotice["source"], ReturnType<typeof notice_cache>> = {
+  "기업마당": notice_cache(async () => ({ items: await load_bizinfo("notices", parse_notice), partial: false })),
+  "aT": notice_cache(load_at_notices),
+  "중소기업 해외전시포털": notice_cache(load_sme_notices),
+  "KOTRA": notice_cache(load_kotra_notices),
+};
+
+async function get_notices() {
+  const results = await Promise.all(Object.entries(notice_sources).map(async ([source, read]) =>
+    ({ source, ...await read() })));
+  const issues: string[] = [];
+  const items: FairNotice[] = [];
+  const checked: string[] = [];
+  for (const result of results) {
+    const { source, data } = result;
+    if (source === "기업마당" && !process.env.DATA_GO_KR_API_KEY?.trim()) issues.push("기업마당 인증키 미설정");
+    else if (!data) issues.push(source + " 공고 조회 실패");
+    else if (result.stale) issues.push(source + " 갱신 실패 · 이전 공고 표시 중");
+    else if (data.partial) issues.push(source + " 일부 공고 조회 실패");
+    if (data) items.push(...data.items);
+    if (result.checked) checked.push(result.checked);
+  }
+  return { items: merge_notices(items), status: issues.join(" · "), checked: checked.sort().at(-1) ?? null };
+}
 
 async function load_organizer(site: "istanbul" | "paris", item: FoodFair) {
   const html = await read_source(new URL(item.url), 2_000_000);
@@ -148,7 +181,6 @@ export async function get_food_fairs(): Promise<FairFeed> {
   ]);
   const today = today_key();
   const configured = !!process.env.DATA_GO_KR_API_KEY?.trim();
-  const unique_notices = new Map((notices.data ?? []).map((item) => [item.url, item]));
   const issues = [];
   if (plan.stale) issues.push(plan.data ? "aT 이전 계획 표시 중" : "aT 조회 실패 · 주최사 일정으로 보완");
   if (plan.data?.partial) issues.push("aT 일부 연도 누락");
@@ -157,10 +189,9 @@ export async function get_food_fairs(): Promise<FairFeed> {
   else if (events.stale) issues.push(events.data ? "기업마당 이전 행사 표시 중" : "기업마당 행사 조회 실패");
   return {
     fairs: active_fairs(merge_fairs(plan.data?.fairs ?? plan_backup, events.data ?? [], [turkiye.data ?? istanbul, france.data ?? paris]), today),
-    notices: active_notices([...unique_notices.values()], today),
+    notices: active_notices(notices.items, today),
     schedule_status: issues.join(" · "),
-    notice_status: !configured ? "기업마당 인증키 미설정" : !notices.stale ? "" :
-      notices.data ? "갱신 실패 · 이전 공고 표시 중" : "기업마당 공고 조회 실패",
+    notice_status: notices.status,
     schedule_checked: plan.checked ?? events.checked,
     notice_checked: notices.checked,
   };
