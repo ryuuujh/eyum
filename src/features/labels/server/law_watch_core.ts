@@ -34,15 +34,19 @@ async function read_source(source: LawWatchSource, deps: LawWatchDeps, html_of: 
 export async function run_law_watch(prev: Partial<Record<LawWatchSourceId, LawWatchSnapshot>>, deps: LawWatchDeps, sources: LawWatchSource[] = law_watch_sources): Promise<LawWatchRun> {
   const at = (deps.now?.() ?? new Date()).toISOString();
   const pages = new Map<string, Promise<string>>();
-  const html_of = (url: string) => { if (!pages.has(url)) pages.set(url, deps.fetch_text(url)); return pages.get(url)!; };
+  // 2026-12-13(PR #59 5차 검토 ① — EU와 같은 문제를 SG에도): 출처의 checked_at = 그 출처 페이지(어느 PDF가 최신인지 알려 주는 첫 응답)를 받은 시각.
+  //  예전(4차)에는 PDF까지 다 받은 뒤의 시각이라, 페이지에서 예전 PDF 주소를 먼저 봤어도 PDF 내려받기가 늦어지면 뒤늦은 시각이 붙어
+  //  그사이 다른 실행이 저장한 더 최신 기록을 덮어쓸 수 있었다. 여러 출처가 같은 페이지를 쓰면 한 번 받고 같은 시각을 쓴다.
+  const seen = new Map<string, string>();
+  const html_of = (url: string) => { if (!pages.has(url)) pages.set(url, deps.fetch_text(url).then(html => { seen.set(url, (deps.now?.() ?? new Date()).toISOString()); return html; })); return pages.get(url)!; };
   const snapshots: LawWatchRun['snapshots'] = { ...prev };
   const changes: LawWatchChange[] = [];
   for (const source of sources) {
     try {
-      // 2026-12-13(PR #59 4차 검토 ①): checked_at = 이 출처의 자료를 다 받은 시각(예전: 실행을 시작한 시각).
+      // 2026-12-13(PR #59 4차 검토 ①): checked_at = 이 출처의 자료를 받은 시각(예전: 실행을 시작한 시각). 5차 ①부터는 출처 페이지를 받은 시각(위 seen).
       //  동시에 돈 두 실행 중 어느 쪽 자료가 더 최신인지는 받은 순서로 가린다 — 먼저 시작했어도 늦게 받은 자료가 더 최신이다(law_watch_job.ts rebase_run).
       const read = await read_source(source, deps, html_of, at);
-      const next = { ...read, checked_at: (deps.now?.() ?? new Date()).toISOString() };
+      const next = { ...read, checked_at: seen.get(source.page_url) ?? (deps.now?.() ?? new Date()).toISOString() };
       changes.push(...compare_snapshot(source, prev[source.id] ?? null, next));
       snapshots[source.id] = next;
     } catch (error) {

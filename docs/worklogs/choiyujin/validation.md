@@ -2798,3 +2798,12 @@
 - 실제 PostgreSQL: 임시 폴더에 `embedded-postgres@17.12.0-beta.19`·`pg`를 받아 `db_draft/law_watch_save_pg_check.mjs` 실행 → PostgreSQL 17.12에서 8단계 모두 통과(명세 §136 목록). 끝난 뒤 postgres 프로세스가 남지 않은 것 확인.
   - 첫 실행은 실패: 임시 DB의 `service_role`에 RLS를 건너뛰는 속성이 없어 "new row violates row-level security policy". Supabase 기본값(BYPASSRLS)에 맞춰 역할을 만들자 통과. 마이그레이션 SQL은 고치지 않았다.
 - 미검증: Supabase(팀 DB)·PostgREST rpc 실제 호출, 실제 사이트에서 판본 쌍 발췌 받기, 브라우저 화면, `next build`(개발 서버 실행 중), 저장소 전체 시험(`tests/*_test.mts`), 팀 DB 적용. PR 본문은 읽거나 고치지 못함.
+
+## 2026-12-13 / PR #59 5차 검토 반영(주상준 대행)
+
+- 라벨 시험 `node --test src/features/labels/tests/*.test.mjs`: 1061건 통과, 실패 0(기존 1052 + 새 9). `npx tsc --noEmit -p .` 오류 0. `npx eslint src/features/labels src/app/labels src/app/api/labels` 오류 0.
+- 새 시험 `pr59_review5_1213` 9건을 고치기 전 코드(`50590f6`) 사본에서 실행: 8건 실패, 1건 통과(정상 응답이면 발췌를 붙이는 경로 — 원래 맞던 동작).
+  - ① 재현 시험: 느린 실행이 5분에 목록(B)을 받고 다른 법령 본문을 기다리는 사이, 다른 실행이 8분에 C를 받아 저장 → 20분에 느린 실행이 저장. 고친 뒤 기준은 C(시각 8분) 그대로, 느린 실행만 본 A→B는 알림 1건으로 남고 발췌는 B 본문, 다음 확인(C 그대로)은 알림 0건.
+  - ② C 본문만 404·원법 본문과 B 본문은 정상: 알림 1건(새 통합본), 발췌·바뀐 곳 없음, AI 호출 0번, 기준은 C, 다음 확인 알림 0건. 첫 실행·다음 판 비교·재비교용 함수도 같은 규칙.
+  - 1차 검토 항목(출력 확인 재확인·SG 영양정보 저장 차단·SG LOT 생략 확인) 시험 12건도 다시 실행해 통과 확인.
+- 미검증: 실제 사이트(EUR-Lex SPARQL·Cellar·SFA·Légifrance) 호출, 실제 PostgreSQL 점검 스크립트 재실행(이번에는 표·함수·저장 순서를 바꾸지 않아 다시 돌리지 않음), Supabase(팀 DB), 브라우저 화면, `next build`, 저장소 전체 시험(`tests/*_test.mts`). PR 본문은 읽거나 고치지 못함.

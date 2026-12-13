@@ -58,7 +58,8 @@ const pair_key = (c: LawWatchChange | FrWatchChange) => `${c.kind}|${(c.fingerpr
  *  읽는 순서 판단이 실제와 달라도 변경은 빠지지 않는다 — 알림은 어느 쪽이든 남고, 다음 실행이 남은 기준과 원문을 비교한다.
  *  읽기 실패 알림은 다시 남기지 않는다(먼저 저장한 실행의 결과가 최신). rows = 최신 버전 위에 덮어쓸 비교 기준(없으면 알림만 더한다).
  *  2026-12-13(PR #59 4차 검토):
- *   ① checked_at은 그 출처의 자료를 다 받은 시각이다(law_watch_core.ts·law_watch_fr_core.ts) — 먼저 시작했어도 늦게 받은 쪽이 "더 늦게 읽음"이다.
+ *   ① checked_at은 그 출처의 자료를 받은 시각이다(law_watch_core.ts·law_watch_fr_core.ts) — 먼저 시작했어도 늦게 받은 쪽이 "더 늦게 읽음"이다.
+ *      5차 검토 ①: 여러 번 요청해 읽는 출처는 "무엇이 최신인지"를 알려 준 첫 응답(EU 통합본 목록·SG 출처 페이지·소비법 목차)을 받은 시각이다. 본문·PDF가 늦게 와도 뒤늦은 시각이 붙지 않는다.
  *   ② 다시 비교해 만든 변경이 처음 찾은 변경과 같은 쌍(pair_key — 종류와 이전·이후 내용이 같음)이면 처음에 확보한 발췌(와 EU 첫 실행의 바뀐 곳 이름)를 그대로 쓴다.
  *      EU 법령은 비교 함수가 발췌를 만들지 못한다(본문은 기록에 지문만 있음). 쌍이 달라져 발췌가 없으면 refetch에 넣어, 부르는 쪽이 그 쌍의 본문을 받아 발췌를 만든다. */
 export function rebase_run(fresh: WatchStateRow[], latest: WatchStateRow[], original: FoundChange[]): { rows: WatchStateRow[]; changes: FoundChange[]; refetch: ExcerptRefetch[] } {

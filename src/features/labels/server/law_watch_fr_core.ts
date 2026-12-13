@@ -30,10 +30,14 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
   const snapshots: FrWatchRun['snapshots'] = { ...prev };
   const changes: FrWatchChange[] = [];
   const keep = (s: FrWatchSource, next: FrWatchSnapshot) => { changes.push(...compare_fr_snapshot(s, prev[s.id] ?? null, next)); snapshots[s.id] = next; };
-  // 2026-12-13(PR #59 4차 검토 ①): checked_at = 그 출처의 자료를 다 받은 시각(예전: 실행을 시작한 시각 at). empty()는 자료를 받은 뒤에 부른다.
+  // 2026-12-13(PR #59 4차 검토 ①): checked_at = 그 출처의 자료를 받은 시각(예전: 실행을 시작한 시각 at). 한 번 요청하는 출처는 empty()를 자료를 받은 뒤에 부른다(여러 번 요청하는 출처는 아래 5차 ①).
   //  동시에 돈 두 실행 중 어느 쪽 자료가 더 최신인지는 받은 순서로 가린다(law_watch_job.ts rebase_run).
   const stamp = () => (deps.now?.() ?? new Date()).toISOString();
   const empty = (s: FrWatchSource): FrWatchSnapshot => ({ source_id: s.id, checked_at: stamp(), version: null, parts: {}, items: [] });
+  // 2026-12-13(PR #59 5차 검토 ①): 여러 번 요청해 읽는 출처의 checked_at = "무엇이 최신인지"를 알려 준 첫 응답을 받은 시각.
+  //  EU 법령은 최신 통합본 목록(SPARQL) 응답, 소비법은 목차 응답. 예전에는 본문까지 다 받은 뒤의 시각이라, 목록에서 B를 먼저 봤어도
+  //  다른 법령의 본문 요청이 늦어지면 B에 뒤늦은 시각이 붙어, 그사이 다른 실행이 저장한 더 최신 C를 덮어썼다.
+  //  본문은 목록이 알려 준 판(번호)으로 받으므로 늦게 받아도 내용은 목록을 받은 때의 것이다.
 
   // ① EU 법령: SPARQL 한 번 → 통합본이 바뀐 법령만 Cellar 본문
   const acts = sources.filter(s => s.kind === 'eu_act') as Array<Extract<FrWatchSource, { kind: 'eu_act' }>>;
@@ -43,21 +47,25 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
       const bases = acts.map(a => a.celex);
       latest = parse_sparql_latest(await deps.fetch_json(`${fr_watch_sparql_url}?query=${encodeURIComponent(sparql_latest_query(bases))}`, { Accept: 'application/sparql-results+json' }), bases);
     } catch (error) { for (const a of acts) changes.push(unreadable(a, error)); }
+    const seen = stamp();   // 최신 통합본 목록을 받은 시각 — 이 실행의 모든 EU 법령 기록에 같은 시각을 쓴다
     if (latest) for (const a of acts) {
       try {
         const version = latest[a.celex], before = prev[a.id];
-        if (before && before.version === version) { snapshots[a.id] = { ...before, checked_at: stamp() }; continue; }
+        if (before && before.version === version) { snapshots[a.id] = { ...before, checked_at: seen }; continue; }
         // 2026-12-12 실제 실행: 828/2014 통합본(02014R0828-20140731)은 SPARQL에 있지만 Cellar 본문이 404 → 원문 본문으로 비교한다.
+        // 2026-12-13(PR #59 5차 검토 ②): 그렇게 대신 받은 원문(원법) 본문은 요청한 판의 본문이 아니다. 기록에 body_missing으로 표시하고,
+        //  그 본문으로는 발췌·AI 정리를 만들지 않으며 바뀐 조·부속서도 적지 않는다(판이 바뀌었다는 알림만 — compare_fr_snapshot).
         const headers = { Accept: 'application/xhtml+xml, text/html', 'Accept-Language': 'fra' };
-        const html = version ? await deps.fetch_text(cellar_url(version), headers).catch(() => deps.fetch_text(cellar_url(a.celex), headers)) : await deps.fetch_text(cellar_url(a.celex), headers);
+        let exact = true;
+        const html = version ? await deps.fetch_text(cellar_url(version), headers).catch(() => { exact = false; return deps.fetch_text(cellar_url(a.celex), headers); }) : await deps.fetch_text(cellar_url(a.celex), headers);
         const parts = act_parts(html);
         if (!Object.keys(parts).length) throw new Error('Cellar 본문에서 조·부속서를 찾지 못함');
-        const next: FrWatchSnapshot = { ...empty(a), version, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, deps.hash(v)])) };
+        const next: FrWatchSnapshot = { source_id: a.id, checked_at: seen, version, parts: Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, deps.hash(v)])), items: [], ...(exact ? {} : { body_missing: true }) };
         const found = compare_fr_snapshot(a, before ?? null, next);
         if (found.length) {
           // 이전 판: 지난 기록의 판(통합본이 없었으면 원문), 첫 실행이면 라벨 규칙 대조 판(없으면 원문)
           const old_celex = before ? (before.version ?? a.celex) : (a.baseline ?? a.celex);
-          const excerpts = old_celex !== (version ?? a.celex) ? await act_excerpts(a, old_celex, parts, headers, deps).catch(() => null) : null;
+          const excerpts = exact && old_celex !== (version ?? a.celex) ? await act_excerpts(a, old_celex, parts, headers, deps).catch(() => null) : null;
           for (const c of found) {
             if (excerpts?.list.length) c.excerpts = excerpts.list;
             if (excerpts && c.kind === 'baseline_mismatch' && !c.sections.length) c.sections = excerpts.changed;
@@ -79,13 +87,14 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
       } else {
         if (!deps.legifrance) throw new Error('Légifrance API 키 없음(LEGIFRANCE_CLIENT_ID·LEGIFRANCE_CLIENT_SECRET)');
         const toc = await deps.legifrance('/consult/code/tableMatieres', { textId: legifrance_consumer_code, date: at.slice(0, 10), nature: 'CODE' });
+        const toc_seen = stamp();   // 목차(조항의 판 id)를 받은 시각 — 조항 본문은 그 id로 받는다
         const parts: Record<string, string> = {}, texts: Record<string, string> = {};
         for (const t of legifrance_targets(toc)) {
           const a = legifrance_article_key(await deps.legifrance('/consult/getArticle', { id: t.id }));
           parts[a.num] = `${a.id}|${a.date}|${a.etat}|${deps.hash(a.text)}`;
           texts[a.num] = a.text;
         }
-        keep(s, { ...empty(s), parts, texts });
+        keep(s, { ...empty(s), checked_at: toc_seen, parts, texts });
       }
     } catch (error) { changes.push(unreadable(s, error)); }
   }
@@ -93,12 +102,14 @@ export async function run_fr_law_watch(prev: Partial<Record<FrWatchSourceId, FrW
 }
 
 /** 2026-12-13(PR #59 4차 검토 ②): EU 법령 한 건의 판본 쌍(이전 판 → 새 판) 발췌를 따로 만든다 — 저장 충돌 뒤 재비교에서 판본 쌍이 처음 비교와 달라졌을 때 쓴다.
- *  두 판 본문을 Cellar에서 받는다(새 판 본문이 없으면 확인 실행과 같이 원문 본문). 목록에 없는 출처·같은 판이면 null. */
+ *  두 판 본문을 Cellar에서 받는다. 목록에 없는 출처·같은 판이면 null.
+ *  2026-12-13(PR #59 5차 검토 ②): 요청한 새 판 본문을 받지 못하면 null(발췌 없음) — 예전에는 원문(원법) 본문으로 대신해, 그 본문이 새 판의 "변경 후" 발췌로 들어갔다. */
 export async function eu_act_excerpts(source_id: string, old_celex: string, new_celex: string, deps: Pick<FrWatchDeps, 'fetch_text' | 'hash'>, sources: FrWatchSource[] = fr_watch_sources): Promise<{ changed: string[]; list: ChangeExcerpt[] } | null> {
   const a = sources.find(s => s.id === source_id);
   if (!a || a.kind !== 'eu_act' || old_celex === new_celex) return null;
   const headers = { Accept: 'application/xhtml+xml, text/html', 'Accept-Language': 'fra' };
-  const html = new_celex === a.celex ? await deps.fetch_text(cellar_url(a.celex), headers) : await deps.fetch_text(cellar_url(new_celex), headers).catch(() => deps.fetch_text(cellar_url(a.celex), headers));
+  const html = await deps.fetch_text(cellar_url(new_celex), headers).catch(() => null);
+  if (html === null) return null;
   const parts = act_parts(html);
   if (!Object.keys(parts).length) throw new Error('Cellar 본문에서 조·부속서를 찾지 못함');
   return act_excerpts(a, old_celex, parts, headers, deps);

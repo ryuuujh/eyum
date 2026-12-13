@@ -49,7 +49,9 @@ export const fr_watch_sources: FrWatchSource[] = [
 //  - ec_guidance: items = 문서 제목 | 주소.
 //  - legifrance: parts = 조항 번호 → "판 id|시행일|상태|본문 지문".
 //  - legifrance: texts = 조항 번호 → 본문(공식 공개 원문, 2026-12-13 추가 — 다음 변경 때 이전·이후 발췌를 보이려고). 예전 기록에는 없다.
-export type FrWatchSnapshot = { source_id: FrWatchSourceId; checked_at: string; version: string | null; parts: Record<string, string>; items: string[]; texts?: Record<string, string> };
+// body_missing(2026-12-13 PR #59 5차 검토 ②) = EU 법령에서 요청한 판(version)의 본문을 받지 못해 원문(원법) 본문으로 parts를 채운 기록.
+//  이 기록과의 비교로는 어느 조·부속서가 바뀌었는지 말할 수 없다(compare_fr_snapshot이 바뀐 곳을 비워 둔다).
+export type FrWatchSnapshot = { source_id: FrWatchSourceId; checked_at: string; version: string | null; parts: Record<string, string>; items: string[]; texts?: Record<string, string>; body_missing?: boolean };
 export type FrWatchChangeKind = 'new_version' | 'baseline_mismatch' | 'new_items' | 'article_changed' | 'unreadable';
 // excerpts = 바뀐 곳의 이전·이후 본문 발췌(2026-12-13, law_change_review.ts). 이전 본문을 구할 수 없으면 없다.
 // fingerprint = 바뀐 뒤 내용을 가리키는 값(새 통합본·조항의 새 판 id·시행일·본문 지문 등, 2026-12-13 유정현 검토 ③) — 알림 중복 판정(change_key)에 넣는다.
@@ -169,10 +171,12 @@ export function compare_fr_snapshot(source: FrWatchSource, prev: FrWatchSnapshot
       ? [{ ...base, kind: 'baseline_mismatch', sections: [], summary: `최신 통합본 ${version_date(next.version)}(${next.version ?? source.celex}) · 라벨 규칙 대조 판 ${version_date(source.baseline)} · 바뀐 조항을 읽고 규칙·기준 판본(law_confirm.ts) 갱신`, fingerprint: next.version ?? '' }]
       : [];
     if (next.version === prev.version) return [];
-    const keys = [...new Set([...Object.keys(prev.parts), ...Object.keys(next.parts)])];
+    // 한쪽이라도 요청한 판의 본문이 아니면(원법 본문으로 대신 채운 기록) 조·부속서를 비교하지 않는다 — 판이 바뀌었다는 것만 알린다.
+    const inexact = prev.body_missing === true || next.body_missing === true;
+    const keys = inexact ? [] : [...new Set([...Object.keys(prev.parts), ...Object.keys(next.parts)])];
     const changed_keys = keys.filter(k => prev.parts[k] !== next.parts[k]).sort(part_order);
     const changed = changed_keys.map(part_name);
-    return [{ ...base, kind: 'new_version', sections: changed, summary: `새 통합본 ${version_date(next.version)}(이전 ${version_date(prev.version)})${changed.length ? ` · 바뀐 곳: ${list(changed)}` : ' · 조항 본문은 그대로(서식·주석만)'} · 라벨 규칙 반영 여부 확인`, fingerprint: [next.version ?? '', ...changed_keys.map(k => `${k}:${next.parts[k] ?? '-'}`), `이전 ${prev.checked_at}`, prev.version ?? '', ...changed_keys.map(k => `${k}:${prev.parts[k] ?? '-'}`)].join('|') }];
+    return [{ ...base, kind: 'new_version', sections: changed, summary: `새 통합본 ${version_date(next.version)}(이전 ${version_date(prev.version)})${inexact ? ' · 판본 본문을 받지 못해 바뀐 곳을 특정하지 못함 — 링크에서 직접 확인' : changed.length ? ` · 바뀐 곳: ${list(changed)}` : ' · 조항 본문은 그대로(서식·주석만)'} · 라벨 규칙 반영 여부 확인`, fingerprint: [next.version ?? '', ...changed_keys.map(k => `${k}:${next.parts[k] ?? '-'}`), `이전 ${prev.checked_at}`, prev.version ?? '', ...changed_keys.map(k => `${k}:${prev.parts[k] ?? '-'}`)].join('|') }];
   }
   if (!prev) return [];
   if (source.kind === 'ec_guidance') {
