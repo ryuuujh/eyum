@@ -2,7 +2,7 @@
 
 // HOME 업무 대시보드 배치와 상태 연결.
 //   상단: 환율 (약 55%) | 현지 시각 (약 45%)
-//   넓은 화면 (2026-12-09 배치 변경): 왼쪽 = 업무 캘린더, 그 아래 이어서 할 작업 | 특이사항 메모 / 오른쪽(22.5%) = 다가오는 일정(맨 아래까지)
+//   왼쪽 = 업무 캘린더, 그 아래 이어서 할 작업 | 메모 / 오른쪽 = 다가오는 일정, 그 아래 식품 박람회
 //   확인할 알림은 카드 대신 상단바 오른쪽의 종 버튼(top_bar_slot.tsx)으로 연다.
 //   메모는 코드에서는 오른쪽 칸(side_column)에 그대로 두고, 넓은 화면에서만 CSS 격자(home.module.css 맨 아래)로 아래 줄에 놓는다.
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
@@ -11,6 +11,7 @@ import { EmptyState } from "./empty_state";
 import { useAccount } from "../login_management/account_session";
 import { CalendarCard } from "./calendar_card";
 import { DayDialog, EventDetailDialog, EventFormDialog } from "./event_dialogs";
+import { FairCard } from "./fair_card";
 import { save_prefs, store_notice, useHomeEvents, useHomePrefs, type HomePrefs, type StoredEvent } from "./home_store";
 import { month_distance, month_of, select_upcoming, shift_month, to_korea_view, today_key } from "./home_time";
 import { ClockCard, RatesCard } from "./info_cards";
@@ -190,6 +191,7 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
         <div className={styles.side_column}>
           <UpcomingCard items={upcoming} today={today} status_text={event_status} on_open={open_detail} all_events={all_shown} originals={events.value} />
           <NotesCard default_country={export_country} author={author} />
+          <FairCard today={today} />
         </div>
       </div>
 
