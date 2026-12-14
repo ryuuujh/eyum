@@ -53,12 +53,17 @@ const table: Record<string, Term> = {
   '루핀': t('lupin', 'lupin', 'lupin'), '루핀콩': t('lupin', 'lupin', 'lupin'), 'lupin': t('lupin', 'lupin', 'lupin'),
   // 연체동물: EU 의무, SG는 어류로 묶어 표시 대상(SFA 안내서 Table 2가 (iv) 어류 항목에 연체동물 포함 · 2026-12-13 확인)
   '오징어': t('mollusc', 'calmar', 'squid'), 'squid': t('mollusc', 'calmar', 'squid'),
+  '문어': t('mollusc', 'poulpe', 'octopus'), 'octopus': t('mollusc', 'poulpe', 'octopus'),
+  '조개': t('mollusc', 'mollusques bivalves', 'bivalve molluscs', false),
+  '바지락': t('mollusc', 'palourde japonaise', 'Manila clam'), 'manila clam': t('mollusc', 'palourde japonaise', 'Manila clam'),
+  'clam': t('mollusc', 'palourde', 'clam'), 'clams': t('mollusc', 'palourde', 'clam'),
+  '가리비': t('mollusc', 'pétoncle', 'scallop'), 'scallop': t('mollusc', 'pétoncle', 'scallop'), 'scallops': t('mollusc', 'pétoncle', 'scallop'),
   '굴': t('mollusc', 'huître', 'oyster'), 'oyster': t('mollusc', 'huître', 'oyster'),
   '전복': t('mollusc', 'ormeau', 'abalone'), 'abalone': t('mollusc', 'ormeau', 'abalone'),
   '홍합': t('mollusc', 'moule', 'mussel'), 'mussel': t('mollusc', 'moule', 'mussel'),
   '조개류': t('mollusc', 'mollusques', 'molluscs', false), '연체동물': t('mollusc', 'mollusques', 'molluscs', false), '연체류': t('mollusc', 'mollusques', 'molluscs', false),
   'molluscs': t('mollusc', 'mollusques', 'molluscs', false), 'mollusks': t('mollusc', 'mollusques', 'molluscs', false),
-  // 아황산류(EU·한국 모두 SO2 10 mg/kg 이상일 때 표시 대상)
+  // 총 SO₂ 농도 조건은 ingredient_law에서 별도 확인한다. FR은 10 mg/kg 또는 10 mg/L 초과, SG는 10 mg/kg 이상.
   '아황산류': t('sulphite', 'sulfites', 'sulphite'), '아황산염': t('sulphite', 'sulfites', 'sulphite'), '이산화황': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),
   'sulphite': t('sulphite', 'sulfites', 'sulphite'), 'sulfite': t('sulphite', 'sulfites', 'sulphite'), 'sulphites': t('sulphite', 'sulfites', 'sulphite'), 'sulfites': t('sulphite', 'sulfites', 'sulphite'),
   'sulphur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'), 'sulfur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),
@@ -67,6 +72,15 @@ const table: Record<string, Term> = {
 export const local_names_by_group: Record<string, string[]> = Object.values(table).reduce((acc, term) => { for (const n of [term.fr, term.sg]) if (!(acc[term.group] ??= []).includes(n)) acc[term.group].push(n); return acc; }, {} as Record<string, string[]>);
 // 등록값 → 분류·나라별 이름. 모르는 이름이면 null.
 export function allergen_term(raw: string): Term | null { return table[raw.normalize('NFC').trim().toLowerCase()] ?? null; }
+// 원문 별칭별 중복을 제외한 개별 원료명. 상위 분류(어류·견과류 등)는 포함하지 않는다.
+export const specific_terms = [...new Map(Object.values(table).filter(t => t.specific).map(t => [t.sg, t])).values()];
+// 교차접촉과 직접 함유에 영문 등록값이 섞여도 제품 관리 원문은 보존하고, 한국어 뜻만 구체 이름으로 표시한다.
+const korean_terms = Object.entries(table).filter(([key]) => /[가-힣]/.test(key));
+export function korean_name(raw: string): string {
+  if (/[가-힣]/.test(raw)) return raw;
+  const term = allergen_term(raw);
+  return term ? korean_terms.find(([, other]) => other.fr === term.fr && other.specific === term.specific)?.[0] ?? raw : raw;
+}
 // 등록값에 기대지 않을 때(AI 후보 등) 쓰는 부속서 II의 분류 이름.
 export const group_name: Record<'fr' | 'sg', Record<AllergenGroup, string>> = {
   fr: { gluten: 'céréales contenant du gluten', crustacean: 'crustacés', egg: 'œufs', fish: 'poisson', peanut: 'arachide', soy: 'soja', milk: 'lait', tree_nut: 'fruits à coque', celery: 'céleri', mustard: 'moutarde', sesame: 'sésame', sulphite: 'sulfites', lupin: 'lupin', mollusc: 'mollusques' },
@@ -82,7 +96,7 @@ export function local_name(raw: string, country: 'fr' | 'sg'): string | null {
 }
 const strip = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').toLowerCase();
 // 2026-12-10(2단계): 원재료 이름에 이미 같은 물질 이름이 다른 표기로 있으면(Soy sauce의 soy 등) 덧붙이지 않는다. 표시 이름 → 같은 뜻으로 인정할 표기.
-const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean'], peanut: ['groundnut'], sulphite: ['sulfite', 'sulphur dioxide', 'sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'] };
+const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean','soy bean'], peanut: ['groundnut'], sulphite: ['sulfite'], 'sulphur dioxide': ['sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'], shrimp:['prawn'], prawn:['shrimp'], oats:['oat'] };
 export const name_variants = (name: string): string[] => [name, ...(variants[name] ?? [])];
 // 원재료 문구 안에서 알레르기 이름을 찾는다(대소문자·악센트·œ/oe·복수 s 무시, 낱말 경계). 찾으면 [시작, 끝] 글자 위치.
 export function find_term(text: string, name: string): [number, number] | null {
@@ -90,8 +104,17 @@ export function find_term(text: string, name: string): [number, number] | null {
   const units: { s: string; i: number }[] = [];
   for (let i = 0; i < text.length; i++) for (const c of strip(text[i])) units.push({ s: c, i });
   const hay = units.map(u => u.s).join('');
-  const needle = strip(name);
-  const re = new RegExp(`(?<![\\p{L}])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\p{L}])`, 'u');
+  // 단수 œuf와 복수 œufs 모두 허용한다. 메추리알은 별개 원료로 유지한다.
+  const needle = strip(name).replace(/^oeufs\b/, 'oeuf');
+  // 호두(noix)와 캐슈넛(noix de cajou)처럼 개별 이름에 다른 이름을 포함하는 경우를 구별한다.
+  const before = needle === 'egg' || needle === 'eggs' ? '(?<!quail\\s+)'
+    : needle === 'wheat' ? '(?<!khorasan\\s+)' : '';
+  const after = needle === 'noix' ? '(?!\\s+(?:de\\s+(?:cajou|pecan|macadamia|coco)|du\\s+bresil)\\b)'
+    : needle === 'ble' ? '(?!\\s+(?:de\\s+khorasan\\b|\\(epeautre\\)))'
+    : needle === 'wheat' ? '(?!\\s+\\(spelt\\))'
+    : needle === 'oeuf' ? '(?!\\s+de\\s+caille\\b)' : '';
+  const pattern = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/^oeuf /,'oeufs? ');
+  const re = new RegExp(`(?<![\\p{L}])${before}${pattern}s?(?![\\p{L}])${after}`, 'u');
   const m = re.exec(hay);
   if (!m) return null;
   const first = units[m.index], last = units[m.index + m[0].length - 1];

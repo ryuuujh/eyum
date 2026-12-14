@@ -87,11 +87,11 @@ test('① 검토의 순서 그대로: 한 줄 누락(읽기 실패) → 다음 �
 
 // ───── ① 검토 요청: 빈 목록 ─────
 const all_prev = () => Object.fromEntries(acts.map(a => [a.id, snap(a, a.baseline)]));
-test('① 빈 목록: EU 법령 7개 모두 "읽기 실패"만 — 판본 변경 알림 0건 · 본문 요청 0번 · 기록 7개 그대로', async () => {
+test('① 빈 목록: EU 법령 모두 "읽기 실패"만 — 판본 변경 알림 0건 · 본문 요청 0번 · 기록 그대로', async () => {
   const prev = all_prev(), calls = [];
   const out = await run(prev, [], { calls });
-  assert.equal(acts.length, 7);
-  assert.deepEqual(kinds(out.changes), Array(7).fill('unreadable'), '예전: 통합본이 있던 법령마다 "새 통합본 원문" 알림');
+  assert.equal(acts.length, 8);
+  assert.deepEqual(kinds(out.changes), Array(acts.length).fill('unreadable'), '예전: 통합본이 있던 법령마다 "새 통합본 원문" 알림');
   assert.ok(out.changes.every(c => c.summary.includes(sparql_empty_note)));
   assert.deepEqual(out.snapshots, prev);
   assert.deepEqual(calls, []);
@@ -101,13 +101,13 @@ test('① 빈 목록 → 다음 실행 정상 복귀: 알림 0건(작업 전체)
   const store = fake_store();
   seed(store, acts.map(a => [a, a.baseline, 'x']));
   const empty = await run_law_watch_job(job(store, [], T1, acts), { force: true });
-  assert.deepEqual([empty.checked, empty.failed], [0, 7]);
-  assert.ok(store.notices.every(n => n.kind === 'unreadable')); assert.equal(store.notices.length, 7);
+  assert.deepEqual([empty.checked, empty.failed], [0, acts.length]);
+  assert.ok(store.notices.every(n => n.kind === 'unreadable')); assert.equal(store.notices.length, acts.length);
   assert.deepEqual(acts.map(a => store.snapshots.get(a.id).snapshot.version), acts.map(a => a.baseline));
   assert.ok(acts.every(a => Date.parse(store.snapshots.get(a.id).checked_at) === T0.getTime()), '마지막 성공 시각 그대로');
   const back = await run_law_watch_job(job(store, acts.map(a => [a, a.baseline]), T2, acts), { force: true });
-  assert.deepEqual([back.checked, back.failed, back.changes, back.new_notices], [7, 0, 0, 0]);
-  assert.equal(store.notices.length, 7, '새 알림 없음');
+  assert.deepEqual([back.checked, back.failed, back.changes, back.new_notices], [acts.length, 0, 0, 0]);
+  assert.equal(store.notices.length, acts.length, '새 알림 없음');
 });
 
 test('① 첫 실행(기록 없음)에서도 같다: 대조 판이 있는 법령이 목록에 없으면 읽기 실패·기록 없음 — "최신 통합본 원문" 불일치 알림을 만들지 않는다', async () => {
@@ -119,7 +119,7 @@ test('① 첫 실행(기록 없음)에서도 같다: 대조 판이 있는 법령
   const only = await run({}, [[eu, null]], { sources: [eu] });
   assert.deepEqual(kinds(only.changes), ['unreadable']); assert.ok(only.changes[0].summary.includes(sparql_empty_note)); assert.deepEqual(only.snapshots, {});
   const empty = await run({}, []);
-  assert.deepEqual(kinds(empty.changes), Array(7).fill('unreadable')); assert.deepEqual(empty.snapshots, {});
+  assert.deepEqual(kinds(empty.changes), Array(acts.length).fill('unreadable')); assert.deepEqual(empty.snapshots, {});
 });
 
 // ───── 판이 원래 없는 법령·실제 변경은 전과 같다 ─────

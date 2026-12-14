@@ -108,7 +108,7 @@ for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k} 라�
  const h=r.header.sources;assert.equal(h.length,new Set(evidence.checks.flatMap(x=>x.sources.map(source_key))).size);
  assert.equal(h[0].law,c==='fr'?'Regulation (EU) No 1169/2011':'Food Regulations');assert.equal(h[0].checked_at,null);assert.equal(h[0].latest_verified,false);
  assert.ok(!h[0].url.includes('#'));assert.equal(h[0].url===base_url(regulation_sources[c]),c==='fr');
- assert.equal(r.header.shared_note,'보존 자료 기준 일부 근거 · 조항 전체 및 최신성 재확인 필요');
+ assert.equal(r.header.shared_note,'2026-12-14 원문 일부 대조 · 담당자 최신성 확인 및 제품별 검토 필요');
 });
 test('싱가포르 Regulation 5 같은 반복 조항 요약은 한 번만, 다른 판본·요약은 합치지 않음',()=>{
  const p=product(),{evidence}=ctx(p,'sg','unit');
@@ -157,7 +157,7 @@ test('출처·판본·최신성이 하나라도 다르면 공통 묶음을 나�
  const one=e.checks.find(x=>x.sources.length);one.sources[0]={...one.sources[0],version:'2026-01-01'};
  e.checks[0].note='다른 안내';
  const h=evidence_header(e.checks);
- assert.equal(h.sources.length,2);assert.equal(h.shared_note,null);
+ assert.equal(h.sources.length,evidence_header(evidence.checks).sources.length+1);assert.equal(h.shared_note,null);
 });
 test('같은 사유 묶기: "대상: 사유"는 사유별로 모으고 문장은 빠뜨리지 않음',()=>{
  const input=['1.1 쌀: 등록 영문 명칭 없음','등록 순서 확인 필요','1.2 소금: 등록 영문 명칭 없음','2.1 설탕: 첨가물 기능 미확인','1.3 주정: 등록 영문 명칭 없음'];

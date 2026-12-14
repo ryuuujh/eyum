@@ -107,6 +107,44 @@
 .edit_popup_actions .btn_fill { min-height: 2rem; padding: .3rem .9rem; }
 .sheet_actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space_2); margin-block: var(--space_3); }
 .sheet_actions [role="status"] { margin-right: auto; font-size: var(--text_label); }
+.country_review { margin-top: var(--space_3); padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); font-size: var(--text_label); line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
+.country_review_head { display: flex; justify-content: space-between; gap: var(--space_2); flex-wrap: wrap; }
+.country_review fieldset { border: none; margin: var(--space_2) 0 0; padding: 0; min-width: 0; display: grid; gap: var(--space_2); }
+.country_review fieldset > label { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space_1); }
+.country_review select { font: inherit; color: inherit; padding: 6px; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_control); max-width: 100%; }
+.country_review input[inputmode="decimal"] { width: 9rem; max-width: 100%; }
+.packaging_input label, .source_entry label { display: grid; gap: 4px; font-weight: 600; min-width: 0; }
+.packaging_input small, .source_entry > span { color: var(--color_muted); font-size: 0.83rem; }
+.packaging_input textarea, .source_entry input { box-sizing: border-box; color: inherit; font: inherit; font-weight: 400; width: 100%; min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); padding: 8px; }
+.packaging_input textarea { resize: vertical; }
+.packaging_input .removed_claim { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; font-weight: 400; }
+.packaging_input .registered_text { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.packaging_input input[type="text"] { padding: 8px; font: inherit; font-weight: 400; min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); }
+.reference_line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 5px 0; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--color_border); }
+.reference_line strong { color: var(--color_text); }
+.source_entry { display: grid; gap: 4px; border-top: 1px solid var(--color_border); padding: 10px 0; }
+.source_entry > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem), 1fr)); gap: 8px; }
+.country_errors { margin: 0; padding-inline-start: 1.2rem; color: #a12e21; }
+.country_review a { color: var(--color_primary); text-underline-offset: 2px; text-decoration: underline; }
+.country_item { border-top: 1px solid var(--color_border); padding-top: var(--space_2); }
+.country_item label { display: flex; gap: .5rem; align-items: flex-start; cursor: pointer; }
+.country_item input { flex: none; width: 1rem; height: 1rem; margin: .18rem 0 0; accent-color: var(--color_primary); }
+.country_item a { display: block; margin-left: 1.5rem; font-size: .8rem; }
+.country_comparison { font-variant-numeric: tabular-nums; color: var(--color_muted); }
+.country_sources { margin-top: var(--space_1); color: var(--color_muted); }
+.country_sources summary { color: var(--color_primary); cursor: pointer; font-weight: 600; }
+.country_sources p { margin: var(--space_2) 0; }
+.country_sources a { display: inline-block; margin: 0 var(--space_3) var(--space_1) 0; }
+.assay_grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space_2) var(--space_4); }
+.assay_grid label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_1); }
+.assay_grid small { display: block; font-variant-numeric: tabular-nums; }
+.assay_grid input[inputmode="decimal"] { width: 6rem; }
+.layout_preview { margin-top: var(--space_3); padding: var(--space_3); background: var(--color_surface); border-radius: var(--radius_control); border: 1px solid var(--color_border); font-size: var(--text_label); line-height: 1.55; overflow-wrap: anywhere; }
+.layout_preview label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.layout_preview p { color: var(--color_muted); margin: 6px 0 0; }
+.layout_results { display: grid; gap: 3px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+.layout_line { display: flex; flex-wrap: wrap; gap: 0 8px; justify-content: space-between; border-top: 1px solid var(--color_border); padding-block: 4px; }
+@media print { .country_review, .layout_preview { display: none; } }
 /* 12/3 PM: 저장 확인 담당자 입력과 [이전 작업] 목록 */
 .reviewer_form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space_2); margin-bottom: var(--space_3); }
 .reviewer_form label { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }
@@ -504,8 +542,7 @@ button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { b
   .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin: -6px 0 10px; font-size: 12px; text-align: right; }
   .right:has(> .sheet_actions) > .sheet_actions > .muted:empty { display: none; }
   .right:has(> .sheet_actions) > .sheet_actions > .muted { word-break: keep-all; text-wrap: balance; max-width: 100%; }
-  /* 채채 결정(31차): [저장] 단추는 숨김 — 실제 부착용 PDF를 내보내면 완료 기록이 자동으로 남음 */
-  .right .sheet_actions > .btn_fill { display: none; }
+  /* PR #72 검토(12/14): 31차의 [저장] 단추 숨김을 풀었다 — PDF 자동 완료 기록을 빼고 최종 저장은 [저장] 단추로만 */
   /* 제품명 밑줄과 첫 줄 사이 간격 */
   .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > .sheet_name + * { padding-top: 10px; }
 }
@@ -642,3 +679,9 @@ button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { b
 .line_badges .check_badge { margin-left: 0; }
 /* 12/14 35차: 한국어 뜻 풍선이 글 중간에서 시작하면 폭이 좁아 세로로 길어짐 → 내용만큼 가로로, 최대 26rem */
 .workspace .sheet .tip { width: max-content; min-width: 0; max-width: min(26rem, calc(100vw - 2rem)); word-break: keep-all; overflow-wrap: break-word; }
+
+/* PR #72 검토(12/14): [저장] 단추를 되살려 미리보기 머리 줄 단추가 둘(임시저장·저장) → 세 번째 칸에 [저장] */
+@media screen {
+  .right:has(> .sheet_actions) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .right:has(> .sheet_actions) > .sheet_actions > .btn_fill { grid-column: 3; }
+}

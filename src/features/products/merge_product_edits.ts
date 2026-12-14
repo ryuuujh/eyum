@@ -9,6 +9,7 @@ const same_quantity_and_unit = (a: unknown, b: unknown) =>
 const describe = (value: unknown) => value == null || value === '' ? '빈칸' : String(value).slice(0, 120);
 const field_labels = new Map([...COMPONENT_FIELDS, ...PRODUCT_FIELDS, ...EXPORT_FIELDS].map(({ key, label }) => [key, label]));
 const extra_labels: Record<string, string> = {
+  ingredient_percentages: '원재료 표시 함량',
   amount: '구성품 양', quantity: '개수', material: '재질', separable: '분리 여부',
   kcal: '열량', sodium_mg: '나트륨', carb_g: '탄수화물', sugar_g: '당류', fat_g: '지방',
   sat_fat_g: '포화지방', trans_fat_g: '트랜스지방', cholesterol_mg: '콜레스테롤', protein_g: '단백질', fiber_g: '식이섬유',
@@ -61,13 +62,24 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
       unit_changed ? part.extra_nutrition : undefined, unit_changed ? part.unit_weight_g : undefined] as const;
     const basis_changed = unit_changed
       || before.nutrition_source !== after.nutrition_source || before.nutrition_source !== current.nutrition_source;
+    // 원료 구성이 달라진 채 다른 쪽이 함량을 바꿨다면 두 버전을 칸별로 합칠 수 없다.
+    // 충돌 선택 시에도 원문과 이 원문에 연결된 함량·알레르기를 한 묶음으로 유지한다.
+    const ingredient_group = after.ingredients !== current.ingredients &&
+      [before, after, current].some(part => Object.keys(part.ingredient_percentages ?? {}).length > 0);
+    const recipe = (part: CompForm) => [part.ingredients, part.ingredient_percentages, part.allergen_checks] as const;
     const independent = (part: CompForm) => ({
       ...part, nutrition: undefined,
+      ...(ingredient_group && { ingredients: undefined, ingredient_percentages: undefined, allergen_checks: undefined }),
       ...(basis_changed && { unit: undefined, stored_nutrition_basis: undefined, nutrition_source: undefined }),
       ...(unit_changed && { amount: undefined, extra_nutrition: undefined, unit_weight_g: undefined }),
     });
     const merged = { ...current, ...fields(independent(before), independent(after), independent(current), label, `component:${before.id}`,
       (key) => ['amount', 'quantity', 'unit_weight_g'].includes(key)) };
+    if (ingredient_group) {
+      const [ingredients, ingredient_percentages, allergen_checks] = pick(recipe(before), recipe(after), recipe(current),
+        `${label} · 원재료 목록과 표시 함량·알레르기`, `ingredients:${before.id}`);
+      Object.assign(merged, {ingredients, ingredient_percentages, allergen_checks});
+    }
     if (basis_changed) {
       const summary = (part: CompForm) => `${describe(part.amount)} ${part.unit}` +
         (part.unit === 'mL' ? `, 실중량 ${part.unit_weight_g ? part.unit_weight_g + ' g' : '미입력'}` : '');
@@ -147,6 +159,7 @@ export function merge_product_edits(base: ProductForm, edited: ProductForm, late
       // 12/8 통합 검토 2번: '영양성분 자료' 확인은 자료 이름만이 아니라 그 구성품의 영양 수치 · 기준까지 본 것이다.
       // 자료 이름은 그대로인데 다른 담당자가 300 → 400 kcal로 고친 값을 옛 화면에서 확정하지 않게 수치 · 단위 · 기준도 같이 비교한다
       if (field === 'nutrition_source') return [part.nutrition_source, part.unit, part.stored_nutrition_basis ?? null, part.nutrition, part.extra_nutrition ?? null];
+      if (field === 'ingredients') return [part.ingredients, part.ingredient_percentages ?? {}];
       return field in part ? part[field] : [part.amount, part.unit, part.quantity, part.nutrition, part.nutrition_source];
     }
     const rec = (form.p as unknown as Record<string, unknown>), exp = (form.exp as unknown as Record<string, unknown>);

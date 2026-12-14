@@ -9,6 +9,8 @@ import { law_watch_sources, compare_snapshot } from '../services/law_watch.ts';
 import { run_fr_law_watch } from '../server/law_watch_fr_core.ts';
 import { run_law_watch_job, law_review_max_calls } from '../server/law_watch_job.ts';
 import { home_notices } from '../services/law_watch_notices.ts';
+import { output_checks } from '../services/output_checks.ts';
+import { sg_claim_ids } from '../services/sg_nutrients.ts';
 
 const root = new URL('../../../../', import.meta.url);
 const read = p => readFileSync(new URL(p, root), 'utf8');
@@ -116,6 +118,45 @@ function fake({ latest = {}, html = {}, fail = [], texts = {} } = {}) {
   } };
 }
 const cel = c => `https://publications.europa.eu/resource/celex/${c}`;
+
+test('법령 변경 검토 요청에 유기농·LOT·상반되는 영양표 선택 등 조건부 확인을 나라별로 한 번씩 포함한다', () => {
+  for (const country of ['fr', 'sg']) {
+    const checks = JSON.parse(law_review_request({ ...input, country: country.toUpperCase(), checks: review_targets(country) })).checks;
+    const ids = new Set(checks.map(c => c.id));
+    assert.equal(ids.size, checks.length);
+    assert.ok(ids.has('organic_terms'), country);
+    for (const id of ['sg_lot_printed', 'sg_date_mark', 'sg_date_standard', 'sg_nip_not_required', ...sg_claim_ids]) {
+      assert.equal(ids.has(id), country === 'sg', id);
+    }
+    for (const pack of ['unit', 'outer']) for (const required of [true, false]) {
+      const available = output_checks(country, pack, {
+        organic: true, sg_lot_empty: true, frozen: true, gluten_free_claim: true,
+        storage_conditional: true, empty_conditional: ['storage', 'instructions'],
+        sg_nutrition_held: true, sg_nip_duty_yes: required, sg_nip_duty_none: !required,
+      });
+      for (const check of available) {
+        const entry = checks.find(c => c.id === check.id);
+        assert.ok(entry?.basis.includes(check.basis), `${country}/${pack}/${check.id}`);
+        if (check.group === 'sg_nutrients' || check.group === 'sg_date_size') assert.ok(entry?.title.includes(check.label),check.id);
+        assert.deepEqual(Object.keys(entry).sort(), ['basis', 'id', 'title']);
+      }
+    }
+  }
+  assert.ok(cited_parts(review_targets('fr')).acts.get('2018/848')?.has('art_30'));
+});
+
+test('EU 유기농법 첫 기준과 이후 판을 독립적으로 관리하고 변경 시 제30조를 먼저 발췌한다', async () => {
+  const source_id = 'eu_2018_848', baseline = '02018R0848-20250325', next = '02018R0848-20270101';
+  const body = version => [1, 2, 3, 4, 5, 6, 30].map(n => `<div id="art_${n}">Article ${n} ${version}</div>`).join('');
+  const first = await run_fr_law_watch({}, fake({ html: { [cel(baseline)]: body('a') } }).deps);
+  assert.equal(first.snapshots[source_id]?.version, baseline);
+  assert.deepEqual(first.changes, []);
+  const f = fake({ latest: { '32018R0848': next }, html: { [cel(next)]: body('b'), [cel(baseline)]: body('a') } });
+  const second = await run_fr_law_watch(first.snapshots, f.deps);
+  assert.deepEqual(second.changes.map(c => [c.source_id, c.kind]), [[source_id, 'new_version']]);
+  assert.equal(second.changes[0].excerpts[0].part, 'art_30');
+  assert.equal(second.snapshots.eu_2018_775.version, first.snapshots.eu_2018_775.version);
+});
 
 test('EU 법령 새 통합본: 이전 판 본문을 받아 바뀐 조·부속서 발췌 · [확인] 근거가 인용한 곳 먼저 · 이전 판을 못 받으면 발췌 없이 알림', async () => {
   const first = await run_fr_law_watch({}, fake().deps);

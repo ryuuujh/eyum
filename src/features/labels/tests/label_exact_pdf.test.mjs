@@ -108,7 +108,7 @@ test('연결·제한: 메뉴 6종(A·B·A+B × A4 검토용·실규격, 엑셀 �
  for(const label of ['>전체 내보내기<','>제품 정보만<','>영양 정보만<'])assert.ok(header.includes(label),label);assert.ok(!header.includes('검토용')&&!header.includes('실규격)<'),'12/9: A4 검토용 메뉴 제거·실규격 표시 제거');
  assert.ok(!/>\s*(엑셀|Excel)/.test(header),'엑셀 메뉴 복원 안 함');
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes('validate_exact_area(input.w,input.h)')&&ws.includes("part==='all'?area_input:area_input.parts?.[part]??{w:'',h:''}"),'제품 기본값·출력 치수로 대신하지 않음');
+ assert.ok(ws.includes('validate_exact_area(input.w,input.h)')&&ws.includes("part==='all'?area_input:{...(area_input.parts?.[part]??{w:'',h:''}),compact:area_input.compact}"),'제품 기본값·출력 치수로 대신하지 않음');
  assert.ok(!ws.includes('print_label(source,{...meta,part})')&&!ws.includes('download_label_xlsx'),'12/9: A4 검토용 출력 제거·엑셀 없음');
  const exact=src('services/label_exact_pdf.ts');
  assert.ok(!/legal_approval\s*[:=]\s*true|print_ready\s*[:=]\s*true/.test(exact));

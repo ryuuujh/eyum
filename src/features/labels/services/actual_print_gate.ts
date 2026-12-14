@@ -6,6 +6,8 @@
 
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시 (review_display.ts와 같은 방식)
 import { optional_row_keys } from './review_display.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { expiry_review, type PrintedExpiry } from './production_safety.ts';
 
 // 글자 크기: FR은 EU 1169/2011 제13조(일반 x-height 1.2 mm, 최대 면 80 cm² 미만으로 "확인된" 소형 포장은 0.9 mm). 최대 면 면적이 확인되지 않으면 일반 기준을 쓴다.
 // SG는 2026-01-30부터 일반 법정 최소 글자 높이가 없고(SFA 가이드: 명확한 가독성), 1.5 mm·0.9 mm는 자체 가독성 목표다 → 법정 판정에 쓰지 않는다.
@@ -28,6 +30,7 @@ export function legal_font_check(country: 'fr' | 'sg', min_x_height_mm: number |
 export type SplitConfirmation = { same_pack: boolean; covers_all_mandatory: boolean; name_and_quantity_same_view: boolean };
 export type ActualPrintInput = {
   country: 'fr' | 'sg';
+  expiry?: PrintedExpiry;
   signed_in: boolean;                    // 2026-12-10(최유진, 담당자 결정): 실제 부착용 출력은 로그인한 사용자만. 역할 구분은 없다(로그인만 하면 출력).
   content_blockers: string[];            // 필수 정보·번역·영양 미확인 사유(print_blockers의 법적 승인 문구 제외)
   dimensions_confirmed: boolean;
@@ -60,8 +63,8 @@ export function placeholder_rows(rows: { key: string; text: string; status?: str
 //  print_content_key = 라벨 시트에 찍히는 내용(나라·포장·출력 단위·줄 문구·영양표)의 지문. 부착 면적은 내용이 아니라 넣지 않는다(실규격은 출력 때 다시 잰다).
 export type ActualChecks = { content: boolean; same_pack: boolean; covers_all: boolean; same_view: boolean };
 export const empty_actual_checks = (): ActualChecks => ({ content: false, same_pack: false, covers_all: false, same_view: false });
-export function print_content_key(input: { country: string | null | undefined; pack: string; part: string; rows: { key: string; text: string }[] | undefined; nutrition: unknown }): string {
-  return JSON.stringify([input.country ?? '', input.pack, input.part, (input.rows ?? []).map(r => [r.key, r.text]), input.nutrition ?? null]);
+export function print_content_key(input: { country: string | null | undefined; pack: string; part: string; rows: { key: string; text: string }[] | undefined; nutrition: unknown; mark_mm?: number }): string {
+  return JSON.stringify([input.country ?? '', input.pack, input.part, (input.rows ?? []).map(r => [r.key, r.text]), input.nutrition ?? null, input.mark_mm ?? 0]);
 }
 // checked_key = 마지막으로 체크를 바꾼 순간의 지문. 지금 지문과 다르면 모든 체크를 푼 것으로 본다.
 export function actual_checks_for(checks: ActualChecks, checked_key: string | null, current_key: string): ActualChecks {
@@ -77,10 +80,17 @@ export function actual_print_preview(input: Omit<ActualPrintInput, 'fit_ok' | 'm
   const g = actual_print_gate({ ...input, fit_ok: true, min_x_height_mm: Number.MAX_VALUE, reviewer: 'preview', legal_check_confirmed: true, split: { same_pack: true, covers_all_mandatory: true, name_and_quantity_same_view: true } });
   return g.blockers;
 }
-export function actual_print_gate(input: ActualPrintInput): ActualPrintGate {
+export function actual_print_gate(input: ActualPrintInput, today?: string): ActualPrintGate {
   const blockers: string[] = [], notes: string[] = [];
   if (input.signed_in !== true) blockers.push('로그인 필요(PDF 출력은 로그인한 사용자만)');
   blockers.push(...input.content_blockers);
+  // 팝업을 연 채 날짜가 바뀌었어도 실측 후 최종 판정에서 다시 비교한다.
+  const expiry=expiry_review(input.country,input.expiry,today);
+  if (expiry) {
+    if (expiry.hold) {
+      if (!blockers.some(reason=>reason.includes(expiry.message))) blockers.push(expiry.message);
+    } else notes.push(expiry.message);
+  }
   if (!input.dimensions_confirmed) blockers.push('확인된 라벨 부착 치수 필요');
   if (input.fit_ok !== true) blockers.push(input.fit_ok === false ? '실규격 측정 미통과' : '실규격 측정 미실시');
   const font = legal_font_check(input.country, input.min_x_height_mm, input.largest_surface_cm2);

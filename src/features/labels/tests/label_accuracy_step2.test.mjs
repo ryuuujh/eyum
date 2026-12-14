@@ -40,8 +40,8 @@ test('출력 전 확인 목록: 두 나라 복합 원재료, SG 기한 글자 �
  assert.deepEqual(ids('fr','unit'),['compound_ingredients','fr_allergen_emphasis','fr_primary_origin']);
  assert.deepEqual(ids('fr','outer'),['compound_ingredients','fr_allergen_emphasis','fr_primary_origin']);
  // 2026-12-12(담당자 요청): SG는 표시 의무 묶음(필수)이 늘 있고, 빼기는 "의무 없음"을 고른 뒤에만.
- assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark','sg_allergen_list']);
- assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark','sg_allergen_list']);
+ assert.deepEqual(ids('sg','unit'),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark','sg_date_standard','sg_allergen_list']);
+ assert.deepEqual(ids('sg','unit',true),['compound_ingredients','sg_nip_duty_none','sg_nip_duty_yes','sg_date_mark','sg_date_standard','sg_allergen_list']);
  for(const c of ['fr','sg'])for(const p of ['unit','outer']){const all=output_checks(c,p,{sg_nutrition_held:true,frozen:true}).map(x=>x.id);for(const gone of ['fr_triman','fr_small_pack','sticker_no_cover'])assert.ok(!all.includes(gone),`${c} ${p} ${gone}`);}
  assert.ok(!output_checks('fr','unit',{sg_nutrition_held:false}).some(x=>x.basis.includes('L541-9-3')));
 });

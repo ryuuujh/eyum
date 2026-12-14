@@ -6,6 +6,7 @@
 // - AI에는 공식 공개 원문 발췌와 라벨 규칙의 [확인] 제목·근거 조항만 보낸다. 제품·기업 자료·개인정보는 보내지 않는다.
 import { z } from 'zod';
 import type { LabelCountry } from './label_generator';
+import type { OutputCheckContext } from './output_checks';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { output_checks } from './output_checks.ts';
 
@@ -49,15 +50,34 @@ export type ReviewTarget = { id: string; title: string; basis: string };
 /** 그 나라 라벨에 나올 수 있는 [확인] 전체(개별포장·외박스, 조건부 확인 포함). 같은 id는 근거를 합친다. */
 export function review_targets(country: LabelCountry): ReviewTarget[] {
   const by_id = new Map<string, ReviewTarget>();
-  for (const pack of ['unit', 'outer'] as const) {
-    const checks = output_checks(country, pack, { sg_nutrition_held: true, empty_conditional: ['storage', 'instructions'], frozen: true, gluten_free_claim: true, sg_nip_duty_none: true, storage_conditional: true });
-    for (const c of checks as ReviewTarget[]) {
+  // SG 표시 의무 있음·없음은 서로 배타적이다. 각 선택에서 나타나는 확인을 합치고,
+  // 화면에 새 조건이 생기면 이곳도 함께 검토하도록 모든 조건의 값을 지정한다.
+  const duties = country === 'sg' ? [false, true] : [false];
+  for (const pack of ['unit', 'outer'] as const) for (const required of duties) {
+    const context: Required<OutputCheckContext> = {
+      sg_lot_empty: true, sg_nutrition_held: true, sg_nip_duty_none: country === 'sg' && !required, sg_nip_duty_yes: required,
+      empty_conditional: ['storage', 'instructions'], storage_conditional: true, frozen: true, gluten_free_claim: true, organic: true,
+    };
+    for (const c of output_checks(country, pack, context)) {
       const had = by_id.get(c.id);
-      if (!had) by_id.set(c.id, { id: c.id, title: c.title, basis: c.basis });
+      // 같은 제목의 선택지는 표시 조건까지 전달해야 항목별 영향 범위를 구분할 수 있다.
+      const include_choice = c.group === 'sg_nutrients' || c.group === 'sg_date_size';
+      if (!had) by_id.set(c.id, { id: c.id, title: include_choice ? `${c.title} · ${c.label}` : c.title, basis: c.basis });
       else if (!had.basis.includes(c.basis)) had.basis = `${had.basis} · ${c.basis}`;
     }
   }
-  return [...by_id.values()];
+  // 제품별 추가 확인은 문구·수치·담당자 입력을 보내지 않고 분야별 고정 제목과 근거만 검토한다.
+  const fr = country === 'fr';
+  return [...by_id.values(),
+    { id: country+'_nutrition_claims', title:'영양·건강 강조와 표시 기준량',
+      basis:fr?'EU 1924/2006 제5·8·9·10조 · 부속서 · EU 1169/2011 제7·31조 · 부속서 XIV':'싱가포르 식품규정 8A·9·9A·9B · HPB 영양표시 가이드 부록 I' },
+    { id: country+'_product_conditions', title:'제품 유형·보관 조건과 적용 예외',
+      basis:fr?'EU 1169/2011 제17·24·25조 · 부속서 VI·X':'싱가포르 식품규정 10·79·184A~D · 제2·16부속표' },
+    { id: country+'_food_law', title:'식품명·원산지·사업자 주소·원료 함량과 고형량',
+      basis:fr?'EU 1169/2011 제7·8·9·17·22·26조 · 부속서 VIII · 부속서 IX · EU 2018/775 제2·3조':'싱가포르 식품규정 5(4)(a)·(d)·(e)' },
+    { id: country+'_ingredient_law', title:'알레르기·글루텐 저감·첨가물과 추가 경고',
+      basis:fr?'EU 1169/2011 제21조 · 부속서 II · 부속서 III · EU 1333/2008 제24조 · 부속서 V · EU 828/2014 부속서':'싱가포르 식품규정 5(4)(b)·(c)·(f) · 151A · 250B' },
+  ];
 }
 
 // 근거 문장(예: "EU 1169/2011 제18조 · 부속서 VII Part A · 규칙 1333/2008 부속서 V · 프랑스 소비법 R412-9")에서 법령 번호별로 인용한 조·부속서를 모은다.

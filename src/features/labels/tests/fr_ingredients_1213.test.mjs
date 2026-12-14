@@ -41,7 +41,7 @@ test('FR 알레르기 표시 확인: 원재료 줄에 붙고, 제21조·부속�
   assert.match(lines[0], /부속서 II 이름과 분명히 연결.*"sauce soja \(soja, blé\)"/);
   assert.match(lines[1], /굵게·밑줄.*앱이 강조한 이름이 맞는지 확인/);
   assert.match(lines[2], /여럿이면 각각 표시/);
-  for (const w of ['글루텐 함유 곡류', '갑각류', '알', '어류', '땅콩', '대두', '우유(유당 포함)', '견과류 8종', '셀러리', '겨자', '참깨', '아황산류(10 mg/kg 초과)', '루핀', '연체동물']) assert.ok(lines[3].includes(w), w);
+  for (const w of ['글루텐 함유 곡류', '갑각류', '알', '어류', '땅콩', '대두', '우유(유당 포함)', '견과류 8종', '셀러리', '겨자', '참깨', '아황산류(섭취 상태에서 총 SO₂ 10 mg/kg 또는 10 mg/L 초과)', '루핀', '연체동물']) assert.ok(lines[3].includes(w), w);
   assert.match(c.note, /증류주\(에틸알코올 포함\) 제조용 곡물/);
   assert.equal(c.basis, 'EU 1169/2011 제21조 제1항 · 부속서 II');
   assert.ok(!output_checks('sg', 'unit', { sg_nutrition_held: false }).some(x => x.id === 'fr_allergen_emphasis'), 'SG에는 없음');

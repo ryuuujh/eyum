@@ -1,7 +1,7 @@
 // 2026-12-12 최유진(담당자 요청): 프랑스 라벨 규칙의 근거 자료가 바뀌었는지 월 1회 자동으로 비교한다.
 // SG(services/law_watch.ts)와 같은 원칙 — 판정·저장·출력 조건과 무관한 "바뀌었으니 확인하라"는 알림용, 첫 실행은 기준만 남김, 자동 반영 없음.
 // 대상(feature_spec §102):
-//  ① EU 법령 7개 — EU 출판국 SPARQL(인증 없음)로 최신 통합본 CELEX를 비교하고, 바뀌면 Cellar(인증 없음)에서 프랑스어 본문을 받아 조·부속서별 지문을 비교한다.
+//  ① EU 법령 8개 — EU 출판국 SPARQL(인증 없음)로 최신 통합본 CELEX를 비교하고, 바뀌면 Cellar(인증 없음)에서 프랑스어 본문을 받아 조·부속서별 지문을 비교한다.
 //     EUR-Lex 웹페이지는 자동 요청에 202 빈 응답을 주지만 SPARQL·Cellar는 공개 API라 일반 요청으로 받는다(2026-12-12 확인).
 //  ② EU 집행위 식품정보 안내 문서 페이지 — 해설 고시(Q&A·알레르기·QUID·주원료 원산지)·영양 허용오차 지침 목록. 새 문서가 올라오면 알린다(서버 요청 200).
 //  ③ Légifrance API(PISTE, OAuth 키 필요) — 소비법 제2절 "Modes de présentation et étiquetage"(R412-2~R412-10·D412-7-1)와 R412-18의 조항별 판(id·시행일·상태)과 본문 지문.
@@ -10,7 +10,7 @@
 
 // 주소·식별자는 source_urls.ts 한 곳에만 둔다(2026-12-12).
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { eu_cellar_celex_url, eu_sparql_url, eurlex_all, legifrance_ids, source_urls } from './source_urls.ts';
+import { eu_cellar_celex_url, eu_doc, eu_sparql_url, eurlex_all, legifrance_ids, source_urls } from './source_urls.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { excerpt_pair, excerpt_max_parts } from './law_change_review.ts';
 import type { ChangeExcerpt } from './law_change_review';
@@ -23,7 +23,7 @@ export const legifrance_label_section = legifrance_ids.label_section;
 // 제2절 밖에서 따로 보는 조항(번호): R412-18(EU 규칙의 국내 적용 — 제4절).
 export const legifrance_extra_articles = ['R412-18'];
 
-export type FrWatchSourceId = 'eu_1169' | 'eu_89_108' | 'eu_1333' | 'eu_1924' | 'eu_828' | 'eu_2018_775' | 'eu_2011_91' | 'ec_guidance' | 'fr_consumer_code';
+export type FrWatchSourceId = 'eu_1169' | 'eu_89_108' | 'eu_1333' | 'eu_1924' | 'eu_828' | 'eu_2018_775' | 'eu_2011_91' | 'eu_2018_848' | 'ec_guidance' | 'fr_consumer_code';
 export type FrWatchSource =
   | { id: FrWatchSourceId; kind: 'eu_act'; label: string; celex: string; baseline: string | null; url: string }
   | { id: FrWatchSourceId; kind: 'ec_guidance'; label: string; url: string }
@@ -40,6 +40,7 @@ export const fr_watch_sources: FrWatchSource[] = [
   act('eu_828', '32014R0828', 'EU 글루텐 무함유·저함유 표시 규칙 828/2014', '02014R0828-20140731'),
   act('eu_2018_775', '32018R0775', 'EU 주원료 원산지 시행규칙 2018/775', '02018R0775-20190609'),
   act('eu_2011_91', '32011L0091', 'EU 로트 표시 지침 2011/91/EU', null),
+  act('eu_2018_848', eu_doc.eu_2018_848.replace(/^CELEX:/, ''), 'EU 유기농 생산·표시 규정 2018/848', eu_doc.eu_2018_848_consolidated.replace(/^CELEX:/, '')),
   { id: 'ec_guidance', kind: 'ec_guidance', label: 'EU 집행위 식품정보 안내 문서(해설 고시·영양 허용오차 지침)', url: fr_watch_ec_guidance_url },
   { id: 'fr_consumer_code', kind: 'legifrance', label: '프랑스 소비법 제2절 표시와 라벨(R412-2~R412-10·D412-7-1) · R412-18', url: source_urls.fr_consumer_code_label_section },
 ];
@@ -82,7 +83,10 @@ export function parse_sparql_latest(json: unknown, bases: string[]): Record<stri
   const out: Record<string, string | null> = Object.fromEntries(bases.map(b => [b, null]));
   for (const r of rows as Array<Record<string, { value?: unknown }>>) {
     const base = r.base?.value, celex = r.celex?.value ?? r.latest?.value;
-    if (typeof base === 'string' && base in out && typeof celex === 'string' && /^0\d{4}[A-Z]\d{4}-\d{8}$/.test(celex) && celex > (out[base] ?? '')) out[base] = celex;
+    if (typeof base !== 'string' || !Object.hasOwn(out, base) || typeof celex !== 'string') continue;
+    // 같은 해의 원산지(2018/775)와 유기농(2018/848) 등 다른 법령의 통합본은 비교 기준으로 쓰지 않는다.
+    if (!/^0\d{4}[A-Z]\d{4}-\d{8}$/.test(celex) || !celex.startsWith(`0${base.slice(1)}-`)) continue;
+    if (celex > (out[base] ?? '')) out[base] = celex;
   }
   return out;
 }

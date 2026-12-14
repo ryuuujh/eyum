@@ -26,7 +26,7 @@ test('FR 제품명 확인: 본문은 꼭 필요한 조건만("모두 맞으면 �
 
 test('FR 제품명 확인: 겹치는 조건·드문 조건은 note에', () => {
   const n = fr_name().note;
-  for (const re of [/원재료의 함량\(%\)은 원재료 줄/, /주원료 원산지는 원산지 줄/, /글루텐 프리 표시 요건/, /금지 표현 확인/, /1\.2 mm 이상은 출력 때 앱이 측정/,
+  for (const re of [/원재료 함량\(%\)은 제품명 안·옆 또는 원재료 줄/, /주원료 원산지는 원산지 줄/, /글루텐 프리 표시 요건/, /금지 표현 확인/, /1\.2 mm 이상은 출력 때 앱이 측정/,
     /"décongelé"/, /"irradié" 또는 "traité par rayonnements ionisants"/, /75% 이상/, /"viande reconstituée"·"poisson reconstitué"/]) assert.match(n, re);
   const c = fr_name();
   for (const re of [/제17조 제1·4항/, /제2조 제2항 \(n\)\(o\)\(p\)/, /제13조 제2·5항/, /제15조/, /부속서 VI Part A/]) assert.match(c.basis, re);

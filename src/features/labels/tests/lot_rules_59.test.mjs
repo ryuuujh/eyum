@@ -68,7 +68,7 @@ test('조건 미충족은 "라벨 필수 사항 확인 필요" 입력 오류로 
   assert.deepEqual(production_input_errors([],good.reasons,false).filter(x=>x.includes('로트')),[]);
  }
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes("if(state==='final'&&(save_blocked||!who))return;"),'최종 저장만 입력 오류로 막음');   // 2026-12-14(31차): 확인 담당자 이름은 who(내보내기 때 받은 이름 또는 확인 창 이름)
+ assert.ok(ws.includes("if(state==='final'&&(save_blocked||!reviewer.trim()))return;"),'최종 저장만 입력 오류로 막음');
  assert.ok(/disabled=\{!can_save\|\|!output\|\|blocked\|\|stale\|\|source_conflicts\.length>0\}/.test(ws),'임시저장 버튼은 입력 오류와 무관');
 });
 // 2026-12-13(담당자 결정): SG 대체 표시 확인은 입력 화면 체크박스에서 라벨 LOT 줄 [확인](sg_lot_printed)으로 옮겼다. SG는 확인 전까지 빈 LOT 줄을 라벨에 남긴다.

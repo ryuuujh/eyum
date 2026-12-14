@@ -1320,3 +1320,8 @@
 ## 2026-12-14 35차 ⓘ 글씨체·라벨 확인 표시 정렬·설명 풍선 통일
 - 요청: CI/PL ⓘ를 기본 글씨체로, 라벨 미리보기 [확인 n]이 글 끝마다 붙어 들쭉날쭉한 것 정리, 라벨 한국어 뜻 풍선이 세로로 길어지는 것 가로로, 브라우저 기본 글 풍선(title)을 대시보드 모양으로.
 - 변경: cipl.module.css 끝 .info_mark 글씨체 inherit·기울임 없음. label_sheet.tsx 줄을 글(.line_text)+확인 표시 묶음(.line_badges, lang=ko라 인쇄·PDF 복사본에서 빠짐)으로 나눠 표시를 줄 오른쪽 끝에 모음(성분+알레르기, 외박스 두 줄은 표시 두 개를 한 묶음). labels.module.css 끝 줄 배치·.sheet .tip 폭 max-content 최대 26rem. 새 파일 src/components/title_tooltip.tsx(마우스를 올린 동안만 title을 떼고 흰 카드 풍선, 벗어나면 되돌림, 글 없는 아이콘 단추는 그동안 aria-label 유지)를 layout.tsx에 붙임, globals.css 끝 .title_tip. 라벨 시험 2곳(badge → badges 글자)을 새 코드에 맞춤.
+
+## 2026-12-14 PR #72 검토 반영(머지 전 ①②③)
+- 요청(검토자, 채채 전달): ① PDF 인쇄 취소 시에도 완료 기록 저장·임시저장 사라짐 ② 개별포장 출력 대기 중 외박스 전환 시 외박스 완료 ③ #71 머지(b753c73) 뒤 라벨 파일 2개 충돌 해결(#71 검증 기능 유지).
+- 변경: ①② 31차의 'PDF 내보내면 자동 완료 기록'(auto_final 상태·효과, save_work by·prefix)을 빼고 최종 저장은 [저장] 단추(확인 담당자 창)로만. labels.module.css의 [저장] 숨김 해제 + 머리 줄 세 번째 칸에 [저장]. ③ label_sheet.tsx는 #71 data-label-value(내용량·기한)를 35차 줄 배치(.line_text·badges) 안에 넣음, label_workspace.tsx는 import 합침(useLayoutEffect·createPortal), hidden_rows는 #71 위치 사용, 출력 확인 창은 #71 모양(IIFE 없음)·보관함 창은 72 위치 유지, #71의 verify_latest·기한 검증 그대로. 시험: ui_cleanup_1211(자동 완료 없음 확인으로), lot_rules_59(#71 원문으로 되돌림).
+- CI/PL 보관함 날짜 정렬(검토 4)은 머지 후.

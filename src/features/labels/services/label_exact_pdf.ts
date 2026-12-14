@@ -12,6 +12,8 @@
 import { text_segments } from './text_segments.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { split_sheet_copy, mark_untranslated, type LabelPart } from './label_export.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { size_print_mark, measure_print_mark, type PrintMark, type MarkMeasurement } from './print_mark.ts';
 
 export const watermark_text = 'DRAFT - NOT FOR USE';
 // 기술적 가독성 하한(검토용). 법령 기준이 아니다.
@@ -21,7 +23,7 @@ export const exact_body_pt = 7;
 export const mm_to_px = (mm: number) => mm * 96 / 25.4;
 const bottom_guard_mm = 0.3;   // 페이지 높이와 정확히 같은 상자가 빈 두 번째 페이지를 만드는 것을 막는 여유(페이지 크기는 그대로)
 
-export type ExactArea = { width_mm: number; height_mm: number };
+export type ExactArea = { width_mm: number; height_mm: number; compact?:boolean };
 // 입력칸 문자열 → 면적. 빈칸·숫자 아님·0 이하·5080mm 초과(기존 입력 제한과 같음)는 사유와 함께 차단한다.
 export function validate_exact_area(w: unknown, h: unknown): { ok: true; area: ExactArea } | { ok: false; reason: string } {
   const text = (v: unknown) => typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '';
@@ -32,6 +34,7 @@ export function validate_exact_area(w: unknown, h: unknown): { ok: true; area: E
 }
 
 export type FitInput = {
+  special?: MarkMeasurement;
   area: ExactArea;
   fonts_ready: boolean;
   box_px: { w: number; h: number };                       // 실제 측정한 상자 안쪽 크기
@@ -45,6 +48,12 @@ export function check_exact_fit(m: FitInput, min_x: { mm: number; legal: boolean
   const reasons: string[] = [];
   const tol = 0.5;
   if (!m.fonts_ready) reasons.push('글꼴(Pretendard) 불러오기 실패 · 실제 출력 서식 확인 불가');
+  if (m.special) {
+    const { key, required_mm, measured_mm } = m.special;
+    const name = key === 'net_weight' ? '프랑스 순내용량 숫자' : '싱가포르 기한 표시';
+    if (measured_mm === null || !Number.isFinite(measured_mm) || measured_mm <= 0) reasons.push(`${name} 높이 측정 실패 · ${required_mm} mm 이상 필요`);
+    else if (measured_mm < required_mm) reasons.push(`${name} 높이 ${measured_mm.toFixed(2)} mm · ${required_mm} mm 미만`);
+  }
   const over_w = Math.max(m.content_px.scroll_w, m.content_px.right) - m.box_px.w > tol;
   const over_h = Math.max(m.content_px.scroll_h, m.content_px.bottom) - m.box_px.h > tol;
   if (over_w) reasons.push(`내용이 가로 부착 면적(${m.area.width_mm}mm) 초과`);
@@ -76,6 +85,13 @@ export function exact_box_rules(prefix: string, area: ExactArea, wm_font_mm: num
     `${p} [data-label-sheet] table{font-size:${exact_body_pt}pt;margin-top:.5mm}`,
     `${p} [data-label-sheet] th,${p} [data-label-sheet] td{padding:.2mm 0}`,
     `${p} [data-label-sheet] span{font-size:inherit!important}`,
+    // 간격만 조정하며 글자 크기, 강조, 표시 항목, 순서와 바깥 여백은 유지한다.
+    ...(area.compact===true ? [
+      `${p} [data-label-sheet]{gap:.25mm;line-height:1.2}`,
+      `${p} [data-label-sheet]>p:first-child{padding-bottom:.35mm}`,
+      `${p} [data-label-sheet]>div{padding-top:.25mm}`,
+      `${p} [data-label-sheet] th,${p} [data-label-sheet] td{padding:.1mm 0}`,
+    ] : []),
     `${p} .exact_watermark{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:9}`,
     `${p} .exact_watermark span{display:block;white-space:nowrap;font-weight:800;letter-spacing:.04em;color:rgba(200,30,30,.22);transform:rotate(-30deg);font-size:${wm_font_mm}mm!important;line-height:1}`,
   ].join('\n');
@@ -160,17 +176,83 @@ export function pending_places(copy: Element): string[] {
   });
   return [...new Set(out)];
 }
-export type ActualRequest = { evaluate: (measured: { fit_ok: true; min_x_height_mm: number | null }) => { allowed: boolean; blockers: string[] } };
+export type LayoutTarget = { part:LabelPart; area:ExactArea; mark:PrintMark|null; estimate:boolean; alternative?:boolean };
+export type LayoutResult = LayoutTarget & { height:number|null; excess:number; reasons:string[] };
+
+export function layout_targets(input:import('./draft_storage').AreaInput,has_panel:boolean,mark:PrintMark|null) {
+  const targets:LayoutTarget[]=[],missing:LabelPart[]=[];
+  const parts:LabelPart[]=has_panel?['all','info','nutrition']:['all'];
+  for (const part of parts) {
+    const dims=part==='all'?input:input.parts?.[part];
+    const estimate=part!=='all'&&!dims?.w.trim()&&!dims?.h.trim();
+    const size=estimate?input:dims;
+    const validated=validate_exact_area(size?.w,size?.h);
+    if(!validated.ok){
+      if(!estimate)missing.push(part);
+      continue;
+    }
+    const area={...validated.area,compact:input.compact===true};
+    targets.push({part,area,estimate,mark:part==='nutrition'?null:mark});
+    if(part==='all')targets.push({part,area:{...area,compact:!area.compact},estimate,mark,alternative:true});
+  }
+  return {targets,missing};
+}
+
+// 실제 출력과 같은 여유를 포함한다. 고정된 인쇄 상자 높이 대신 내용 자체를 재야 여백도 계산된다.
+export function required_height(content_px:number, area:ExactArea) {
+  if(!Number.isFinite(content_px)||content_px<=0)return {height:null,excess:0};
+  const height=Math.ceil((content_px*25.4/96+bottom_guard_mm)*10-1e-8)/10;
+  return {height,excess:Math.max(0,Math.ceil((height-area.height_mm)*10-1e-8)/10)};
+}
+
+// 인쇄 대화상자와 전역 출력 요소를 건드리지 않는다. 늦은 글꼴 응답은 취소하고 새 화면에서 다시 잰다.
+export async function measure_layout(source:Element,targets:LayoutTarget[],min_x:{mm:number;legal:boolean},signal:AbortSignal):Promise<LayoutResult[]> {
+  const original=clean_exact_copy(source);
+  const ready=await fonts_ready(original.textContent??'');
+  if(signal.aborted)return [];
+  return targets.map(target=>{
+    const {area,part,mark}=target;
+    const copy=original.cloneNode(true) as HTMLElement;
+    const split=split_sheet_copy(copy,part);
+    if(!split.ok)return {...target,height:null,excess:0,reasons:[split.reason]};
+    mark_untranslated(copy);
+    if(mark?.mm)size_print_mark(copy,mark);
+    const box=document.createElement('div');
+    box.className='label_layout_probe';
+    box.setAttribute('aria-hidden','true');
+    box.inert=true;
+    const css=document.createElement('style');
+    css.textContent='.label_layout_probe{position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none}\n'+exact_box_rules('.label_layout_probe',area,0);
+    box.append(copy);
+    try{
+      document.head.append(css);
+      document.body.append(box);
+      const metrics=measure(box,area,ready);
+      const special=mark?.mm?measure_print_mark(box,mark):undefined;
+      const fit=check_exact_fit({...metrics,special,watermark_fits:true},min_x);
+      const size=required_height(Math.max(copy.getBoundingClientRect().height,metrics.content_px.bottom),area);
+      const reasons=fit.reasons.filter(reason=>!(size.excess&&reason.startsWith('내용이 세로')));
+      if(mark?.error)reasons.push(mark.error);
+      return {...target,...size,reasons};
+    }finally{box.remove();css.remove();}
+  });
+}
+
+export type ActualRequest = { mark: PrintMark | null; evaluate: (measured: { fit_ok: true; min_x_height_mm: number | null }) => { allowed: boolean; blockers: string[] } };
 export async function print_label_exact(source: Element, area: ExactArea, title: string, part: LabelPart = 'all', actual_request?: ActualRequest, min_x?: { mm: number; legal: boolean }): Promise<{ ok: true; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] }> {
   // 연속 출력·이전 출력의 미정리 요소가 있으면 먼저 정리한다(중복 생성 방지, 문서 제목 복원).
   pending_cleanup?.();
   for (const id of ['label_exact_box', 'label_exact_probe', 'label_exact_style', 'label_exact_probe_style']) document.getElementById(id)?.remove();
-  const ready = await fonts_ready(source.textContent ?? '');
   const copy = clean_exact_copy(source);
+  // 글꼴을 기다리는 동안 화면이 바뀌어도 확인한 시점의 복사본만 출력한다.
+  const ready = await fonts_ready(copy.textContent ?? '');
   // A·B 나누기: 영양정보가 없는 라벨의 B는 만들지 않는다(출력 전 차단). 나누기는 덩어리 단위로만 하고 문구는 건드리지 않는다.
   const split = split_sheet_copy(copy, part);
   if (!split.ok) return { ok: false, reason: `실규격 PDF 출력 차단 · ${split.reason}` };
   mark_untranslated(copy);
+  const mark = actual_request?.mark;
+  if (mark && mark.mm === undefined) return { ok: false, reason: 'PDF 출력 차단 · ' + mark.error };
+  if (mark) size_print_mark(copy, mark);
   const actual = Boolean(actual_request);
   const watermark = document.createElement('div');
   watermark.className = 'exact_watermark'; watermark.setAttribute('aria-hidden', 'true');
@@ -187,7 +269,8 @@ export async function print_label_exact(source: Element, area: ExactArea, title:
   let result: { ok: true; wm_mm: number; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] };
   try {
     const wm = actual ? { mm: 0, fits: true } : fit_watermark(probe, area, rules, probe_style);
-    const fit = check_exact_fit({ ...measure(probe, area, ready), watermark_fits: wm.fits }, min_x);
+    const special = mark ? measure_print_mark(probe, mark) : undefined;
+    const fit = check_exact_fit({ ...measure(probe, area, ready), special, watermark_fits: wm.fits }, min_x);
     if (fit.ok && actual_request) {
       const pending = pending_places(copy);
       if (pending.length) { const why = `확인 필요 문구가 그대로 인쇄됨: ${pending.join(', ')} · 내용 입력(또는 해당 없음 확인) 후 출력`; return { ok: false, reason: `PDF 출력 차단 · ${why}`, reasons: [why] }; }
