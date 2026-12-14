@@ -74,7 +74,7 @@ test('화면 연결: 함량은 서버 환경변수에서만 · 저장소 코드�
   const page = readFileSync(new URL('../../../app/labels/page.tsx', import.meta.url), 'utf8');
   const ws = readFileSync(new URL('../components/label_workspace.tsx', import.meta.url), 'utf8');
   assert.ok(page.includes('alcohol_pct={process.env.LABEL_ALCOHOL_PCT}'));
-  assert.ok(ws.includes('review_nutrition(selected,parse_alcohol_pct(alcohol_pct),context?.organic_acid_g)'));
+  assert.ok(ws.includes('review_nutrition(selected,parse_alcohol_pct(alcohol_pct),context?.organic_acid_g,context?.country_answers?.nutrition_evidence)'));
   const local = (process.env.LABEL_ALCOHOL_PCT ?? (() => { try { return (readFileSync(new URL('../../../../.env', import.meta.url), 'utf8').match(/^LABEL_ALCOHOL_PCT="?([^"\n]*)"?/m) ?? [])[1]; } catch { return undefined; } })());
   if (local) for (const [name, pct] of Object.entries(parse_alcohol_pct(local))) {
     const needle = `${name}=${pct}`;

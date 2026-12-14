@@ -164,9 +164,9 @@ function without_expiry_override(input:ProductionInput):ProductionInput {
 // 12/8(STEP 4): 부착 면적 입력(합본 A+B·A·B)은 제품·수출국·포장별로 독립 관리한다. 이전에는 키에 수출국이 없어 한 화면에서 프랑스↔싱가포르를 바꾸면 같은 제품·포장의 면적이 서로 따라 보였다.
 export const area_key_of=(product_code:string,country:string,pack:string):string=>JSON.stringify([product_code,country.toLowerCase(),pack]);
 export type AreaParts={info:{w:string;h:string};nutrition:{w:string;h:string}};
-export function restored_area(dim:{width_mm:number;height_mm:number}|null|undefined,saved_input?:{w:string;h:string;parts?:AreaParts}|null):{w:string;h:string;parts?:AreaParts} {
+export function restored_area(dim:{width_mm:number;height_mm:number}|null|undefined,saved_input?:{w:string;h:string;compact?:boolean;parts?:AreaParts}|null):{w:string;h:string;compact?:boolean;parts?:AreaParts} {
  // 12/7: A·B 분리 출력 면적(parts)이 저장돼 있으면 저장 당시 입력칸 값 그대로 복원한다(없으면 빈 칸).
- if(saved_input)return {w:String(saved_input.w),h:String(saved_input.h),...(saved_input.parts?{parts:{info:{w:String(saved_input.parts.info.w),h:String(saved_input.parts.info.h)},nutrition:{w:String(saved_input.parts.nutrition.w),h:String(saved_input.parts.nutrition.h)}}}:{})};
+ if(saved_input)return {w:String(saved_input.w),h:String(saved_input.h),...(saved_input.compact===true?{compact:true}:{}),...(saved_input.parts?{parts:{info:{w:String(saved_input.parts.info.w),h:String(saved_input.parts.info.h)},nutrition:{w:String(saved_input.parts.nutrition.w),h:String(saved_input.parts.nutrition.h)}}}:{})};
  return dim?{w:String(dim.width_mm),h:String(dim.height_mm)}:{w:'',h:''};
 }
 // 직접 기한 입력 안내: 제품 관리 기한을 자동 계산하지 못하는 이유(원문 보존). 계산할 수 있으면 null.

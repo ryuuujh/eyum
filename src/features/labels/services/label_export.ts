@@ -14,7 +14,7 @@ export type ExportMeta = { product_name: string; country: 'fr' | 'sg'; pack: 'un
 // 두 면을 나누기 전 같은 출력 내용에 번호를 붙인다. 작업용 식별 번호이며 승인·위변조 증명이 아니다.
 // 확인 담당자명·주소·내부 식별자는 파일명에 그대로 노출하지 않는다.
 export function export_identity(input:ProductionInput|null, rows:DraftRow[]|undefined, nutrition:OutputModel['nutrition']|null,
-  area:{w:string;h:string;parts?:AreaParts}|null):ExportIdentity|null {
+  area:{w:string;h:string;compact?:boolean;parts?:AreaParts}|null):ExportIdentity|null {
   if (!input || !rows) return null;
   const lot = input.lot_enabled===false || !input.lot.confirmed ? '' : input.lot.value.trim();
   const size = (a?:{w:string;h:string}|null) => a ? [a.w,a.h] : null;
@@ -23,7 +23,7 @@ export function export_identity(input:ProductionInput|null, rows:DraftRow[]|unde
     input.expiry_at.value,input.expiry_override?.confirmation,input.output_checks?.sg_date_mark===true,
     rows.map(r=>[r.key,r.title,r.text,r.emphasis?.map(e=>[e.start,e.end])]),
     nutrition && [nutrition.title,nutrition.basis,nutrition.column,nutrition.rows.map(r=>[r.key,r.name,r.value,r.sub])],
-    size(area),size(area?.parts?.info),size(area?.parts?.nutrition),
+    size(area),size(area?.parts?.info),size(area?.parts?.nutrition),...(area?.compact===true?['compact']:[]),
   ]);
   // FNV-1a 64비트. 원래 LOT와 문구를 먼저 반영해 파일명 금지 문자 치환·길이 제한이 있어도 구별한다.
   let hash=BigInt('14695981039346656037');

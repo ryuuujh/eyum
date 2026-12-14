@@ -17,6 +17,8 @@ import { local_name, korean_name, group_name, needs_specific_name, find_term, na
 import { ingredient_substitution, corrected_ingredients } from './ingredient_translation.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
 import { direct_ingredient_spans } from './allergen_statements.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
+import { review_directions } from './instruction_meaning.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { allergen_groups, allergen_group_of, allergen_listed, country_group, suspect_allergens, suspect_groups_in, allergen_status_of, allergen_status_unconfirmed, allergen_status_clears, non_mandatory_allergen, parse_cross_list } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -141,8 +143,8 @@ const neg_src = /금지|않|없|말\s*것|마십시오|불가|\bnot\b|\bno\b|\bn
 const neg_fr = /\bne\b|n'|\bpas\b|\bjamais\b|\bsans\b|interdit|\baucun|éviter/i;
 const neg_en = /\bnot\b|\bno\b|\bnone\b|\bnothing\b|\bnil\b|\bn\/a\b|\bnever\b|n't|\bavoid\b|\bwithout\b|\bdo not\b/i; // none·nothing: "해당 없음"의 정상 번역
 // 원문과 번역문의 숫자·단위·부정 의미 보존 검사. 문제 목록이 비면 통과(정상 현지화: 소수점 쉼표, 단위 대소문자·띄어쓰기는 허용).
-export function meaning_problems(source: string, target: string, lang: 'fr' | 'en'): string[] {
-  const out: string[] = [];
+export function meaning_problems(original: string, translated: string, lang: 'fr' | 'en', key = ''): string[] {
+  const {source, target, problems:out} = review_directions(key,original,translated);
   if (!target.trim()) out.push('빈 번역');
   if (markup.test(target)) out.push('HTML·Markdown 기호 포함');
   if (JSON.stringify(numbers(source)) !== JSON.stringify(numbers(target))) out.push('숫자 변경');
@@ -179,7 +181,7 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
     const hits = res.texts.filter(x => x.id === t.id);
     if (hits.length !== 1) { problems.push(`${t.id}: 응답 ${hits.length ? '중복' : '누락'}`); continue; }
     const h = hits[0];
-    const p = meaning_problems(t.source, h.text, lang);
+    const p = meaning_problems(t.source, h.text, lang, t.id);
     // 12/7: 직접 입력한 주의 문구는 알레르기 누락·추가, 직접 함유↔교차접촉, 안전 표현 누락도 따로 본다(자동 검사는 안전성 보증이 아님).
     if (t.id === 'precaution') p.push(...precaution_problems(t.source, h.text, g => allergen_ko[g] ?? g, lang, h.back_ko));
     // 2026-12-13(실제 제품 FR 조리방법 확인): "Mettez le 떡 … poudre de 또떡"처럼 한글이 남은 번역이 uncertain=false로 통과했다. 주의 문구 말고 다른 문구(조리방법·보관 방법·제품명)도 한글이 남으면 확인 필요.
@@ -612,6 +614,21 @@ export function ai_issues(ai: AiResult | null, draft?: LabelDraft, product?: Map
   if (!ai) return [];
   const edited = draft && draft.country===ai.country && draft.rows.find(r=>r.key==='ingredients' && r.status==='edited');
   const resolved = edited ? corrected_ingredients(ai,edited.text,product) : new Set<string>();
+  // 조리·보관 줄은 수정 시 AI 메타데이터가 사라진다. 같은 등록 원문과 재대조에 성공한
+  // 문구만 이전 AI 오류를 해제한다. 그룹·응답 형식 등 다른 검증 사유는 그대로 둔다.
+  if (draft && draft.country === ai.country && product && ai.problems.length) {
+    for (const row of draft.rows) {
+      if (row.status !== 'edited' || (row.key !== 'instructions' && row.key !== 'storage')) continue;
+      const prior = ai.texts.find(t => t.id === row.key && t.conflict);
+      const field = row.key === 'storage' ? 'product.storage_text' : 'product.cooking_en';
+      const f = (product.source?.fields ?? product.fields ?? []).find(x => x.key === field);
+      if (!prior || !f?.usable || f.status !== 'confirmed' || typeof f.raw !== 'string' || f.raw.trim() !== prior.source.trim()) continue;
+      const lang = ai.country === 'fr' ? 'fr' : 'en';
+      if (has_hangul(row.text) || meaning_problems(prior.source,row.text,lang,row.key).length) continue;
+      const previous = meaning_problems(prior.source,prior.text,lang,row.key);
+      if (previous.length) resolved.add(row.key + ': ' + previous.join(', '));
+    }
+  }
   return ai.problems.filter(p=>!/교차접촉/.test(p) && !resolved.has(p));
 }
 
@@ -629,7 +646,7 @@ export function saved_ai_issues(draft: LabelDraft): string[] {
     if (!row.ai || row.status === 'edited') continue;
     if (row.key === 'product_name' || row.key === 'storage' || row.key === 'instructions') {
       if (row.text.trim() === row.ai.source_text.trim()) continue; // 원문 보존 줄
-      const p = meaning_problems(row.ai.source_text, row.text, draft.country === 'fr' ? 'fr' : 'en');
+      const p = meaning_problems(row.ai.source_text, row.text, draft.country === 'fr' ? 'fr' : 'en', row.key);
       if (p.length) out.push(`${row.label_ko}: 저장본 AI 번역이 현재 검증을 통과하지 못함 · ${p.join(', ')}`);
     } else if ((row.key === 'ingredients' || row.key === 'allergens') && !row.ai.checks && row.text.trim() !== row.ai.source_text.trim()) {
       out.push(`${row.label_ko}: 저장본 AI 결과는 원산지·교차접촉 대조 도입 전 기준 · 원문과 대조해 확인 필요`);

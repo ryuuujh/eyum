@@ -427,6 +427,8 @@ export function origin_problems(source_name: string, source_origin: string | nul
 // 알레르기 이름 누락·추가, 직접 함유 ↔ 교차접촉(시설·혼입 가능) 변경, 주요 안전 표현(화상·질식·어린이) 누락. 부정·온도·수치·단위는 meaning_problems가 따로 본다.
 // 자동 검사는 안전성과 번역 정확성을 보증하지 않는다(규칙에 걸리지 않은 오역은 사람이 확인).
 const safety_words: [RegExp, RegExp, string][] = [
+  [/끓(?:는|인)\s*물/, /\b(?:boiling|freshly boiled|just[- ]boiled) water\b|eau (?:bouillante|portée à ébullition|fraîchement bouillie)/i, '끓는 물 취급 주의'],
+  [/넘치|넘칠|넘침/, /overflow|spill over|boil over|débord/i, '넘침 주의'],
   [/화상|데일|뜨거|뜨겁/, /burn|scald|\bhot\b|brûl|chaud|échaud/i, '화상·뜨거움 주의 표현'],
   [/질식|목에\s*걸/, /chok|suffoc|étouff/i, '질식 주의 표현'],
   [/어린이|영유아|유아|아기/, /child|infant|baby|enfant|bébé|nourrisson/i, '어린이 관련 표현'],

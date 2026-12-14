@@ -117,6 +117,11 @@
 .packaging_input small, .source_entry > span { color: var(--color_muted); font-size: 0.83rem; }
 .packaging_input textarea, .source_entry input { box-sizing: border-box; color: inherit; font: inherit; font-weight: 400; width: 100%; min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); padding: 8px; }
 .packaging_input textarea { resize: vertical; }
+.packaging_input .removed_claim { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 8px; font-weight: 400; }
+.packaging_input .registered_text { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.packaging_input input[type="text"] { padding: 8px; font: inherit; font-weight: 400; min-width: 0; border: 1px solid var(--color_border); border-radius: var(--radius_control); }
+.reference_line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 5px 0; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--color_border); }
+.reference_line strong { color: var(--color_text); }
 .source_entry { display: grid; gap: 4px; border-top: 1px solid var(--color_border); padding: 10px 0; }
 .source_entry > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 12rem), 1fr)); gap: 8px; }
 .country_errors { margin: 0; padding-inline-start: 1.2rem; color: #a12e21; }
@@ -134,7 +139,12 @@
 .assay_grid label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_1); }
 .assay_grid small { display: block; font-variant-numeric: tabular-nums; }
 .assay_grid input[inputmode="decimal"] { width: 6rem; }
-@media print { .country_review { display: none; } }
+.layout_preview { margin-top: var(--space_3); padding: var(--space_3); background: var(--color_surface); border-radius: var(--radius_control); border: 1px solid var(--color_border); font-size: var(--text_label); line-height: 1.55; overflow-wrap: anywhere; }
+.layout_preview label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.layout_preview p { color: var(--color_muted); margin: 6px 0 0; }
+.layout_results { display: grid; gap: 3px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+.layout_line { display: flex; flex-wrap: wrap; gap: 0 8px; justify-content: space-between; border-top: 1px solid var(--color_border); padding-block: 4px; }
+@media print { .country_review, .layout_preview { display: none; } }
 /* 12/3 PM: 저장 확인 담당자 입력과 [이전 작업] 목록 */
 .reviewer_form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space_2); margin-bottom: var(--space_3); }
 .reviewer_form label { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }

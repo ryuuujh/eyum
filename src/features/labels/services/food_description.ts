@@ -37,6 +37,23 @@ function component_kind(c: MappedProduct['components'][number]):Kind|null{
   return null;
 }
 
+// 확인된 구성품으로 식품군을 구별할 수 있을 때만 명백한 교체를 판정한다.
+// 'noodle sauce', 'sauce pour nouilles' 같은 용도 표현은 면 자체로 읽지 않는다.
+function kind_conflict(kind:Kind|null,text:string) {
+  const words=text.normalize('NFKC').toLowerCase().replace(/\b(?:noodle sauce|sauce pour (?:les )?nouilles)\b/g,'');
+  const noodles=/\b(?:noodles?|nouilles?|vermicelli|vermicelles?)\b/.test(words);
+  const rice=/\b(?:rice cakes?|gâteaux? de riz|gateaux? de riz)\b/u.test(words);
+  const wheat=/\b(?:wheat cakes?|gâteaux? de blé|gateaux? de ble)(?!\p{L})/u.test(words);
+  if((kind==='rice_cakes'||kind==='wheat_cakes')&&noodles)return '떡이 면류로 표시됐습니다.';
+  if(kind==='noodles'&&(rice||wheat))return '면이 떡으로 표시됐습니다.';
+  if((kind==='rice_cakes'&&wheat)||(kind==='wheat_cakes'&&rice))return '표시한 곡물과 떡의 첫 등록 원료가 다릅니다.';
+  return null;
+}
+
+export function component_title_conflict(component:MappedProduct['components'][number], title:string){
+  return title ? kind_conflict(component_kind(component),title) : null;
+}
+
 // 이름 후보만 제시한다. 구성품이 불명확한 경우나 여러 주재료가 섞인 경우는 담당자가 직접 작성한다.
 export function food_description(country:LabelCountry,product:MappedProduct,text:string|undefined){
   const checks:CountryCheck[]=[];
@@ -73,7 +90,7 @@ export function food_description(country:LabelCountry,product:MappedProduct,text
       url:country==='sg'?source_urls.sg_food_regulations+'?ProvIds=pr5-':eurlex_html(eu_doc.eu_1169_consolidated)+'#art_17'});
   }
   const errors:string[]=[];
-  if(cake && (kind==='rice_cakes'?/\bwheat cakes?\b|gâteaux? de blé/iu:/\brice cakes?\b|gâteaux? de riz/iu).test(name))
-    errors.push('식품명의 곡물과 떡의 첫 등록 원료가 다릅니다. 구성품과 식품명을 대조하세요.');
-  return {checks,errors,suggestion:candidate&&suggestion?name+' — '+suggestion:'',name};
+  const conflict=kind_conflict(kind,name);
+  if(conflict)errors.push('식품명 · '+conflict+' 구성품과 식품명을 대조하세요.');
+  return {checks,errors,suggestion:!conflict&&candidate&&suggestion?name+' — '+suggestion:'',name};
 }

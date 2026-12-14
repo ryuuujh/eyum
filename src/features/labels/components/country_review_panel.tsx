@@ -12,8 +12,9 @@ export function CountryReviewPanel({review,disabled,on_change,on_apply_name}:Pro
   const entered=assay.fields.filter(f=>f.entered);
   const values=Object.fromEntries(entered.map(f=>[f.key,f.text]));
   // 수치·적용 조건을 편집하면 이전 확인 결과는 재사용하지 않는다.
-  const {sources,description,packaging_claims}=review;
-  const update=(next:CountryAnswers)=>on_change({facts,beverage,assay:values,packaging_claims,ingredient_references:sources.values,...next});
+  const {sources,description,packaging_claims,packaging,proof,reference_rows}=review;
+  const update=(next:CountryAnswers)=>on_change({facts,beverage,assay:values,packaging_claims,
+    packaging_review:packaging.value,nutrition_evidence:proof.value,ingredient_references:sources.values,...next});
   const change=(next:ClaimFacts)=>update({facts:{...facts,...next}});
   const amount=(key:'serving'|'daily',name:string)=><label>{name} ({unit})
     <input inputMode="decimal" maxLength={16} value={typeof facts[key]==='string'?facts[key]:''}
@@ -48,11 +49,25 @@ export function CountryReviewPanel({review,disabled,on_change,on_apply_name}:Pro
         <button type="button" className={styles.btn_outline} onClick={()=>on_apply_name(description.suggestion)}>미리보기에 적용</button>
       </div>}
       <div className={styles.packaging_input}>
+        {packaging.registered&&<>
+          <strong>제품 관리에 등록된 강조 표시</strong>
+          <p className={styles.registered_text}>{packaging.registered}</p>
+          <label className={styles.removed_claim}>
+            <input type="checkbox" checked={Boolean(packaging.value.registered_removed)}
+              onChange={e=>update({packaging_review:{...packaging.value,registered_removed:e.target.checked}})}/>
+            등록 문구를 모두 제거하거나 가렸습니다. 남는 문구는 아래에 따로 입력합니다.
+          </label>
+        </>}
         <label>기존 포장에 남는 강조 문구
           <textarea rows={2} maxLength={1200} value={packaging_claims} placeholder="예) LOW CAL, Sugar free"
             onChange={e=>update({packaging_claims:e.target.value})}/>
         </label>
         <small>앞면·옆면·뚜껑의 로고와 문구를 그대로 입력하세요. 사진 속 문구는 자동으로 읽지 않습니다. 검토용으로만 저장됩니다.</small>
+        {packaging.animal_notes.map((note,i)=><p className={styles.registered_text} key={i}>{note}</p>)}
+        {(packaging.needs_reference||packaging.value.reference)&&<label>포장 대조 근거{packaging.needs_reference?' (필수)':''}
+          <input type="text" maxLength={160} placeholder="인증 범위와 문서 번호, 가림을 확인한 포장 판본 등"
+            value={packaging.value.reference??''} onChange={e=>update({packaging_review:{...packaging.value,reference:e.target.value}})}/>
+        </label>}
       </div>
       {(sources.fields.length>0||sources.malformed)&&<details className={styles.country_sources}>
         <summary>원료 규격서 대조 · {Object.keys(sources.values).length}개 입력</summary>
@@ -100,6 +115,30 @@ export function CountryReviewPanel({review,disabled,on_change,on_apply_name}:Pro
       {nutrition.serving_question&&nutrition.registered_serving!=null&&
         <span className={styles.muted}>제품 관리의 1회 제공량 {nutrition.registered_serving} {unit}</span>}
       {nutrition.daily_question&&amount('daily','표시된 1일 섭취량')}
+      {(reference_rows.length>0||entered.length>0||proof.signature.some(Boolean))&&<details className={styles.country_sources}>
+        <summary>포장 판본과 영양값 대조{reference_rows.length?' · '+reference_rows[0].basis+'당':''}
+          {reference_rows.some(r=>r.candidates.length>0&&!r.selected)?' · 반올림 단위 확인 가능':''}</summary>
+        <p>원본에서 사용한 반올림 단위가 명시된 경우에만 선택하세요. 단위를 바꿔도 계산값과 시험성적서 판정은 유지됩니다.</p>
+        <div className={styles.source_entry}>
+          <label>포장 판본
+            <input type="text" maxLength={80} value={proof.value.edition} placeholder="표시안 버전 또는 승인일"
+              onChange={e=>update({nutrition_evidence:{...proof.value,edition:e.target.value}})}/>
+          </label>
+          <label>영양값·반올림 근거
+            <input type="text" maxLength={160} value={proof.value.document} placeholder="성적서 번호, 표시 단위 기준서 등"
+              onChange={e=>update({nutrition_evidence:{...proof.value,document:e.target.value}})}/>
+          </label>
+        </div>
+        {reference_rows.map(r=><div className={styles.reference_line} key={r.key}>
+          <span><strong>{r.label}</strong> · 합산 {r.calculated??'미확인'} / 포장 {r.printed} {r.unit}</span>
+          {r.candidates.length>0&&<select aria-label={r.label+' 원본 반올림 단위'} value={r.selected}
+            onChange={e=>update({nutrition_evidence:{...proof.value,steps:{...proof.value.steps,[r.key]:e.target.value||undefined}}})}>
+            <option value="">등록 자릿수 유지</option>
+            {r.candidates.map(step=><option key={step} value={step}>{step} {r.unit} 단위 반올림</option>)}
+          </select>}
+        </div>)}
+        <p>{country==='fr'?'프랑스는 EU 기준으로 열량을 다시 계산하고 나트륨을 소금으로 환산합니다.':'싱가포르는 HPB 양식에 따라 열량과 나트륨을 정수로 표시합니다.'} 포장 대조용 단위를 수출 라벨에 적용하지 않습니다.</p>
+      </details>}
       {(basis!=='mixed'||entered.length>0)&&<details className={styles.country_sources}>
         <summary>시험성적서 수치 대조 · {entered.length?entered.length+'개 입력':'선택 사항'}</summary>
         <p>같은 생산분·조제 상태의 {basis==='mixed'?'기준량 확인 필요':'100 '+unit+'당'} 분석값만 입력하세요. 입력한 값은 작업에 저장됩니다. 빈칸은 대조하지 않으며 0은 실제 분석값으로 처리합니다.</p>

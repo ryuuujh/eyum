@@ -43,6 +43,10 @@
 
 초기 대조판 r1에서 두 나라의 필수 표시와 강조 조건을 연결했다. r2에서 아래 표의 항목을 추가 대조했다. 버전은 앱의 판정 기준을 가리킨다. 원문 개정 여부와 담당자의 법령 검토는 따로 확인한다.
 
+r4에서는 조리·보관 동작, 구성품명, 원료별 표시 함량·기준과 원산지를 등록 정보와 비교한다. 동의어와 문맥을 모두 판별하지 못하므로 담당자가 원문과 최종 번역을 함께 검토한다. 기존 포장에 남는 비건·미함유 문구는 원료와 공급자 자료에 대조하고 유기농 표시의 법적 조건은 [EU 2018/848 제30·32조](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0848)와 [싱가포르 식품규정 제9B조](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr9B-)에서 확인한다. 문구를 가리는 경우에도 변경 판본과 필수 표시의 가시성을 별도 확인한다.
+
+기존 포장의 열량·나트륨에 쓰인 5 또는 10 단위는 원자료의 반올림을 재현할 때만 선택할 수 있다. 이 단위에 법적 허용차의 의미는 없다. 판본과 근거를 남기고 담당자가 확인해야 하며, 수출용 표시와 강조 조건 계산에는 이 단위를 적용하지 않는다. 판매국 기준은 [EU 반올림 안내 표 4](https://food.ec.europa.eu/document/download/3eb7952a-43b8-4c6a-8091-349ea707a9a7_en?filename=labelling_nutrition-vitamins_minerals-guidance_tolerances_1212_en.pdf#page=15)와 [HPB 영양표시 안내](https://www.hpb.gov.sg/healthy-living/food-and-beverage/nutrition-labelling-and-claims/)를 참조한다. 화면의 필요 높이는 인쇄 전 예상치다. 분리 부착은 실제 면적과 배치, 표시 시야와 실물 글자 크기를 다시 확인한다.
+
 r3에서는 [EU 1169/2011 제17·18·21조](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02011R1169-20250401)와 [싱가포르 식품규정 제5조 제4항](https://sso.agc.gov.sg/SL/SFA1973-RG1?DocDate=20250131&ProvIds=pr5-&ValidDate=20260130)을 기준으로 식품명과 구성품별 원료·알레르기를 대조한다. 식품명 후보는 담당자가 현지 명칭을 확인한 후 적용한다. 기존 포장에서 보이는 저열량 약칭도 [EU 영양 강조 조건](https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en)과 [HPB 영양표시 가이드](https://isomer-user-content.by.gov.sg/484/52300722-8fa4-41aa-a3b3-4bed2258b59c/a-guide-to-nutrition-labelling-for-food-products-%28aug24%29-%283%29.pdf#page=26)에 따른 검토에 포함한다. 조리 문구 비교와 반올림 가능성 분류는 원자료 오류를 찾기 위한 내부 검사다.
 
 | 적용 범위 | 원문과 검토 방식 |

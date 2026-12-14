@@ -3,12 +3,42 @@ import type { ClaimRow } from './claim_terms';
 import type { CountryCheck } from './nutrition_claims';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { source_urls } from './source_urls.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { missing_reference } from './evidence_reference.ts';
 
 type Nutrient = typeof nutrient_keys[number];
 type Values = Record<Nutrient, number | null>;
 type Unit = 'g' | 'mL';
 type Serving = { serving_size:number|null; legacy_per_serving:Partial<Values>|null };
-type Reference = Serving & { reference_errors:string[]; reference_rounding:string[] };
+type Step = '5' | '10';
+export type NutritionEvidence = {
+  edition?:string;
+  document?:string;
+  steps?:Partial<Record<'kcal'|'sodium_mg',Step>>;
+};
+export type ReferenceRow = {
+  key:Nutrient; label:string; unit:string; basis:string;
+  printed:number; calculated:string|null; candidates:Step[]; selected:Step|'';
+};
+type Reference = Serving & { reference_errors:string[]; reference_rounding:string[]; reference_rows:ReferenceRow[] };
+
+// 기존 원자료에서 실제로 쓴 단위만 기록한다. 수출국 영양표의 표시 규칙과는 독립된 대조다.
+export function nutrition_evidence(input?:NutritionEvidence) {
+  const text=(v:unknown,max:number)=>typeof v==='string'&&v.length<=max?v:'';
+  const edition=text(input?.edition,80),document=text(input?.document,160);
+  const step=(v:unknown):Step|undefined=>v==='5'||v==='10'?v:undefined;
+  const steps={kcal:step(input?.steps?.kcal),sodium_mg:step(input?.steps?.sodium_mg)};
+  return {value:{edition,document,steps},ready:!missing_reference(edition)&&!missing_reference(document),
+    signature:[edition,document,steps.kcal,steps.sodium_mg]};
+}
+
+function candidate_steps(key:Nutrient,calculated:number|null,printed:number):Step[] {
+  if((key!=='kcal'&&key!=='sodium_mg')||!calculated||!printed||!Number.isSafeInteger(printed))return [];
+  return (['5','10'] as const).filter(step=>{
+    const scaled=calculated/Number(step), half=Math.floor(scaled)+0.5;
+    return Math.round(same(scaled,half)?half:scaled)*Number(step)===printed;
+  });
+}
 
 export const reference_labels = {
   sugar_g:'당류', sodium_mg:'나트륨', protein_g:'단백질', carb_g:'탄수화물', fat_g:'지방',
@@ -46,7 +76,7 @@ export function reference_rounding_checks(country:'fr'|'sg', lines:readonly stri
   const summary=[...lines].sort().join(' / ');
   return [{
     id:'reference_rounding', row:'nutrition', title:'완제품 표시값 반올림 대조',
-    label:summary+'. 등록된 자릿수로 반올림하면 일치합니다. 법적 허용 여부는 별도 검토가 필요합니다. 포장 원본에서 기준량과 반올림 자릿수를 확인했습니다.',
+    label:summary+'. 반올림으로 설명 가능한 차이입니다. 포장 원본의 판본·기준량·반올림 단위와 판매국 표시 기준을 확인했습니다.',
     basis:country==='fr'?'EU 영양표시 반올림 지침':'HPB 영양표시 가이드',
     url:country==='fr'?source_urls.ec_tolerance_guidance:source_urls.hpb_nutrition_labelling,
   }];
@@ -84,9 +114,11 @@ function serving_conflict(total:Values, per_serving:Partial<Values>, count:numbe
   });
 }
 
-export function nutrition_reference(source:ProductResponse, total:Values, unrounded:Values, weight:number, unit:Unit):Reference {
+export function nutrition_reference(source:ProductResponse, total:Values, unrounded:Values, weight:number, unit:Unit, evidence?:NutritionEvidence):Reference {
   const reference_errors:string[]=[];
   const reference_rounding:string[]=[];
+  const reference_rows:ReferenceRow[]=[];
+  const proof=nutrition_evidence(evidence);
   const count=source.servings_per_pack;
   const per_serving=source.nutrition.perServing as Partial<Values>|undefined;
   let serving_size:number|null=null;
@@ -106,7 +138,7 @@ export function nutrition_reference(source:ProductResponse, total:Values, unroun
     } else if(serving_size==null) serving_size=measure.value;
   }
   const legacy_per_serving=count==null && per_serving && keys.some(k=>valid(per_serving[k]))?per_serving:null;
-  const result=()=>({reference_errors,reference_rounding,serving_size,legacy_per_serving});
+  const result=()=>({reference_errors,reference_rounding,reference_rows,serving_size,legacy_per_serving});
   const field=source.fields?.find(f=>f.key==='product.label_nutrition');
   if(!field || (field.raw==null&&!field.value&&field.status!=='confirmed'))return result();
   const raw=field.raw;
@@ -127,21 +159,34 @@ export function nutrition_reference(source:ProductResponse, total:Values, unroun
       reference_errors.push('제품 관리에서 완제품 표시 영양정보의 1회 제공량과 포장당 제공 횟수를 대조하세요.');
     } else if(serving_size==null) serving_size=amount;
   }
-  for(const [key,value] of Object.entries(raw.values)){
+  // JSONB의 키 순서가 달라도 재개할 때 표시 순서와 근거 확인 범위를 유지한다.
+  for(const [key,value] of Object.entries(raw.values).sort(([a],[b])=>keys.indexOf(a as Nutrient)-keys.indexOf(b as Nutrient))){
     if(!Object.hasOwn(reference_labels,key)||!valid(value)){
       reference_errors.push('제품 관리에서 완제품 표시 영양정보의 항목과 수치 형식을 확인하세요.');
       break;
     }
     const k=key as Nutrient;
     const raw_value=unrounded[k];
-    const calc=valid(raw_value)?raw_value*amount/100:null;
-    if(valid(calc)&&(calc===value || (calc>0&&value>0&&same(calc,value)))) continue;
+    const scaled=valid(raw_value)?raw_value*amount/100:null;
+    const calc=valid(scaled)?scaled:null;
+    const exact=calc!==null&&(calc===value || (calc>0&&value>0&&same(calc,value)));
+    const ordinary=calc!==null&&matches_rounding(calc,value);
+    const candidates=exact||ordinary?[]:candidate_steps(k,calc,value);
+    const step=k==='kcal'||k==='sodium_mg'?proof.value.steps[k]:undefined;
+    const selected=step&&candidates.includes(step)?step:'';
+    reference_rows.push({key:k,label:reference_labels[k],basis:show(amount)+' '+unit,unit:reference_unit(k),
+      printed:value,calculated:calc===null?null:show(calc),candidates,selected});
+    if(exact)continue;
     const suffix=' '+reference_unit(k);
     const line='완제품 '+show(amount)+' '+unit+'당 '+reference_labels[k]+' 표시값 '+show(value)+suffix;
     if(!valid(calc)){
       reference_errors.push(line+' · 구성품 합산 자료 없음 · 제품 관리에서 구성품별 영양자료를 확인하세요.');
-    } else if(matches_rounding(calc,value)){
+    } else if(ordinary){
       reference_rounding.push(line+' · 구성품 합산 '+show(calc)+suffix);
+    } else if(selected&&proof.ready){
+      reference_rounding.push(line+' · 구성품 합산 '+show(calc)+suffix+' · 원본 반올림 단위 '+selected+suffix);
+    } else if(selected){
+      reference_errors.push(line+' · 반올림 단위의 근거가 되는 포장 판본과 자료를 입력하세요.');
     } else {
       reference_errors.push(line+' · 구성품 합산 '+show(calc)+suffix+' · 제품 관리에서 포장과 영양자료의 기준·원본을 대조하세요.');
     }

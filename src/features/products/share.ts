@@ -45,8 +45,11 @@ export type SharedProduct = {
   external: boolean;           // true면 내부용 칸(단가 등)과 비공개 제조사 이름을 뺌
   summary: { total: number; usable: number; needs_check: number; missing: number };
   fields: SharedField[];
+  // 포장 문구와 동물성 원료는 내부 라벨 대조에만 쓴다. 포장에 실제로 남는지 별도 확인한다.
+  claims?: string | null;
   // amount × quantity = 제품에 들어가는 양 (예: 떡 100 g × 2봉). nutrition = 성적서 · 라벨에 적힌 원본 값 그대로 (basis 기준)
   components: { id?: string; name: string; amount: number; unit: string; quantity: number; ingredients: SharedIngredient[];
+    animal_ingredient?: '있음' | '없음' | '미확인'; animal_ingredient_detail?: string | null; animal_ingredient_status?: FieldStatusValue;
     nutrition: { basis: '100g' | '100mL'; values: Partial<Record<keyof Nutrition, number | null>>; source: string | null } | null }[];
   nutrition: NutritionResult;  // 계산값: 구성품 원본 × 양을 더한 값 (소수 둘째 자리 · kJ 정수까지만 정리, 국가별 반올림 전). 100g당은 실중량을 모르면 null = 보류
   servings_per_pack?: number | null; // 내부 라벨 조회에서 perServing 계산에 실제로 사용한 분모
@@ -96,12 +99,18 @@ function label_serving(product: ProductDetail['product']) {
 export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external?: boolean } = {}): SharedProduct {
   const tab = opt.for ?? null;
   const external = !!opt.external;
+  const internal_label = tab === '라벨' && !external;
   const view = build_detail_view(d);
   const comp_by_id = new Map(d.components.map((pc) => [pc.component.id, pc.component]));
   const export_keys = new Set(EXPORT_FIELDS.map((f) => f.key));
 
   const food_type_status = new Map<string, string>();
-  for (const sec of view.info) for (const t of sec.items) { const [e, id, fld] = t.key.split(':'); if (e === 'component' && fld === 'food_type_kr') food_type_status.set(id, t.status); }
+  const animal_status = new Map<string, FieldStatusValue>();
+  for (const sec of view.info) for (const t of sec.items) {
+    const [e, id, fld] = t.key.split(':');
+    if (e === 'component' && fld === 'food_type_kr') food_type_status.set(id, t.status);
+    if (internal_label && e === 'component' && fld === 'animal_ingredient') animal_status.set(id, t.status);
+  }
 
   const fields: SharedField[] = [];
   for (const sec of view.info) {
@@ -160,11 +169,16 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
     fields,
     components: d.components.map((pc) => ({
       id: pc.component.id, name: pc.component.name, amount: pc.amount, unit: pc.unit, quantity: pc.quantity,
+      ...(internal_label ? {
+        animal_ingredient: pc.component.animal_ingredient ?? '미확인',
+        animal_ingredient_detail: pc.component.animal_ingredient_detail ?? null,
+        animal_ingredient_status: animal_status.get(pc.component.id) ?? 'missing',
+      } : {}),
       ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id), d.statuses),
       nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] != null && pc.nutrition![k]! >= 0 ? pc.nutrition![k] : null])), source: pc.component.nutrition_source } : null,
     })),
     nutrition: calc_nutrition(d.components, d.product.servings_per_pack),
-    ...(tab === '라벨' && !external ? label_serving(d.product) : {}),
+    ...(internal_label ? { ...label_serving(d.product), claims: d.product.claims ?? null } : {}),
     nutrition_items: NUTRITION_ITEMS,
     packs: packs_of(d),
     label_texts: d.labelTexts

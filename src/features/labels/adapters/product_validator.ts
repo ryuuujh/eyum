@@ -3,9 +3,11 @@ export type JsonObject = Record<string, unknown>;
 export type FieldStatus = 'confirmed' | 'needs_check' | 'missing' | 'on_hold' | 'not_applicable';
 export type SharedField = JsonObject & { key: string; scope: 'product' | 'component' | 'export'; component: string | null; component_id?: string; field: string; label: string; value: string | null; raw: unknown; status: FieldStatus; usable: boolean };
 export type Ingredient = JsonObject & { name: string; name_en: string | null; origin: string | null; allergens: string[]; children: Ingredient[]; labeled_pct: number | null; pct_basis: string | null; allergen_status?: unknown; is_additive: boolean; is_organic: boolean; additive_function: string | null; ins_no: string | null };
-export type Component = JsonObject & { id?: string; name: string; amount: number; unit: 'g' | 'kg' | 'mL' | 'L'; quantity: number; ingredients: Ingredient[]; nutrition: (JsonObject & { basis: '100g' | '100mL'; values: Record<string, number | null>; source: string | null }) | null };
+export type Component = JsonObject & { id?: string; name: string; amount: number; unit: 'g' | 'kg' | 'mL' | 'L'; quantity: number; ingredients: Ingredient[]; nutrition: (JsonObject & { basis: '100g' | '100mL'; values: Record<string, number | null>; source: string | null }) | null;
+  animal_ingredient?: '있음' | '없음' | '미확인'; animal_ingredient_detail?: string | null; animal_ingredient_status?: FieldStatus };
 export type ProductResponse = JsonObject & { item_type: 'food'; item_id: string; code: string; name_ko: string; for: '라벨'; external: boolean; fields: SharedField[]; components: Component[]; summary: JsonObject; nutrition: JsonObject;
   servings_per_pack?: number | null; serving_measure?: { value:number; unit:'g'|'mL' };
+  claims?: string | null;
   nutrition_items: JsonObject[]; packs: JsonObject & { unit: JsonObject; outer: JsonObject; pallet: JsonObject }; label_texts: JsonObject[] };
 const states = new Set(['confirmed', 'needs_check', 'missing', 'on_hold', 'not_applicable']);
 export const nutrient_keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
@@ -31,6 +33,10 @@ function ingredients(v: unknown,path:string,depth=0) {
 export function validate_product(input: unknown): ProductResponse {
   const p=object(input,'응답'); if(p.item_type!=='food'||p.for!=='라벨')fail('제품 종류 또는 라벨 조회 구분');
   if (p.servings_per_pack != null) number(p.servings_per_pack,'servings_per_pack');
+  if (p.claims !== undefined) {
+    if (p.external) fail('외부 응답에 포장 대조 정보 포함');
+    nullable_text(p.claims,'claims');
+  }
   if (p.serving_measure!==undefined) {
     const measure=object(p.serving_measure,'serving_measure');
     if(number(measure.value,'serving_measure.value')<=0 || (measure.unit!=='g'&&measure.unit!=='mL'))fail('serving_measure');
@@ -46,6 +52,12 @@ export function validate_product(input: unknown): ProductResponse {
   const summary=object(p.summary,'summary'); for(const [k,v] of Object.entries(counts))if(summary[k]!==v)fail('summary.'+k);
   const identities=new Map<string,string>(); for(const x of array(p.components,'components')) { const c=object(x,'component'); const n=text(c.name,'component.name'); const id = c.id === undefined ? 'name:' + n : 'id:' + text(c.id,'component.id'); if(identities.has(id))fail('중복 구성품 '+n); identities.set(id,n);
     if(number(c.amount,n+'.amount')<=0||!Number.isSafeInteger(number(c.quantity,n+'.quantity'))||Number(c.quantity)<1||!['g','kg','mL','L'].includes(String(c.unit))||!Number.isFinite(Number(c.amount)*Number(c.quantity)))fail(n+' 양/수량/단위');
+    if (c.animal_ingredient!==undefined || c.animal_ingredient_detail!==undefined || c.animal_ingredient_status!==undefined) {
+      if (p.external) fail('외부 응답에 동물성 원료 대조 정보 포함');
+      if (!['있음','없음','미확인'].includes(text(c.animal_ingredient,n+'.animal_ingredient'))) fail(n+'.animal_ingredient');
+      if (!states.has(text(c.animal_ingredient_status,n+'.animal_ingredient_status'))) fail(n+'.animal_ingredient_status');
+      nullable_text(c.animal_ingredient_detail,n+'.animal_ingredient_detail');
+    }
     ingredients(c.ingredients,n+'.ingredients'); if(c.nutrition!==null){const a=object(c.nutrition,n+'.nutrition'); if(a.basis!=='100g'&&a.basis!=='100mL')fail(n+'.basis'); nutrients(a.values,n+'.values'); nullable_text(a.source,n+'.source');}
   }
   for(const f of p.fields as SharedField[])if(f.scope==='component'&&identities.get(f.component_id ? 'id:'+f.component_id : 'name:'+f.component)!==f.component)fail('연결되지 않은 구성품 '+f.key);

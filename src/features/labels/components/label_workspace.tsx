@@ -37,6 +37,8 @@ import { bind_check, current_checks, invalidate_edit, restored_check_context } f
 import { with_edited_emphasis, build_ai_request, ai_request_has_work, apply_ai_result, allergen_summary, allergen_ko, ai_issues, saved_ai_issues, ai_result_for, ai_entry_key, ai_should_request, build_note_request, type AiResult, type AiEntry } from '../services/ai_translation';
 import { note_needs_translation, note_source_text, note_entry_key, note_issue_text, note_can_retry, apply_note_to_drafts, edit_note_final, edit_note_typed, reclassify_saved_note, type NoteEntry } from '../services/precaution_note';
 import { export_file_name, export_identity, type ExportMeta, type LabelPart } from '../services/label_export';
+import { LayoutPreview } from './layout_preview';
+import type { AreaInput } from '../services/draft_storage';
 import { print_label_exact, validate_exact_area, type ActualRequest } from '../services/label_exact_pdf';
 import { source_references } from '../services/source_reference';
 import { label_review_result, product_value_keys, form_row_keys, production_input_errors, conditional_row_keys } from '../services/review_display';
@@ -150,7 +152,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 12/4: [이전 작업]으로 불러온 초안은 저장 당시 그대로 둔다(다른 포장 이어받기·늦게 온 AI 결과로 바꾸지 않음).
   const [pinned,set_pinned]=useState<Record<string,boolean>>({});
   // 12/3 PM 결정: 부착 면적은 라벨 탭에서 입력한다(제품·포장별, 현재 페이지 메모리). 처음 값은 제품 관리 확인값.
-  const [areas,set_areas]=useState<Record<string,{w:string;h:string;parts?:{info:{w:string;h:string};nutrition:{w:string;h:string}}}>>({});
+  const [areas,set_areas]=useState<Record<string,AreaInput>>({});
   // 2026-12-11(최유진, 담당자 요청): 포장별 분리 출력 켜짐 여부. 값이 없으면 A·B 면적이 하나라도 있을 때 켜진 것으로 본다.
   const [split_open,set_split_open]=useState<Record<string,boolean>>({});
   // 2026-12-12(담당자 요청): 주의 문구 [체크]를 켰는지(라벨·포장 구분별). 값이 없으면 문구가 있을 때 켜진 것으로 본다.
@@ -231,7 +233,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const production=context&&selected&&country_code&&context.batch_id.trim()&&context.export_id.trim()?review_production(selected,country_code,pack,context):undefined;
   const incomplete_context=Boolean(key&&contexts[key]&&!production);
   const regulations=selected&&country_code?review_regulations(selected,country_code,pack):null;
-  const nutrients=selected&&country_code?review_nutrition(selected,parse_alcohol_pct(alcohol_pct),context?.organic_acid_g):null;
+  const nutrients=selected&&country_code?review_nutrition(selected,parse_alcohol_pct(alcohol_pct),context?.organic_acid_g,context?.country_answers?.nutrition_evidence):null;
   const nutrition=nutrients&&country_code?review_nutrition_label(nutrients,country_code,pack,sg_required_nutrients(context?.output_checks)):null;
   const evidence=regulations&&country_code?regulatory_evidence(country_code,regulations):null;
   const review = selected && country_code && regulations && nutrition ? summarize_review(selected,country_code,pack,{
@@ -266,7 +268,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const live_draft=draft&&!stale?apply_production(draft,production):undefined;
   const area_key=selected&&country_code?area_key_of(selected.source.code,country_code,pack):null;
   const product_area=selected?product_label_area(selected,pack):null;
-  const area_input=area_key?areas[area_key]??{w:product_area?String(product_area.width_mm):'',h:product_area?String(product_area.height_mm):''}:null;
+  const area_input:AreaInput|null=area_key?areas[area_key]??{w:product_area?String(product_area.width_mm):'',h:product_area?String(product_area.height_mm):''}:null;
   const area_mm=(v:string)=>{const n=Number(v);return v.trim()&&Number.isFinite(n)&&n>0&&n<=5080?n:null;};
   const label_area=area_input&&area_mm(area_input.w)&&area_mm(area_input.h)?{width_mm:area_mm(area_input.w)!,height_mm:area_mm(area_input.h)!}:null;
   const output=selected&&draft&&review&&nutrition&&evidence&&live_draft?build_output(selected,live_draft,review,nutrition,evidence,production,label_area):null;
@@ -326,7 +328,10 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 2026-12-13(담당자 결정): SG는 로트 번호를 비워도 LOT 줄을 라벨에 남겨 두고(자리표시 + [확인]), LOT 줄 [확인]으로 생략 조건을 채웠을 때만 뺀다. FR은 그대로.
   const hidden_rows=new Set<string>(['production_date',...(context?.lot_enabled===false&&(country_code!=='sg'||!lot_problem)?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
   const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
-  const printed_claims=typeof context?.country_answers?.packaging_claims==='string'?context.country_answers.packaging_claims:'';
+  const allergens=selected&&country_code?allergen_summary(selected,country_code,ai_result):null;
+  const country_result=selected&&country_code&&context&&nutrients&&draft_rows&&!stale
+    ?country_review({country:country_code,pack,product:selected,rows:without_date(draft_rows)!,nutrients,input:context,allergens:allergens??undefined}):null;
+  const printed_claims=country_result?.packaging.visible??'';
   const out_checks=country_code&&context?output_checks(country_code,pack,{
     sg_lot_empty:country_code==='sg'&&!context.lot.value.trim(),
     sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),
@@ -336,12 +341,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])||gluten_free_claim([printed_claims]),
     organic:organic_wording(printed_claims)||Boolean(selected&&has_organic(selected.components))||Boolean(draft_rows?.some(r=>['product_name','ingredients','precaution'].includes(r.key)&&organic_wording(r.text)))}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
-  const allergens=selected&&country_code?allergen_summary(selected,country_code,ai_result):null;
   const expiry=printed_expiry(context);
   const date_notice=country_code?expiry_review(country_code,expiry,today):null;
   if(date_notice?.hold)check_problems.push(date_notice.message);
-  const country_result=selected&&country_code&&context&&nutrients&&draft_rows&&!stale
-    ?country_review({country:country_code,pack,product:selected,rows:without_date(draft_rows)!,nutrients,input:context,allergens:allergens??undefined}):null;
   check_problems.push(...(country_result?.problems??[]));
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
@@ -413,8 +415,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 2026-12-13(담당자 결정): 화면 이름에서 A·B를 없애고 제품 정보·영양 정보·전체로 쓴다.
   const part_titles:Record<LabelPart,string>={all:'전체',info:'제품 정보',nutrition:'영양 정보'};
   // 08·09: 실규격 PDF 실패 안내를 부착 면적 입력 옆에 보인다. 지금 면적이 실패 때와 같으면 오류, 바뀌었으면 "이전 면적 기준" 안내(성공 아님)로 낮추고 면적과 무관한 오류는 그대로 둔다.
-  const exact_notice=(cur:{w:string;h:string},part:LabelPart)=>{
+  const exact_notice=(size:{w:string;h:string},part:LabelPart)=>{
     if(!area_key)return null;
+    const cur={...size,compact:area_input?.compact};
     const v=failure_view(exact_failures,area_key,part,cur);
     return <>{v.errors.length>0&&<span role="alert" className={`${styles.warn} ${styles.area_error}`}>{part_failure_text(part_titles[part],v.errors)}</span>}{v.stale&&<span role="status" className={`${styles.muted} ${styles.area_error}`}>{part_titles[part]}: {v.stale}</span>}</>;
   };
@@ -423,12 +426,12 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     const meta=export_meta();
     const source=document.getElementById('label_print_source')?.querySelector('[data-label-sheet]');
     if(!meta||!source||!export_rows||!area_input||source_conflicts.length)return;
-    const input=part==='all'?area_input:area_input.parts?.[part]??{w:'',h:''};
+    const input=part==='all'?area_input:{...(area_input.parts?.[part]??{w:'',h:''}),compact:area_input.compact};
     const ak=area_key;   // 이 출력 대상(제품·수출국·포장)의 키 — 응답이 늦게 와도 다른 대상의 안내를 바꾸지 않는다
     const checked=validate_exact_area(input.w,input.h);
     if(!checked.ok){set_exact_failures(old=>with_failure(old,ak!,part,input,[checked.reason]));if(actual)set_actual_problem([checked.reason]);report('');return;}
     try{
-      const result=await print_label_exact(source,checked.area,export_file_name({...meta,part,actual:Boolean(actual)},'pdf'),part,actual?.request,country_code?min_x_height_mm(country_code):undefined);
+      const result=await print_label_exact(source,{...checked.area,compact:area_input.compact},export_file_name({...meta,part,actual:Boolean(actual)},'pdf'),part,actual?.request,country_code?min_x_height_mm(country_code):undefined);
       if(actual){   // 실제 부착용: 막힌 사유는 출력 확인 칸에 보인다. 실규격(면적·글자 크기) 사유는 부착 면적 옆에도 남긴다
         if(result.ok){set_exact_failures(old=>without_failure(old,ak!,part));set_actual_problem([]);set_actual_open(null);report(`PDF ${part_titles[part]} 준비 · ${checked.area.width_mm}×${checked.area.height_mm}mm · 확인 담당자 ${actual.by} · 저장 시 배율 100%·여백 없음 확인 · 인쇄본 실측 후 부착`);}
         else{const reasons=result.reasons??[result.reason];set_actual_problem(reasons);if(!result.reason.startsWith('PDF 출력 차단'))set_exact_failures(old=>with_failure(old,ak!,part,input,reasons));report('');}
@@ -865,7 +868,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
               2026-12-13(담당자 결정): 칸 이름을 A·B 대신 "제품 정보"·"영양 정보"로 바꿨다(내보내기 메뉴 이름과 같게). */}
           {(()=>{const has_parts=Boolean(area_input.parts&&[area_input.parts.info,area_input.parts.nutrition].some(v=>v.w.trim()||v.h.trim()));
             const on=split_open[area_key]??has_parts;
-            const toggle=(next:boolean)=>{set_split_open(old=>({...old,[area_key]:next}));if(!next&&area_input.parts){set_areas(old=>({...old,[area_key]:{w:area_input.w,h:area_input.h}}));mark_dirty();}};
+            const toggle=(next:boolean)=>{set_split_open(old=>({...old,[area_key]:next}));if(!next&&area_input.parts){set_areas(old=>({...old,[area_key]:{w:area_input.w,h:area_input.h,compact:area_input.compact}}));mark_dirty();}};
             return <div className={`${styles.field} ${styles.area_field}`}>
             <label className={styles.split_switch}><span>분리 출력 면적 (mm)</span><input type="checkbox" role="switch" aria-checked={on} checked={on} onChange={e=>toggle(e.target.checked)}/></label>
             {on&&<div className={styles.area_parts}>{(['info','nutrition'] as const).map(part=>{
@@ -914,6 +917,11 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           :<>{source_conflicts.length>0&&<p role="alert" className={styles.warn}>제품 관리 값 변경 줄에 직접 수정 문구 있음: {source_conflicts.join(', ')}. 새 값과 일치 확인 후 해당 줄 재수정 또는 원본 복원 전까지 저장·출력 불가 · 직접 수정 문구는 자동 변경 안 함</p>}<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
             edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:(k,v)=>apply_preview_edit(k,v,true),on_restore:restore_row_text}}
             checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}/></div></>}
+        {!stale&&area_key&&area_input&&country_code&&export_rows&&<LayoutPreview
+          country={country_code} area={area_input} content_key={print_key('all')} mark={output_mark('all')}
+          has_panel={export_rows.some(r=>r.key==='nutrition')} disabled={blocked}
+          on_compact={compact=>{set_areas(old=>({...old,[area_key]:{...area_input,compact}}));mark_dirty();}}
+        />}
         {date_notice&&<p className={styles.warn} role="alert">{date_notice.message}</p>}
         {!stale&&saved_issues.length>0&&<div role="alert" className={styles.warn}>
           {saved_issues.map((issue,i)=><p key={i}>{issue}</p>)}
@@ -922,7 +930,10 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
         {country_result&&context&&nutrients&&<CountryReviewPanel review={country_result} disabled={blocked}
           on_apply_name={name=>apply_preview_edit('product_name',name,true)}
           on_change={country_answers=>{
-            const next=(country_answers.packaging_claims??'')===printed_claims?context:invalidate_edit(context,'packaging_claims');
+            const packaging_changed=country_answers.packaging_claims!==country_result.packaging_claims||
+              Boolean(country_answers.packaging_review?.registered_removed)!==Boolean(country_result.packaging.value.registered_removed)||
+              (country_answers.packaging_review?.reference??'')!==(country_result.packaging.value.reference??'');
+            const next=packaging_changed?invalidate_edit(context,'packaging_claims'):context;
             change_production({...next,country_answers,country_answers_source:nutrients.source_signature});
           }}/>}
         {country_code&&<div className={styles.sheet_actions}>

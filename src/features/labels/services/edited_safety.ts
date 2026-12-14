@@ -2,6 +2,8 @@ import type { MappedProduct } from '../adapters/product_api';
 import type { LabelCountry, LabelPack } from './label_generator';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { condition_problems, has_source_negation, has_target_negation, is_unknown_value, negation_clause_problems, safety_word_problems, temperature_problems } from './ai_checks.ts';
+// @ts-expect-error -- Node 직접 실행에 필요한 확장자
+import { review_directions } from './instruction_meaning.ts';
 
 type Rows = readonly {key:string; text:string}[];
 const source_keys = [
@@ -79,7 +81,10 @@ export function edited_safety_errors(country:LabelCountry, pack:LabelPack, produ
     // 운송용 외박스에서 조리법을 생략할 수 있다. 개별포장 보관법은 외박스에 자동 적용하지 않는다.
     if (pack==='outer' && (key==='storage' || (!target && key==='instructions'))) continue;
     if (source===target) continue;
-    const problems=changes(source,target,key==='precaution');
+    const pair=review_directions(key,source,target);
+    const problems=[...changes(pair.source,pair.target,key==='precaution'),...pair.problems];
+    if (key!=='precaution' && !has_source_negation(pair.source) && has_target_negation(pair.target))
+      problems.push('원문에 없는 금지·부정 표현 추가');
     if (problems.length) errors.push(label+' · '+problems.join(' · ')+' · 제품 관리 원문과 '+(country==='sg'?'영문':'불문')+'을 대조해 수정하세요.');
   }
   return errors;

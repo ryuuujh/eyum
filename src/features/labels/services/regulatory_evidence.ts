@@ -6,6 +6,9 @@ import { eu_doc, eurlex_txt, source_urls } from './source_urls.ts';
 // 대조한 판본과 항목별 범위는 ../legal_review.md에 기록한다. 원문 대조일은 담당자의 최신성 확인일과 구분한다.
 // 대조 범위나 판정 기준 변경 시 최신 항목을 맨 앞에 추가한다. 법령 공포·시행일과 앱 대조일은 별개다.
 export const evidence_history = [
+  { revision:'labels-evidence-20261214-r4', compared_at:'2026-12-14',
+    fr:'조리·보관, 표시 함량과 원산지, 포장 강조 근거, 원본 반올림과 EU 영양표 분리 검토',
+    sg:'조리·보관, 표시 함량과 원산지, 포장 강조 근거, 원본 반올림과 HPB 영양표 분리 검토' },
   { revision:'labels-evidence-20261214-r3', compared_at:'2026-12-14',
     fr:'식품명, 복합원료와 알레르기, 기존 포장의 영양 강조 대조',
     sg:'식품의 실제 명칭, 원재료와 과민반응 성분, 기존 포장의 영양 강조 대조' },

@@ -1,5 +1,17 @@
 // 영양표 자체·연락처·제조일은 상품의 강조 문구로 읽지 않는다. 같은 줄에서도 '무첨가'와 '무함유'는 구분한다.
 export type ClaimRow = {key: string; text?: string | null};
+// 포장 입력칸에서 앞줄의 조리 예시나 부정이 다음 로고를 가리지 않도록 한다.
+// 줄 경계에서만 생기는 강조("LOW\nCAL", "SUGAR\nFREE")와 직접 연결된 부정문은 이어서 검사한다.
+function packaging_lines(raw:string) {
+  const lines=raw.split(/\r?\n/).map(s=>s.trim());
+  return lines.map((line,index)=>{
+    if(!index)return line;
+    const prev=lines[index-1];
+    const continued=/\b(?:not|pas|isn't|n'est pas|mix with|serve with|melanger avec|servir avec)$/.test(prev)
+      || [...find_claims(prev+' '+line)].some(k=>!patterns[k].test(prev)&&!patterns[k].test(line));
+    return (continued?' ':';')+line;
+  }).join('');
+}
 export function claim_parts(rows: readonly ClaimRow[]) {
   const direct:string[]=[], ambiguous:string[]=[];
   for (const r of rows) {
@@ -7,8 +19,10 @@ export function claim_parts(rows: readonly ClaimRow[]) {
     // 줄바꿈이나 소프트 하이픈으로 갈라진 하나의 강조를 복원한다. 서로 다른 라벨 줄은 합치지 않는다.
     // NFKD가 상표 표시를 TM으로 붙이기 전에 분리하고, 악센트를 없앤 뒤 한글 자모를 음절로 합친다.
     const normalized=(r.text??'').replace(/™/g,' ').normalize('NFKD')
-      .replace(/[\p{M}\u00ad\u200b\ufeff]/gu,'').normalize('NFC').toLowerCase();
-    for (const part of normalized.split(/[;!?•·|]|[,.](?=\s|$)|\b(?:but|mais)\b/)) {
+      .replace(/[\p{M}\u00ad\u200b\ufeff]/gu,'').normalize('NFC').toLowerCase()
+      .replace(/\b(lo|low|lite|light)\s*[·•]\s*(?=k?cal(?:orie)?s?\b)/gu,'$1 ');
+    const separated = r.key==='packaging_claims' ? packaging_lines(normalized) : normalized;
+    for (const part of separated.split(/[;!?•·|]|[,.](?=\s|$)|\b(?:but|mais)\b/)) {
       const text=part.replace(/[’'\s‐‑‒–—−-]+/g,' ').trim()
         // "0.0 g of sugar"와 "0,0 g de sucre"를 정리하되 "2.0 g sugar"의 마지막 0은 제외한다.
         .replace(/\b(?<![.,])0(?:[.,]0+)? ?([g%]?) ?(?:of )?(?=(?:de )?(?:added )?su(?:gar|cre)s?\b)/g,'0$1 ');
@@ -35,9 +49,9 @@ const low_energy_en=/\b(?:(?:low|light|lite)(?: in)? (?:energy|k?cal(?:orie)?s?)
 const low_energy_fr=/\b(?:(?:faible|bas|basse) (?:valeur|apport|teneur) (?:energetique|calorique)|(?:faible(?: teneur)?|pauvre) en (?:calories?|energie)|(?:peu de|basses?) calories?|(?:peu |hypo)caloriques?)\b/;
 const low_energy_ko=/(?<![가-힣])(?:초?저|낮은) ?(?:열량|칼로리)|(?:열량이?|칼로리가?) ?낮(?:은|다|아요|습니다)/;
 const patterns = {
-  free_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) sugars?(?! added)|sugars? ?free|free (?:of|from) sugars?|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?sucres?(?! ajoute))\b/,
+  free_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) sugars?(?! added)|sugars? ?free|free (?:of|from) sugars?|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?sucres?(?! ajoute))\b|(?<![가-힣])(?:무 ?설탕|무 ?당류|(?:설탕|당류) ?(?:제로|무 ?함유)|제로 ?(?:설탕|슈가|당류))(?! ?첨가)/,
   low_sugar: /\b(?:(?:low|lite|light)(?: in)? sugars?|(?:faible teneur|pauvre) en sucres?)\b/,
-  added_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) (?:added sugars?|sugars? added)|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?(?:sucres? ajoutes?|ajout de sucres?|adjonction de sucres?))\b/,
+  added_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) (?:added sugars?|sugars? added)|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?(?:sucres? ajoutes?|ajout de sucres?))\b|(?<![가-힣])(?:무 ?가당|(?:설탕|당류) ?무 ?첨가|무 ?(?:설탕|당류) ?첨가)/,
   unsweetened: /\bunsweetened\b/,
   free_sodium: /\b(?:(?:no|zero) (?:sodium|salt)(?! added)|(?:sodium|salt) free|free of (?:salt|sodium)|sans (?:sel|sodium)(?! ajoute))\b/,
   low_sodium: /\b(?:(?:very )?(?:low|light|lite)(?: in)? (?:salt|sodium)|lightly salted|(?:tres )?(?:faible teneur|pauvre) en (?:sel|sodium))\b/,
@@ -55,7 +69,7 @@ const patterns = {
   high_protein: /\b(?:(?:high(?: in)?|rich in|(?:good|excellent) source of) protein|riche en proteines?|hyperproteine)\b/,
   source_protein: /\b(?:(?:source of|contains) protein|source de proteines?)\b/,
   low_energy: new RegExp([low_energy_en,low_energy_fr,low_energy_ko].map(p=>p.source).join('|')),
-  free_energy: /\b(?:(?:calorie|energy) free|(?:no|zero|sans) calories?|sans apport energetique)\b/,
+  free_energy: /\b(?:(?:calorie|energy) free|(?:no|zero|sans) (?:k?cal(?:orie)?s?|energy)|sans apport energetique|(?<![.,])0(?:[.,]0+)? ?k?cal(?:orie)?s?)\b|(?<![가-힣])(?:무|제로) ?(?:열량|칼로리)/,
   low_carbs: /\blow(?: in)? (?:carbs?|carbohydrates?)\b/,
   source_carbs: /\b(?:source of|contains) carbohydrates?\b/,
   low_protein: /\blow(?: in)? protein\b/,
@@ -73,6 +87,7 @@ const claim_start=Object.values(patterns).map(p=>p.source).join('|');
 const context_start=new RegExp(
   '\\b(?:serve with(?:out)?|add to|mix with|prepare with(?:out)?|servir avec|servir sans|ajouter|melanger avec|ne contient pas)\\b'+
   '|(?:'+low_energy_ko.source+')(?: ?(?:식품|제품))?(?:이|가|은|는)? ?아(?:니|닌|닙|님|닐)'+
+  '|(?:무 ?(?:가당|설탕|당류|열량|칼로리)|(?:설탕|당류) ?(?:제로|무 ?(?:함유|첨가)))(?: ?(?:식품|제품))?(?:이|가|은|는)? ?아(?:니|닌|닙|님|닐)'+
   '|\\b(?:not|isn t|aren t|n est pas|pas) (?:a |an |un |une )?(?=(?:'+claim_start+'))'
 );
 export function find_claims(text: string) {

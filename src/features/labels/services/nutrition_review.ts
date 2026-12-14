@@ -2,7 +2,7 @@ import type { MappedProduct } from '../adapters/product_api';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { nutrition_reference } from './nutrition_reference.ts';
+import { nutrition_reference, type NutritionEvidence, type ReferenceRow } from './nutrition_reference.ts';
 
 const keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
 type Nutrient = typeof keys[number];
@@ -95,7 +95,7 @@ function acid_per_100(raw: string | number | null | undefined, basis: '100g' | '
   return n;
 }
 
-export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {}, organic_acid_g?: string | number | null) {
+export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {}, organic_acid_g?: string | number | null, evidence?:NutritionEvidence) {
   const reasons: string[] = [];
   const differences: string[] = [];
   const total = empty();
@@ -133,7 +133,7 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
   if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
   if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const,
-    reference_errors:[] as string[], reference_rounding:[] as string[], serving_size:null, legacy_per_serving:null };
+    reference_errors:[] as string[], reference_rounding:[] as string[], reference_rows:[] as ReferenceRow[], serving_size:null, legacy_per_serving:null };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
@@ -162,7 +162,7 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   // 에탄올(기준량당 g). 부피 기준 제품은 밀도 없이 g으로 바꾸지 않으므로 계산하지 않고 원재료를 계속 보류 목록에 둔다.
   const alcohol_on = volume ? {} : alcohol, spirit = alcohol_total_g(product, alcohol_on);
   const alcohol_g = spirit.used.length ? round((spirit.grams / weight) * 100, 4) : null;
-  const reference=nutrition_reference(product.source,total,unrounded,weight,volume?'mL':'g');
+  const reference=nutrition_reference(product.source,total,unrounded,weight,volume?'mL':'g',evidence);
   reasons.push(...reference.reference_errors);
   return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, ...reference, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
 }

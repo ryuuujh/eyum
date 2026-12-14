@@ -246,3 +246,52 @@ test('국가별 반올림 대조는 패널 생략에도 남고 기존 확인은 
     assert.match(inspect(.46,saved).errors.join(),/완제품.*당류.*0\.46/);
   }
 });
+
+test('원본 반올림 단위만 기록하고 적용 전후의 수출국 표시값과 미반올림 계산값을 유지한다',()=>{
+  const detail=product({values:{kcal:160,sodium_mg:120}});
+  Object.assign(detail.components[0].nutrition,{kcal:161.3,sodium_mg:119.2});
+  const p=map_product(validate_product(to_shared(detail,{for:'라벨'})));
+  const steps={kcal:'5',sodium_mg:'10'};
+  const proof={steps,edition:'포장 시안 B',document:'가상 근거 1호'};
+  const read=value=>review_nutrition(p,{},null,value);
+  const baseline=read(),resolved=read(proof);
+  assert.equal(baseline.reference_errors.length,2);
+  for (const invalid of [{steps},{steps,edition:'개정안'},{...proof,document:'미확인'},{...proof,edition:'확인 중'},
+    {...proof,document:'ＴＢＤ'},{...proof,steps:{kcal:'100',sodium_mg:10}}]){
+    assert.equal(read(invalid).reference_errors.length,2);
+  }
+  assert.deepEqual(resolved.reference_errors,[]);
+  assert.equal(resolved.reference_rounding.length,2);
+  assert.deepEqual(resolved.unrounded,baseline.unrounded);
+  assert.equal(resolved.unrounded.kcal,161.3);
+  assert.equal(resolved.unrounded.sodium_mg,119.2);
+  const control=structuredClone(detail);
+  control.product.label_nutrition.values={kcal:161.3,sodium_mg:119.2};
+  const matching=review(to_shared(control,{for:'라벨'}));
+  for(const country of ['fr','sg']){
+    assert.deepEqual(review_nutrition_label(resolved,country,'unit').rows,review_nutrition_label(matching,country,'unit').rows);
+    assert.equal(nutrition_assay(country,resolved,{kcal:'160',sodium_mg:'120'}).errors.length,2);
+    const inspect=(answers,batch_id='lot-a')=>country_review({country,product:p,pack:'unit',rows:[],
+      nutrients:read(answers.nutrition_evidence),input:{batch_id,country_answers:answers}});
+    const draft=inspect({nutrition_evidence:proof});
+    assert.ok(draft.checks.some(c=>c.id==='reference_rounding'));
+    assert.match(draft.problems.join(),/완제품 표시값 반올림 대조/);
+    const saved=JSON.parse(JSON.stringify(confirm_country_check(draft,'reference_rounding',true)));
+    assert.ok(inspect(saved).checked.includes('reference_rounding'));
+    assert.ok(!inspect(saved,'lot-b').checked.includes('reference_rounding'));
+    saved.nutrition_evidence.edition='시안 C';
+    assert.ok(!inspect(saved).checked.includes('reference_rounding'));
+    saved.nutrition_evidence.document='';
+    assert.equal(inspect(saved).errors.filter(e=>e.includes('포장 판본')).length,2);
+  }
+});
+
+test('포장 판본과 근거를 적어도 실제 불일치·0·다른 영양소·누락을 허용하지 않는다',()=>{
+  const detail=product({values:{kcal:170,sodium_mg:0,protein_g:10,fiber_g:1}});
+  Object.assign(detail.components[0].nutrition,{kcal:151,sodium_mg:1,protein_g:9,fiber_g:null});
+  const p=map_product(validate_product(to_shared(detail,{for:'라벨'})));
+  const n=review_nutrition(p,{},null,{edition:'판본 B',document:'가상 기준서',steps:{kcal:'10',sodium_mg:'10',protein_g:'10'}});
+  assert.equal(n.reference_errors.length,4);
+  assert.ok(n.reference_rows.every(r=>r.selected===''&&r.candidates.length===0));
+  assert.equal(n.reference_rounding.length,0);
+});

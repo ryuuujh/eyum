@@ -18,6 +18,10 @@ import { ingredient_origin_note, origin_problems, target_allergen_groups } from 
 import { direct_ingredient, direct_ingredient_spans } from './allergen_statements.ts';
 // @ts-expect-error -- Node 직접 실행용 확장자
 import { allergen_listed } from './allergen_review.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { ingredient_declarations, ingredient_quantity, without_percentage } from './ingredient_declarations.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { component_title_conflict } from './food_description.ts';
 
 type Country = 'fr' | 'sg';
 type Term = (typeof specific_terms)[number];
@@ -84,15 +88,15 @@ function printed_name(item:Ingredient,text:string,country:Country){
     return name ? name_variants(name) : [];
   });
   let origin:string|null=null;
-  const name=text.replace(/\(([^()]*)\)/g,(all,inner:string)=>{
+  const name=without_percentage(text).replace(/\(([^()]*)\)/g,(all,inner:string)=>{
     const note=inner.trim();
     if(note.split(',').every(t=>allowed.includes(t.trim().toLowerCase())))return '';
-    if(!origin && item.origin && ingredient_origin_note(note)){
+    if(!origin && ingredient_origin_note(note)){
       origin=note;
       return '';
     }
     return all;
-  }).replace(/\b\d+(?:[.,]\d+)?\s*%/g,'').replace(/\(\s*\)/g,'').trim();
+  }).trim();
   return {name,origin};
 }
 function matches(source:string,name:string,country:Country) {
@@ -153,7 +157,7 @@ export function corrected_ingredients(ai:AiResult,text:string,product?:MappedPro
       }
       const target=section.items.get(path)!;
       const name=item?printed_name(item,target,ai.country).name:target;
-      if(ingredient_corrected(correction.source,name,ai.country))
+      if(!ingredient_quantity(target,item).error && ingredient_corrected(correction.source,name,ai.country))
         resolved.add(correction.issue);
     }
   }
@@ -164,6 +168,15 @@ export function corrected_ingredients(ai:AiResult,text:string,product?:MappedPro
 type Row={key:string;text:string;ai?:{checks?:number}};
 export function ingredient_review(country:Country, product:MappedProduct, rows:readonly Row[]):ReturnType<typeof ingredient_law>{
   const errors:string[]=[], checks:ReturnType<typeof ingredient_law>['checks']=[];
+  const declarations=ingredient_declarations(country,product,rows);
+  errors.push(...declarations.errors);
+  declarations.reviews.forEach(({row,label},i)=>{
+    const origin=row==='origin';
+    const basis=country==='fr'?(origin?'EU 1169/2011 제26조':'EU 1169/2011 제22조'):
+      (origin?'싱가포르 식품규정 5(4)(e)':'싱가포르 식품규정 5(4)(b)');
+    const url=country==='fr'?eurlex_html(eu_doc.eu_1169_consolidated)+(origin?'#art_26':'#art_22'):source_urls.sg_food_regulations+'?ProvIds=pr5-';
+    checks.push({id:'ingredient_declaration_'+i,row,title:origin?'원산지 문구 대조':'식품명 함량 대조',label,basis,url});
+  });
   const row=rows.find(r=>r.key==='ingredients');
   if(!row || !product.components.some(c=>c.ingredients.length))return {errors,checks};
   const sections=ingredient_sections(row.text);
@@ -172,14 +185,24 @@ export function ingredient_review(country:Country, product:MappedProduct, rows:r
     return {errors,checks};
   }
   const refs=component_refs(product.components);
+  const titled=sections.some(section=>section.title);
   const source=country==='fr'
     ? {basis:'EU 1169/2011 제18조',url:eurlex_html(eu_doc.eu_1169_consolidated)+'#art_18'}
     : {basis:'싱가포르 식품규정 5(4)(b)',url:source_urls.sg_food_regulations+'?ProvIds=pr5-'};
+  function quantity(where:string,id:string,text:string,item?:Ingredient,nested=false){
+    const result=ingredient_quantity(text,item,nested||product.components.length>1);
+    if(result.error)errors.push(where+' · '+result.error);
+    if(result.review)checks.push({id:'ingredient_quantity_'+id,row:'ingredients',title:where+' · 표시 함량 기준',label:result.review,...source});
+  }
   if(row.ai?.checks===3)checks.push({id:'ingredient_back_review',row:'ingredients',title:'이전 저장본의 원재료 역번역',
     label:'일반 원료 대조 도입 전 저장본입니다. 원재료명과 한국어 역번역을 제품 관리 원문과 직접 대조했습니다.',...source});
   for(const [position,index] of component_order(product.components).entries()){
     const c=product.components[index];
     const section=sections[position];
+    if(titled&&!section.title)errors.push(refs[index].label+' · 일부 구성품명만 빠졌습니다. 구성품 구분과 표시 순서를 확인하세요.');
+    const conflict=component_title_conflict(c,section.title);
+    if(conflict)errors.push(refs[index].label+' · 구성품명 · '+conflict);
+    quantity(refs[index].label+' · 구성품명',String(index),section.title);
     const title_error=extra_title_allergen(section.title,country,c.ingredients);
     if(title_error)errors.push(refs[index].label+' · 구성품명에 등록되지 않은 알레르기 원료명 '+title_error[country]+' 확인 필요');
     const pending=new Map(section.items);
@@ -193,6 +216,7 @@ export function ingredient_review(country:Country, product:MappedProduct, rows:r
           return;
         }
         pending.delete(path);
+        quantity(where,index+'_'+path.replaceAll('.','_'),text,item,Boolean(parent));
         // 다른 구성품이나 같은 복합원료의 형제 경로에 적은 이름으로 이 원료의 누락을 해소하지 않는다.
         for(const raw of item.allergens??[]){
           const term=allergen_term(raw);
@@ -213,7 +237,7 @@ export function ingredient_review(country:Country, product:MappedProduct, rows:r
           checks.push({id:'ingredient_name_'+index+'_'+path.replaceAll('.','_'),row:'ingredients',...source,
             title:where+' · 번역 대조',label:item.name+' → '+text+' 표기의 원료명·가공 형태·하위 구성을 원자료와 대조했습니다.'});
         }
-        if(item.origin)for(const issue of origin_problems(item.name,item.origin,{name_text:name,origin_text:origin}))errors.push(where+' · '+issue);
+        if(item.origin||origin)for(const issue of origin_problems(item.name,item.origin,{name_text:name,origin_text:origin}))errors.push(where+' · '+issue);
         visit(item.children??[],path);
       });
     }

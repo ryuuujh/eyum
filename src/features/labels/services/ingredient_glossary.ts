@@ -24,6 +24,10 @@ const words: [string,string,string][] = [
   ['포도당','glucose|dextrose','glucose|dextrose'],
   ['과당','fructose','fructose'],
   ['꿀|벌꿀','honey','miel'],
+  ['구연산|시트르산','citric acid|e330|e 330|ins 330','acide citrique|e330|e 330'],
+  ['젖산|유산','lactic acid|e270|e 270|ins 270','acide lactique|e270|e 270'],
+  ['다시마분말|다시마가루|다시마파우더','kelp powder|kombu powder|powdered kelp|powdered kombu','poudre de kombu|poudre de laminaire|kombu en poudre'],
+  ['코코아분말|코코아가루|카카오분말','cocoa powder|cacao powder','poudre de cacao|cacao en poudre'],
   ['물엿','starch syrup|glucose syrup','sirop de glucose|sirop d’amidon'],
   ['고추','chilli|chili|red pepper|chili pepper|chilli pepper','piment|piment rouge'],
   ['고춧가루|고추가루|고추분말','chilli powder|chili powder|red pepper powder|red chili powder|red chilli powder|chilli pepper powder|chili pepper powder|ground chili|ground chilli','poudre de piment|poudre de piment rouge|piment moulu|piment en poudre|piment rouge en poudre'],
@@ -55,6 +59,9 @@ const words: [string,string,string][] = [
 const ko = (s:string)=>s.normalize('NFKC').replace(/\s/g,'');
 const fold = (s:string)=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
 const from_ko = new Map(words.flatMap(row=>row[0].split('|').map(name=>[name,row] as const)));
+export function ingredient_names(name:string,country:Country):string[] {
+  return from_ko.get(ko(name))?.[country==='sg'?1:2].split('|')??[];
+}
 export function same_ingredient_name(left:string,right:string) {
   const a=ko(left), b=ko(right);
   return a===b || (from_ko.has(a) && from_ko.get(a)===from_ko.get(b));
