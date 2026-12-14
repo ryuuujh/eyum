@@ -1296,3 +1296,7 @@
 ## 2026-12-14 33차 보완 (다가오는 일정 메모 줄바꿈)
 - 요청: "일정 등록할 때 메모에 2줄 적어뒀으면 다가올 일정에도 줄바꿈 되어서 나오게 해줘"
 - 한 것: home.module.css 끝 = .up2_memo white-space pre-line, 최대 3줄(넘치면 …). 전에는 한 줄로 이어 붙고 잘렸음.
+
+## 2026-12-14 34차 버튼 크기 통일·휴지통 영구 삭제 빨간색
+- 요청: [+ 새 제품 등록]과 [+ 새 부속물품] 버튼 크기 통일, 휴지통 영구 삭제 버튼과 재확인 창 버튼 빨간색.
+- 변경: accessory_list.tsx [+ 새 부속물품]을 kit_button_class('primary')로(제품 목록 단추와 같은 38px). trash_table.tsx 표 위 [영구 삭제] danger·[되살리기] primary(sm), 확인 창 취소 secondary·실행 단추는 영구 삭제면 danger, 되살리기면 primary.

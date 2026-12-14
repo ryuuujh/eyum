@@ -4,6 +4,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
+import { kit_button_class } from '@/components/ui/kit';
 import { Modal } from '@/components/ui/modal';
 import { account_access_token } from '@/features/login_management/account_session';
 
@@ -46,8 +47,9 @@ export function TrashTable({ rows, purge, restore }: { rows: TrashRow[]; purge: 
       <div className={cx("k_table overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
         <div className={cx("flex flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-3 mb-3")}>
           <span className={cx("mr-1 text-xs text-slate-500")} aria-live="polite">{chosen.length > 0 ? `${chosen.length}개 선택` : '제품을 체크해서 선택'}</span>
-          <button type="button" className={cx(ui.btnSmallSecondary)} disabled={chosen.length === 0} onClick={() => open('purge')}>영구 삭제</button>
-          <button type="button" className={cx(ui.btnSmallPrimary)} disabled={chosen.length === 0} onClick={() => open('restore')}>되살리기</button>
+          {/* 12/14 채채: 영구 삭제는 빨간 단추, 확인 창 실행 단추도 빨강 */}
+          <button type="button" className={kit_button_class('danger', 'sm')} disabled={chosen.length === 0} onClick={() => open('purge')}>영구 삭제</button>
+          <button type="button" className={kit_button_class('primary', 'sm')} disabled={chosen.length === 0} onClick={() => open('restore')}>되살리기</button>
         </div>
         <table className={cx("w-full min-w-[560px] text-sm")}>
           <thead><tr>
@@ -75,8 +77,8 @@ export function TrashTable({ rows, purge, restore }: { rows: TrashRow[]; purge: 
           <ul className={cx("mt-2 list-disc space-y-1 pl-5 text-sm leading-relaxed text-slate-700")}>{TEXT[ask].lines.map((l) => <li key={l}>{l}</li>)}</ul>
           {errors.length > 0 && <ul role="alert" className={cx("mt-2 space-y-1 text-sm text-rose-700")}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
           <div className={cx("mt-5 flex justify-end gap-2")}>
-            <button type="button" className={cx(ui.btnSecondary)} disabled={pending} onClick={() => set_ask(null)}>{errors.length ? '닫기' : '취소'}</button>
-            <button type="button" className={cx(ui.btnPrimary)} disabled={pending || chosen.length === 0} onClick={() => run(ask)}>{pending ? '처리 중…' : TEXT[ask].label}</button>
+            <button type="button" className={kit_button_class('secondary')} disabled={pending} onClick={() => set_ask(null)}>{errors.length ? '닫기' : '취소'}</button>
+            <button type="button" className={kit_button_class(ask === 'purge' ? 'danger' : 'primary')} disabled={pending || chosen.length === 0} onClick={() => run(ask)}>{pending ? '처리 중…' : TEXT[ask].label}</button>
           </div>
         </Modal>
       )}
