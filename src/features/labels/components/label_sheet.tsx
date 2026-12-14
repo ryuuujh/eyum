@@ -160,12 +160,13 @@ function ReviewTag({ reasons }: { reasons: string[] }) {
     if (!open) return;
     const down = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) set_open(null); };
     const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') set_open(null); };
-    const scroll = (event: Event) => { if (!pop_ref.current?.contains(event.target as Node)) set_open(null); };   // 창 안 스크롤은 닫지 않음
+    const scroll = (event: Event) => { const t = event.target; if (!(t instanceof Node) || !pop_ref.current?.contains(t)) set_open(null); };   // 창 안 스크롤은 닫지 않음
+    const resize = () => set_open(null);   // 크기 변경 대상은 window(Node 아님) → 따로 닫기만
     document.addEventListener('mousedown', down);
     document.addEventListener('keydown', key);
     window.addEventListener('scroll', scroll, true);
-    window.addEventListener('resize', scroll);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', scroll); };
+    window.addEventListener('resize', resize);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', resize); };
   }, [open]);
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
     if (open) { set_open(null); return; }
