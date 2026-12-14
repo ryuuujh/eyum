@@ -62,6 +62,21 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
     write_json(SAVED_KEY, all);
   }, [doc, doc_base, code]);
 
+  // 12/14 채채: 미리보기 배율이 폭 구간마다 단계로 바뀌어 글자 크기·위치가 갑자기 튐 → 칸 폭에 맞춰 이어서 바뀌게(넓은 화면 배치에서만 CSS가 씀)
+  const [wrap_el, set_wrap_el] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!wrap_el) return;
+    const fit = () => {
+      const box = getComputedStyle(wrap_el);
+      const inner = wrap_el.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+      wrap_el.style.setProperty("--sheet_zoom", String(Math.min(1, Math.max(0.3, (inner - 2) / 794))));
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(wrap_el);
+    return () => watch.disconnect();
+  }, [wrap_el]);
+
   useEffect(() => {
     const done = () => { delete document.body.dataset.printing; };
     window.addEventListener("afterprint", done);
@@ -200,7 +215,7 @@ export function OriginStatementScreen({ code, base }: { code: string; base: Base
             <ul>{missing.map((m) => <li key={m}>{m}</li>)}</ul>
           </div>
         )}
-        <div className={s.paper_wrap}>{sheet}</div>
+        <div ref={set_wrap_el} className={s.paper_wrap}>{sheet}</div>
       </section>
 
       {createPortal(<div className={s.print_target}>{sheet}</div>, document.body)}

@@ -75,3 +75,15 @@
   .stack { grid-template-columns: minmax(0, 1fr) 620px; }
   .stack > section:last-of-type .sheet { zoom: .7; }
 }
+
+/* ---- 12/14 30차 (채채: 사이드바를 접으면 라벨링 탭처럼 넓어지게) ----
+   미리보기 칸을 고정 폭(520·620px) 대신 화면 폭의 비율로 두고, 미리보기 칸 폭에 맞춰 종이 배율(zoom)을 단계로 키운다.
+   사이드바를 접으면 입력 칸과 미리보기가 함께 넓어진다. 종이 폭 794·줄바꿈은 인쇄와 같다 */
+@media (min-width: 1280px) {
+  .stack, .stack:has(> .warn) { grid-template-columns: minmax(0, 1fr) minmax(500px, 42%); }
+  .stack > section:last-of-type .sheet { zoom: .54; }
+}
+/* 12/14 30차 보완(채채: 글자 크기·위치가 갑자기 바뀜): 폭 구간별 단계 배율 대신, 화면 코드가 칸 폭으로 계산한 --sheet_zoom을 씀(이어서 바뀜) */
+@media (min-width: 1280px) {
+  .stack > section:last-of-type .sheet { zoom: var(--sheet_zoom, .54); }
+}

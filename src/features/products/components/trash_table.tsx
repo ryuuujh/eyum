@@ -44,7 +44,7 @@ export function TrashTable({ rows, purge, restore }: { rows: TrashRow[]; purge: 
   return (
     <>
       <div className={cx("k_table overflow-x-auto rounded-lg border border-slate-200 bg-white")}>
-        <div className={cx("flex flex-wrap items-center justify-end gap-2 px-4 pt-3")}>
+        <div className={cx("flex flex-wrap items-center justify-end gap-2 px-4 pt-3 pb-3 mb-3")}>
           <span className={cx("mr-1 text-xs text-slate-500")} aria-live="polite">{chosen.length > 0 ? `${chosen.length}개 선택` : '제품을 체크해서 선택'}</span>
           <button type="button" className={cx(ui.btnSmallSecondary)} disabled={chosen.length === 0} onClick={() => open('purge')}>영구 삭제</button>
           <button type="button" className={cx(ui.btnSmallPrimary)} disabled={chosen.length === 0} onClick={() => open('restore')}>되살리기</button>

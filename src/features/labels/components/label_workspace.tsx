@@ -99,6 +99,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const [saved_fp,set_saved_fp]=useState<SavedFingerprints>({});
   const drift_seen=useRef<Record<string,boolean>>({});
   const [reviewer_open,set_reviewer_open]=useState(false);
+  // 2026-12-14(31차): 실제 부착용 PDF를 낸 뒤 남길 완료 기록(확인 담당자·안내 글). 저장은 아래 효과에서 한다(출력 함수 안에서 바로 저장하지 않음).
+  const [auto_final,set_auto_final]=useState<{by:string;prefix:string}|null>(null);
   const [reviewer,set_reviewer]=useState('');
   // 2026-12-10 최유진(3단계): 실제 부착용 PDF 출력 확인 칸(출력 대상 키에 묶어, 제품·수출국·포장이 바뀌면 보이지 않는다).
   const [actual_open,set_actual_open]=useState<{part:LabelPart;key:string}|null>(null);
@@ -303,17 +305,19 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const product_name=options?.find(o=>o.code===code)?.name_ko??code;
   // 12/3 PM 결정: [임시저장]·[저장]·[이전 작업]. 12/8: 저장 위치는 모드에 따라 다르다 — 모의(mock) = 이 브라우저(개발용), 운영(db) = 로그인 계정의 DB. 저장소가 없으면 저장하지 않는다.
   const mode_note=account.mode==='db'?'계정에 저장':'이 브라우저(개발용 모의 저장소)';
-  async function save_work(state:'temp'|'final'){
+  // 2026-12-14(채주현, 31차 · 채채 결정): [저장] 단추를 없애고, 실제 부착용 PDF를 내보내면 그 확인 담당자 이름으로 완료 기록(최종 저장)을 자동으로 남긴다(by·prefix).
+  async function save_work(state:'temp'|'final',by?:string,prefix=''){
+    const who=(by??reviewer).trim();
     if(!can_save||!work_repo||!key||!selected||!output||!original||blocked||stale||source_conflicts.length)return;
     if(state==='final'&&final_gate.length){report(final_blocker_message(final_gate));return;}   // 12/8(35): 버튼 비활성화와 별개로 실제 저장 함수에서도 다시 확인
-    if(state==='final'&&(save_blocked||!reviewer.trim()))return;
+    if(state==='final'&&(save_blocked||!who))return;
     const k=key;
     try{
       const info={product_code:selected.source.code,product_name};
       const base=apply_production(original,production),now=new Date();
       // 12/8(발견 사항 29~31): 저장·충돌·진행 중 중복·저장 중 추가 수정 판단은 save_session.run_save가 맡는다(저장소 오류를 그대로 전달, 자동 재시도 없음).
       const updates_shared=state==='final'&&Boolean(shared_links[k]);   // 12/10: 불러온 결과 저장본을 고치는 저장이면 본인 임시저장은 DB에 그대로 남는다(연결도 그대로 둔다)
-      const run=await run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k,state,info:state==='final'?{...info,reviewer}:info,base,output,now,area_input:area_input??undefined,base_link:links[k]??null,shared_link:shared_links[k]??null,current_payload:kk=>latest.current.payload(kk),final_blockers:kk=>final_reasons_for({key:latest.current.final_key,reasons:latest.current.final_reasons},kk,final_gate.map(b=>b.title))});
+      const run=await run_save({repo:work_repo,in_flight:saves_in_flight.current,versions:edit_versions.current,loads:load_epochs.current,key:k,state,info:state==='final'?{...info,reviewer:who}:info,base,output,now,area_input:area_input??undefined,base_link:links[k]??null,shared_link:shared_links[k]??null,current_payload:kk=>latest.current.payload(kk),final_blockers:kk=>final_reasons_for({key:latest.current.final_key,reasons:latest.current.final_reasons},kk,final_gate.map(b=>b.title))});
       if(run.kind==='blocked'){report(`최종 저장 전 해결 필요(임시저장 가능) · ${run.reasons.slice(0,4).join(' / ')}`);return;}   // 확인 창이 열린 뒤 상태가 바뀐 경우 등: 저장소를 부르지 않았고 입력·미저장 상태는 그대로
       if(run.kind==='busy'){report('저장 중 · 완료 후 다시 시도');return;}
       if(run.kind==='failed'&&run.reason==='not_deployed')set_runtime_works('rpc_missing');   // 저장 함수를 찾지 못함 → 저장만 '준비 중'으로 막고 이전 작업 조회는 유지
@@ -333,13 +337,20 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
       if(run.edited_since)set_dirty(old=>old[k]?old:{...old,[k]:true});   // 12/8(40): 사용자 수정뿐 아니라 번역 결과 반영 등으로 저장 대상이 달라졌어도 미저장 상태를 유지(이미 저장됐던 화면이면 다시 미저장으로 표시)
       set_reviewer_open(false);
       const text_base=state==='final'?`저장 완료 · 확인 ${result.work.reviewer} · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`:`임시저장 · ${saved_time(result.work.saved.saved_at)} · ${mode_note}`;
-      const text=run.edited_since?`${text_base} · 저장 중 수정한 내용 미저장(다시 저장 필요)`:text_base;
+      const text=prefix+(run.edited_since?`${text_base} · 저장 중 수정한 내용 미저장(다시 저장 필요)`:text_base);
       set_messages(old=>({...old,[k]:text}));
     }catch(cause){if(cause instanceof AccountChangedError)return;report(cause instanceof Error?cause.message:'저장 실패');}
   }
   // 12/3 PM: 내보내기. 지금 보이는 라벨 미리보기(출력 모델이 있으면 그 문구)를 그대로 내보낸다.
   // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
   // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
+  useEffect(()=>{
+    if(!auto_final)return;
+    const next=auto_final;
+    queueMicrotask(()=>{set_auto_final(null);void save_work('final',next.by,next.prefix);});
+    // save_work는 매 렌더 새로 만들어지는 함수라 의존성에 넣지 않는다(완료 기록 요청이 생길 때만 한 번 실행)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[auto_final]);
   const sg_nip_omitted=country_code==='sg'&&sg_nip_omit(context?.output_checks);   /* 2026-12-12(PR #59 리뷰 ①): "표시 의무 없음"만 골랐을 때 + [빼기] — 있음·없음 동시 선택이면 패널 유지 */
   // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
   // 2026-12-12(담당자 결정): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
@@ -391,7 +402,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     try{
       const result=await print_label_exact(source,checked.area,export_file_name({...meta,part},'pdf'),part,actual?.request,country_code?min_x_height_mm(country_code):undefined);
       if(actual){   // 실제 부착용: 막힌 사유는 출력 확인 칸에 보인다. 실규격(면적·글자 크기) 사유는 부착 면적 옆에도 남긴다
-        if(result.ok){set_exact_failures(old=>without_failure(old,ak!,part));set_actual_problem([]);set_actual_open(null);report(`PDF ${part_titles[part]} 준비 · ${checked.area.width_mm}×${checked.area.height_mm}mm · 확인 담당자 ${actual.by} · 저장 시 배율 100%·여백 없음 확인 · 인쇄본 실측 후 부착`);}
+        if(result.ok){set_exact_failures(old=>without_failure(old,ak!,part));set_actual_problem([]);set_actual_open(null);const done=`PDF ${part_titles[part]} 준비 · ${checked.area.width_mm}×${checked.area.height_mm}mm · 확인 담당자 ${actual.by} · 저장 시 배율 100%·여백 없음 확인 · 인쇄본 실측 후 부착`;report(done);if(can_save&&!final_blocked&&!save_blocked)set_auto_final({by:actual.by,prefix:`${done} · `});}
         else{const reasons=result.reasons??[result.reason];set_actual_problem(reasons);if(!result.reason.startsWith('PDF 출력 차단'))set_exact_failures(old=>with_failure(old,ak!,part,input,reasons));report('');}
         return;
       }
@@ -822,8 +833,6 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     {busy&&<p role="status" className={styles.muted}>제품 데이터를 확인하고 있습니다.</p>}
     <div className={styles.split}>
       <div className={styles.left}>
-        {/* 2026-12-14(채주현, 25차): 미리보기 문구를 누르면 문구 수정 창이 이 자리(왼쪽 칸 맨 위)에 열린다(label_sheet EditPopup → portal). */}
-        <div id="label_edit_slot" className={styles.edit_slot}/>
         {context&&key&&<section className={styles.card} aria-labelledby="label_production_title">
           {/* 12/3 화면 정리(PM): 요약 줄·입력 접힘·생산분 전환·생산분 입력 검토(검토 사항의 "생산분·책임사업자"와 중복)를 없애고 입력칸을 바로 보여 준다. */}
           {/* 2026-12-11(최유진, 담당자 요청): 카드 제목은 화면에서 빼고(화면 읽기용 제목만 유지),
@@ -882,6 +891,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
         </section>}
         {/* 12/3 박진혁: "필수 문구" 카드 제거. 문구 수정은 라벨 미리보기 직접 수정(편집 팝업)으로, 수치·단위는 제품 관리에서 고친다.
             카드의 상태 배지·i 설명(검토 사유·자동 생성 원본·한국어 뜻·비교 근거·모의 번역 원문)은 편집 팝업·툴팁·라벨 검토 결과로 옮겼다. */}
+        {/* 2026-12-14(채주현, 31차 · 채채 "해석 창을 화면 빈 곳에"): 문구 수정 창은 입력 카드 아래 빈 자리(#label_edit_slot)에 열린다(label_sheet EditPopup → portal).
+            25차에는 왼쪽 칸 맨 위였는데 입력 카드를 가려서 아래로 옮겼다. */}
+        <div id="label_edit_slot" className={styles.edit_slot}/>
       </div>
       <div className={styles.right}>
         {/* 12/3 화면 정리(PM): 라벨은 흰 카드 없이 바로 배치. 라벨 아래 오른쪽에 [이전 작업]·[임시저장]·[저장]. */}
@@ -898,6 +910,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           <span role="status" className={styles.muted}>{status_text}</span>
           {!tool_slot&&works_button}
           <button type="button" className={styles.btn_outline} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0} title={can_save?undefined:(works_view?.notice||'로그인 시 계정에 임시저장 가능')} onClick={()=>void save_work('temp')}>임시저장</button>
+          {/* 2026-12-14(채주현, 31차 · 채채 결정): [저장] 단추는 화면에서 숨김(labels.module.css 31차) — 실제 부착용 PDF를 내보내면 완료 기록이 자동으로 남는다(export_pdf_exact → save_work('final', 확인 담당자)).
+              단추 코드는 최종 저장 차단 조건을 한곳에서 보는 시험(findings_35 등)이 읽어서 남겨 둔다. */}
           <button type="button" className={styles.btn_fill} disabled={!can_save||!output||blocked||stale||source_conflicts.length>0||final_blocked} title={!can_save?(works_view?.notice||'로그인 시 계정에 저장 가능'):missing.length?`필수 입력: ${missing.join(', ')}`:input_errors.length?`입력 오류: ${input_errors.join(', ')}`:final_gate.length?final_blocker_message(final_gate):undefined} onClick={()=>set_reviewer_open(true)}>저장</button>
         </div>}
         {reviewer_open&&output&&!stale&&!final_blocked&&<ReviewerDialog value={reviewer} on_change={set_reviewer} on_submit={()=>void save_work('final')} on_close={()=>set_reviewer_open(false)}/>}

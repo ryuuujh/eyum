@@ -308,3 +308,42 @@
 .hidden_field {
   display: none;
 }
+
+/* 내 정보 팝업 (12/14 30차) */
+.info_list {
+  display: grid;
+  margin: 0 0 var(--space_3);
+  border: 1px solid #dcdedc;
+  border-radius: .875rem;
+  overflow: hidden;
+}
+
+.info_row {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 .875rem;
+}
+
+.info_row + .info_row {
+  border-top: 1px solid #eceeed;
+}
+
+.info_row dt {
+  color: var(--color_muted);
+  font-size: var(--text_label);
+  font-weight: 600;
+}
+
+.info_row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--text_body);
+  font-weight: 600;
+}
+
+.info_row dd[data-empty] {
+  color: var(--color_muted);
+  font-weight: 500;
+}

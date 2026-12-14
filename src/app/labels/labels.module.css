@@ -461,3 +461,126 @@
 .production_form { row-gap: 20px; }
 .row_fields { row-gap: 20px; }
 .precaution_field { margin-top: 20px; }
+
+/* ============ 12/14 30차 (채채: '검토용' 이유를 눌러서 바로 보기) ============ */
+.review_tag_wrap { position: relative; display: inline-block; }
+button.sheet_review_tag { border: 0; font: inherit; font-size: 12px; font-weight: 700; line-height: 1.6; cursor: pointer; }
+button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { background: #f6e4b8; }
+.review_tag_pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: grid; gap: 6px; width: max-content; max-width: 340px; padding: 12px 14px; border: 1px solid #dcdedc; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgb(28 33 31 / .12); color: #1c211f; font-size: 12px; font-weight: 500; line-height: 1.55; text-align: left; word-break: keep-all; }
+.review_tag_pop > strong { font-size: 13px; font-weight: 800; }
+.review_tag_list { display: grid; gap: 4px; }
+.review_tag_list > span { position: relative; padding-left: 10px; }
+.review_tag_list > span::before { content: ""; position: absolute; left: 0; top: .7em; width: 4px; height: 4px; border-radius: 50%; background: #8a5a00; }
+
+/* ============ 12/14 31차 (채채: 왼쪽·오른쪽 높이 차이로 빈 곳 많음 → 제품 정보와 영양정보를 나눠 보기) ============
+   (처음엔 입력 위·미리보기 아래로 했으나 채채 "입력하면 바로 반영되는 걸 위아래로 보면 불편" → 두 칸으로 되돌리고 아래처럼 정리)
+   - 왼쪽 입력 카드는 스크롤해도 따라옴(sticky) → 아래로 내려 미리보기를 봐도 입력칸이 옆에 있음
+   - 미리보기에 영양정보가 있으면 제품 정보 라벨과 영양정보 표를 각각 테두리 친 두 장으로(위아래)
+   - [임시저장]·[저장]은 미리보기 머리 줄 [내보내기] 옆(한 화면에 늘 보이게)
+   - 문구 수정 창은 누른 줄 바로 아래에 미리보기 폭으로 뜸
+   화면에서만(인쇄·실규격 PDF는 미리보기를 복사해 자체 규칙을 쓰므로 영향 없음) */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .left { position: sticky; top: 12px; align-self: start; }
+  /* 문구 수정 창이 열리면(입력 카드 아래) 따라오기를 멈춤 — 화면보다 길어져 아래가 잘리지 않게 */
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { position: static; }
+}
+@media screen {
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) { row-gap: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > :not(.sheet_nutrition) {
+    margin: 0; padding: 0 20px 8px; border-inline: 2px solid #222; background: #fff;
+  }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > :not(.sheet_nutrition):first-child { padding-top: 20px; border-top: 2px solid #222; border-radius: 4px 4px 0 0; }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > :nth-last-child(1 of :not(.sheet_nutrition)) { padding-bottom: 20px; border-bottom: 2px solid #222; border-radius: 0 0 4px 4px; }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > .sheet_nutrition {
+    order: 99; margin: 16px 0 0; padding: 20px; border: 2px solid #222; border-radius: 4px; background: #fff;
+  }
+  /* 머리 줄: [개별포장|외박스] ……… [내보내기] [임시저장] [저장] */
+  /* 상태 글(임시저장 시각·번역 상태 등)은 머리 줄 아래 오른쪽 한 줄(단추 옆에 끼어 깨지지 않게) */
+  .right:has(> .sheet_actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+  .right:has(> .sheet_actions) > * { grid-column: 1 / -1; }
+  .right:has(> .sheet_actions) > .preview_head { grid-column: 1; grid-row: 1; }
+  .right:has(> .sheet_actions) > .sheet_actions { display: contents; }
+  .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { grid-column: 2; grid-row: 1; align-self: start; margin-bottom: 14px; }
+  .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin: -6px 0 10px; font-size: 12px; text-align: right; }
+  .right:has(> .sheet_actions) > .sheet_actions > .muted:empty { display: none; }
+  .right:has(> .sheet_actions) > .sheet_actions > .muted { word-break: keep-all; text-wrap: balance; max-width: 100%; }
+  /* 채채 결정(31차): [저장] 단추는 숨김 — 실제 부착용 PDF를 내보내면 완료 기록이 자동으로 남음 */
+  .right .sheet_actions > .btn_fill { display: none; }
+  /* 제품명 밑줄과 첫 줄 사이 간격 */
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > .sheet_name + * { padding-top: 10px; }
+}
+/* 31차 보완(채채: 입력칸을 생각한 배치) — 제조일·기한·로트 번호 한 줄, 부착 면적·분리 출력 면적은 다음 줄에 한 줄로(분리 출력을 켜도 제품 정보·영양 정보 칸이 옆으로 이어짐) */
+@media screen {
+  .workspace .split .area_group { flex-wrap: nowrap; align-items: flex-start; }
+  .workspace .split .area_parts { flex-wrap: nowrap; gap: 8px 24px; }
+}
+@media screen and (max-width: 1100px) {
+  .workspace .split .area_group, .workspace .split .area_parts { flex-wrap: wrap; }
+}
+/* 문구 수정 창: 고칠 문구 칸이 맨 위, 원문·AI 재번역은 아래에 나란히 */
+.edit_popup_refs { display: grid; gap: 8px; }
+.edit_popup_refs:empty { display: none; }
+@media screen and (min-width: 900px) {
+  .edit_popup .edit_popup_refs:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.workspace .edit_docked .edit_popup_input { min-height: 5.5rem; }
+
+/* 12/14 31차 보완 4 (채채 사진: 왼쪽 입력 카드 아래가 비어 보임 → 빈 곳 없이 채우기)
+   넓은 화면에서 두 칸 높이를 같게: 짧은 쪽 카드가 긴 쪽 끝까지 늘어남(입력 카드는 더 이상 따라오지 않음).
+   문구 수정 창이 열리면 입력 카드는 내용 높이, 창은 그 아래. */
+@media screen and (min-width: 1101px) {
+  .workspace .split { align-items: stretch; }
+  .workspace .split > .left,
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { position: static; align-self: stretch; grid-template-rows: minmax(0, 1fr); }
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { grid-template-rows: auto minmax(0, 1fr); align-content: start; }
+  .workspace .split > .right { align-self: stretch; align-content: start; }
+}
+
+/* 12/14 31차 보완 5 (채채: 사이드바 맨 아래에 맞게 박스 크기) — 넓은 화면에서 두 카드 아래 끝 = 사이드바 아래 끝(화면 아래 16px).
+   두 칸은 화면 높이에 고정, 넘치는 내용은 칸 안에서 스크롤. 위 끝 86px = 제목 줄 아래 */
+@media screen and (min-width: 1101px) {
+  .workspace .split { height: calc(100dvh - 102px); min-height: 420px; }
+  .workspace .split > .left,
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 24px; }
+  .workspace .split > .left > .card { flex: 1 0 auto; }
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) > .card { flex: 0 0 auto; }
+  .workspace .split > .left > .edit_slot:not(:empty) { flex: 1 0 auto; }
+  .workspace .split > .right { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media screen and (min-width: 1101px) {
+  /* 본문 아래 여백(40px)만큼 당겨 창 전체가 스크롤되지 않게 — 두 칸 아래 끝이 사이드바 아래 끝과 같은 줄 */
+  .workspace:has(> .split) { margin-bottom: -40px; }
+}
+
+/* 12/14 31차 보완 6 (채채: 스크롤 막대를 상자 안에) — 스크롤은 흰 카드 자체가 하고, 막대는 카드 테두리(흰색) 안쪽에 둠.
+   흰 테두리(위아래 16·오른쪽 8)만큼 안쪽 여백을 줄여 내용 위치는 그대로, 막대는 둥근 모서리에 닿지 않음. */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .left,
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { overflow: visible; border-radius: 0; }
+  .workspace .split > .left > .card { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) > .card { flex: 1 1 auto; }
+  .workspace .split > .left > .edit_slot:not(:empty) { flex: 0 0 auto; }
+  .workspace .split > .left > .card,
+  .workspace .split > .right {
+    border: solid #fff; border-width: 16px 8px 16px 0; padding: 2px 12px 2px 20px;
+    overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c9cdca transparent;
+  }
+}
+
+/* 12/14 31차 보완 7 (채채: 주의 문구 아래 여백까지 채우기) — 입력 카드 남는 높이를 마지막 칸(주의 문구 입력)이 채움 */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .left > .card { display: flex; flex-direction: column; }
+  .workspace .split > .left > .card > .precaution_field { flex: 1 0 auto; align-content: start; }
+  .workspace .split > .left > .card > .precaution_field:has(> .phrase_input) { grid-template-rows: auto minmax(0, 1fr); }
+  .workspace .split > .left > .card > .precaution_field > .phrase_input { height: 100%; min-height: 6.5rem; resize: none; }
+}
+
+/* 12/14 31차 보완 8 (채채: 미리보기 머리 줄은 고정, 아래만 스크롤) — 포장 구분·내보내기·임시저장 줄을 카드 맨 위에 붙임.
+   머리 줄 흰 바탕을 오른쪽 단추 칸까지 그림자로 늘려 스크롤되는 내용이 틈으로 비치지 않게 함 */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head {
+    position: sticky; top: 0; z-index: 4; align-self: stretch; margin-bottom: 0; padding: 2px 0 12px; background: #fff;
+    box-shadow: 0 -4px 0 #fff, 120px -4px 0 #fff, 120px 0 0 #fff, 240px -4px 0 #fff, 240px 0 0 #fff, 360px -4px 0 #fff, 360px 0 0 #fff;
+  }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { position: sticky; top: 2px; z-index: 5; margin-bottom: 12px; }
+}

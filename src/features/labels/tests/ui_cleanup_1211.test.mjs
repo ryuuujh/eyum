@@ -76,7 +76,7 @@ test('화면: [저장] → 확인 담당자 창(모달 dialog), Esc·취소는 �
  const d=src('components/reviewer_dialog.tsx');
  assert.ok(d.includes('d.showModal()')&&d.includes('onClose={on_close}')&&d.includes("if (value.trim()) on_submit();")&&d.includes('disabled={!value.trim()}'));
  const ws=src('components/label_workspace.tsx');
- assert.ok(ws.includes('onClick={()=>set_reviewer_open(true)}>저장</button>')&&ws.includes('<ReviewerDialog value={reviewer}'));
+ assert.ok(ws.includes('onClick={()=>set_reviewer_open(true)}>저장</button>')&&ws.includes("set_auto_final({by:actual.by,")&&ws.includes("void save_work('final',next.by,next.prefix)")&&ws.includes('<ReviewerDialog value={reviewer}'));   // 2026-12-14(31차): [저장] 단추는 화면에서 숨김(CSS), 실제 부착용 PDF 내보내기 때 완료 기록 자동
  assert.ok(!ws.includes('className={styles.reviewer_form}'),'저장 버튼 아래 펼침 입력 줄 없음');
 });
 

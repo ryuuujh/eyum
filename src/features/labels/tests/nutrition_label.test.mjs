@@ -35,7 +35,7 @@ test('외박스 영양표: 같은 완제품의 확인된 수치만 개별포장�
 });
 test('원자료 불변 및 최종 출력 금지',()=>{const r=good(),before=structuredClone(r);assert.equal(review_nutrition_label(r,'sg','unit').display_ready,false);assert.deepEqual(r,before);});
 // 2026-12-12: 미리보기 "검토용"은 국가별 기준 검증을 다 거치지 못했을 때만(남은 확인 사유는 마우스 오버로)
-test('검토용 표시는 display_ready가 아닐 때만',()=>{const s=readFileSync(new URL('../components/label_sheet.tsx',import.meta.url),'utf8');assert.ok(s.includes("{!nutrition.display_ready && <> <span className={styles.sheet_review_tag} lang=\"ko\" title={nutrition.reasons.join(' · ')}>검토용</span></>}"));assert.ok(!s.includes('<span className={styles.sheet_review_tag} lang="ko">검토용</span>'));});
+test('검토용 표시는 display_ready가 아닐 때만',()=>{const s=readFileSync(new URL('../components/label_sheet.tsx',import.meta.url),'utf8');assert.ok(s.includes("{!nutrition.display_ready && <> <ReviewTag reasons={nutrition.reasons} /></>}"));/* 12/14 30차: 마우스 올림 풍선 → 눌러서 이유 보기 */assert.ok(!s.includes('<span className={styles.sheet_review_tag} lang="ko">검토용</span>'));});
 
 // 2026-12-12(담당자 요청 — SFA 예시 라벨·HPB 영양표시 가이드 2024-08 그림 1 대조)
 test('열 머리글 "Per 100 g"(SG)·"Pour 100 g"(FR)·100 mL·혼합이면 없음 · SG 열량 kcal (kJ) · 포화지방·당류는 하위 줄',()=>{

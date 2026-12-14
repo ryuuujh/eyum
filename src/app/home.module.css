@@ -10467,3 +10467,6 @@ li:last-child > .work_link {
 .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row {
   grid-template-rows: minmax(0, 1.9fr) minmax(8.75rem, 1fr);
 }
+
+/* 12/14 31차 (채채: 환율 창 장부가격 칸 삭제) → 남은 두 칸(받을 때·보낼 때)을 반씩 */
+.rate_tiles[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }

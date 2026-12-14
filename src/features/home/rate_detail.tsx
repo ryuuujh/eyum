@@ -1,7 +1,7 @@
 "use client";
 
 // 환율 상세 창: 환율 카드에서 통화를 누르면 연다.
-//   왼쪽: 오늘 매매기준율과 전 영업일 대비, 송금 받을 때(TTB)·보낼 때(TTS)와 그 차이, 장부가격, 환산 계산기
+//   왼쪽: 오늘 매매기준율과 전 영업일 대비, 송금 받을 때(TTB)·보낼 때(TTS)와 그 차이, 환산 계산기 (12/14 채채: 장부가격 칸 삭제)
 //   오른쪽: 매매기준율 추이(기간 [1주]·[1개월]·[3개월], 선 그래프, 마우스·키보드로 날짜별 값), 최고·최저·평균·기간 변동 한 줄
 //   닫기는 위 ×·Esc·바깥 클릭, 아래 줄에는 출처 링크만 (2026-12-07)
 // 값은 모두 한국수출입은행 고시(서버 /api/home/rates, /api/home/rates/history). 화면에서 값을 만들지 않는다.
@@ -59,7 +59,6 @@ export function RateDialog({ code, data, on_close }: { code: string; data: Rates
   const change = rate !== null && typeof previous === "number" ? rate - previous * unit : null;
   const ttb = typeof data.ttb[code] === "number" ? data.ttb[code] * unit : null;
   const tts = typeof data.tts[code] === "number" ? data.tts[code] * unit : null;
-  const book = typeof data.book?.[code] === "number" ? data.book[code] * unit : null;
   const [period, set_period] = useState<Period>("1m");
   const [history, set_history] = useState<HistoryState>({ status: "loading", points: null });
 
@@ -118,12 +117,11 @@ export function RateDialog({ code, data, on_close }: { code: string; data: Rates
             {unit_label} 매매기준율 · {mmdd(data.reference_date)} 고시
             {data.previous && ` · ${mmdd(data.previous.reference_date)} 대비`}
           </p>
-          <div className={styles.rate_tiles}>
+          <div className={styles.rate_tiles} data-count="2">
             <RateTile label="송금 받을 때" value={ttb} sub="TTB · 외화 → 원화" />
             <RateTile label="송금 보낼 때" value={tts} sub="TTS · 원화 → 외화" />
-            <RateTile label="장부가격" value={book} sub="회계 장부 기준" />
           </div>
-          {/* 받을 때와 보낼 때의 차이(스프레드)는 칸 바로 아래에 (장부가격 설명으로 읽히지 않게) */}
+          {/* 받을 때와 보낼 때의 차이(스프레드)는 칸 바로 아래에  */}
           {ttb !== null && tts !== null && <p className={styles.rate_spread}>보낼 때와 받을 때 차이 {krw.format(tts - ttb)}원</p>}
           {typeof per_one === "number" && <Converter code={code} unit={unit} per_one={per_one} />}
         </section>

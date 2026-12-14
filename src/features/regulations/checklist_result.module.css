@@ -393,3 +393,22 @@
 .basis_tools { display: flex; justify-content: flex-end; align-items: flex-start; height: 54px; }
 .basis_tools button { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; cursor: pointer; }
 .basis_tools button:disabled { opacity: .55; }
+
+/* ============ 12/14 30차 (채채: 제품 특성 확인의 미응답 질문이 3단으로 나옴 → 한 줄씩 3행) ============
+   번호 | 질문 묶음 이름 | 질문 | 이동 단추 를 한 줄에 */
+.pending ol { grid-template-columns: minmax(0, 1fr); gap: 0; overflow: hidden; border: 1px solid #dcdedc; border-radius: 14px; }
+.pending ol li + li { border-top: 1px solid #eceeed; }
+.pending ol button { grid-template-columns: auto minmax(8rem, 18rem) minmax(0, 1fr) auto; grid-template-rows: auto; min-height: 48px; padding: 8px 16px; border: 0; border-radius: 0; background: #fff; }
+.pending ol button:hover { background: #f7f8f7; }
+.pending ol b { grid-row: auto; }
+.pending ol button > * { grid-row: 1; }
+.pending ol b { grid-area: 1 / 1; }
+.pending ol small { grid-area: 1 / 2; }
+.pending ol button > span { grid-area: 1 / 3; }
+.pending ol strong { grid-area: 1 / 4; }
+@media (max-width: 800px) {
+  .pending ol button { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .pending ol small { grid-area: 1 / 2; }
+  .pending ol button > span { grid-area: 2 / 2; }
+  .pending ol strong { grid-area: 1 / 3 / 3 / 4; }
+}
