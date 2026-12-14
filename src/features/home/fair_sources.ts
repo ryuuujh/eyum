@@ -18,9 +18,27 @@ function date_key(year: string, month: string, day: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
+const date_pattern = /\b(20\d{2})[./-]?(\d{2})[./-]?(\d{2})\b/g;
+
 export function dates(text: string) {
-  const matches = [...text.matchAll(/\b(20\d{2})[./-]?(\d{2})[./-]?(\d{2})\b/g)];
+  const matches = [...text.matchAll(date_pattern)];
   return matches.map(([, year, month, day]) => date_key(year, month, day));
+}
+
+function notice_period(period: string) {
+  const parts = dates(period);
+  if (parts.includes(null)) return null;
+  const first = parts[0];
+  const last = parts.at(-1);
+  const ongoing = /상시|소진|별도|추후|공고문|수시|마감\s*시/.test(period);
+  if (!first) return ongoing ? { deadline: null } : null;
+  if (parts.length > 1) return last && first <= last ? { start: first, deadline: last } : null;
+
+  // 날짜가 하나면 '부터'와 '까지'가 어느 쪽에 붙는지 본다. '예산 소진 시까지'는 종료일이 아니다.
+  const text = period.replace(date_pattern, "날짜").replace(/\s+/g, "");
+  const until = /(?:[~∼～]|마감일?[:：]?)날짜|날짜(?:까지|마감)/.test(text);
+  const from = /날짜(?:부터|[~∼～]|접수시작)|시작일?[:：]?날짜/.test(text);
+  return !until && (from || ongoing) ? { start: first, deadline: null } : { deadline: first };
 }
 
 export const food = /식품|푸드|농수산물|쌀가공|가공식|떡볶이|스낵|식음료|food|f\s*&\s*b\b|thaifex|anuga|sial\b|fha\b/i;
@@ -36,8 +54,7 @@ for (const [name, code] of Object.entries({
 const country_names = [...locations.keys()].sort((a, b) => b.length - a.length);
 
 function country_in(text: string) {
-  for (const name of country_names) if (text.includes(name)) return locations.get(name);
-  return "";
+  return country_names.find((name) => text.includes(name));
 }
 
 // 지원사업의 신청 기간은 접수 판단에만 쓴다. 상시 접수도 참가 확정으로 표시하지 않는다.
@@ -56,15 +73,13 @@ export function parse_notice(row: SourceRow): FairNotice | null {
   if (!food.test(title) && !food.test(summary.replace(/한국농수산식품유통공사/g, "").slice(0, 240))) return null;
   if (!overseas.test(title + " " + summary) && !country_in(title) && !/해외전시|해외박람/.test(tags)) return null;
   const period = plain(row.reqstBeginEndDe);
-  const parts = dates(period);
-  if (parts.includes(null) || (parts[0] && parts[1] && parts[0] > parts[1])) return null;
-  const deadline = parts.at(-1) ?? null;
-  if (!deadline && !/상시|소진|별도|추후|공고문|수시|마감시/.test(period)) return null;
+  const range = notice_period(period);
+  if (!range) return null;
   return {
     title, category: /비대면\s*홍보|전시[ㆍ· 및]*홍보|홍보물/.test(title) ? "홍보 지원" : "참가 모집",
     agency: plain(row.excInsttNm) || plain(row.jrsdInsttNm) || "기업마당",
     summary: summary.length > 360 ? summary.slice(0, 359) + "…" : summary,
-    source: "기업마당", period, start: parts.length > 1 ? parts[0] ?? undefined : undefined, deadline, url: notice_url(id),
+    source: "기업마당", period, ...range, url: notice_url(id),
   };
 }
 
@@ -75,12 +90,15 @@ export function parse_event(row: SourceRow): FoodFair | null {
   if (!/^EVEN_\d+$/.test(id) || !food.test(name) || !exhibition.test(name) || specialized.test(name)) return null;
   if (!/전시|박람/.test(plain(row.eventInfoTyNm)) || /설명회|교육|세미나|모집|취소|상담회/.test(name)) return null;
   const area = plain(row.areaNm);
-  if (area && !/해외|국외|기타/.test(area) && !country_in(area)) return null;
-  const code = country_in(area) || country_in(name);
+  const area_country = country_in(area);
+  if (area && !/해외|국외|기타/.test(area) && !area_country) return null;
+  const nation = area_country || country_in(name);
+  const code = nation && locations.get(nation);
+  const city = area_country ? area.split(area_country)[1].replace(/^[\s,·/(-]+|\)+$/g, "").trim() : "";
   const [start, end] = dates(plain(row.eventBeginEndDe));
   if (!code || !start || !end || start > end) return null;
   return {
-    name, start, end, code, city: "", source: "기업마당 행사정보",
+    name, start, end, code, city, source: "기업마당 행사정보",
     url: bizinfo + "/web/lay1/bbs/S1T122C127/AX/210/view.do?eventInfoId=" + id,
   };
 }

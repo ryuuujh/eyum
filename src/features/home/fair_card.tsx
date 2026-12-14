@@ -6,7 +6,7 @@ import styles from "./fair_card.module.css";
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
 import { country_name, hq_timezone } from "./home_constants";
-import { active_fairs, active_notices, fair_day, fair_period, is_fair_soon, type FairFeed, type FoodFair } from "./food_fairs";
+import { active_fairs, active_notices, fair_day, fair_id, fair_period, is_fair_soon, type FairFeed, type FoodFair } from "./food_fairs";
 
 type FairView = { tab: "schedule" | "notices"; selected?: string };
 
@@ -55,10 +55,6 @@ const short_names: Record<string, string> = {
   FHA: "FHA 싱가포르",
   THAIFEX: "방콕 THAIFEX",
 };
-
-function fair_id(item: FoodFair) {
-  return [item.code, item.start, item.name].join("/");
-}
 
 function fair_place(item: FoodFair) {
   const nation = country_name(item.code);
@@ -198,7 +194,8 @@ function FairDialog({ initial, today, feed, failed, close }: {
             <>
               <p className={styles.hint}>참가 모집 {booth_count}건 · 홍보 지원 {notices.length - booth_count}건</p>
               <ul className={styles.entries}>
-                {notices.map((item) => entry(item.url, item.category, item.title, item.agency + " · " + item.period,
+                {notices.map((item) => entry(item.url, item.category, item.title,
+                  item.agency + " · " + item.period + (item.stale ? " · 이전 공고" : ""),
                   item.deadline,
                   <>
                     <p>{item.summary}</p>

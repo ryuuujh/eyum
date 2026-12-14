@@ -8,7 +8,41 @@ const kotra_path = "https://www.gep.or.kr/gept/ovrss/prtcp/rcritPblanc/";
 
 type ReadText = (url: URL) => Promise<string>;
 export type NoticeBatch = { items: FairNotice[]; partial: boolean };
+// 목록의 공고 번호로 성공·제외·실패를 구분한다. 상세를 열기 전에는 원문 URL을 모르는 곳도 있다.
+export type NoticeChecks = {
+  complete: boolean;
+  resolved: Map<string, FairNotice | null>;
+  failed: Set<string>;
+};
 type Page<T> = { total: number; rows: T[] };
+
+async function read_notices<T>(
+  list: { rows: T[]; partial: boolean },
+  key_of: (row: T) => string | undefined,
+  parse: (row: T) => FairNotice | null | Promise<FairNotice | null>,
+  checks?: NoticeChecks,
+): Promise<NoticeBatch> {
+  const items: FairNotice[] = [];
+  let partial = list.partial;
+  if (checks) checks.complete = !list.partial;
+  // 상세 조회의 동시 요청은 세 건으로 제한한다. 정상적으로 제외한 행은 실패와 구분한다.
+  for (let i = 0; i < list.rows.length; i += 3) {
+    const rows = list.rows.slice(i, i + 3);
+    const results = await Promise.allSettled(rows.map(async (row) => parse(row)));
+    for (const [index, result] of results.entries()) {
+      const key = key_of(rows[index]);
+      if (result.status === "fulfilled") {
+        if (result.value) items.push(result.value);
+        if (key) checks?.resolved.set(key, result.value);
+      } else {
+        partial = true;
+        if (key) checks?.failed.add(key);
+        else if (checks) checks.complete = false;
+      }
+    }
+  }
+  return { items, partial };
+}
 
 // 필터 적용 전의 행 수로 다음 페이지를 판단한다. 목록 양식 변경을 정상 0건으로 처리하지 않는다.
 async function collect_pages<T>(read: (page: number) => Promise<Page<T>>) {
@@ -39,8 +73,10 @@ function clean_html(html: string) {
   return html.replace(/<!--[\s\S]*?-->/g, "");
 }
 
+const at_id = (row: string) => row.match(/view\.do\?oclId=(OM\d+)["']/i)?.[1];
+
 function parse_at(row: string): FairNotice | null {
-  const id = row.match(/view\.do\?oclId=(OM\d+)["']/i)?.[1];
+  const id = at_id(row);
   const title = plain(row.match(/<strong\b[^>]*>([\s\S]*?)<\/strong>/i)?.[1]);
   if (!id || !title) throw new Error("aT 모집 내용 누락");
   if (/>\s*마감\s*<|class=["']state fin/.test(row) || /취소|협단체|수산물|임산물/.test(plain(row)) || specialized.test(title)) return null;
@@ -56,7 +92,7 @@ function parse_at(row: string): FairNotice | null {
   };
 }
 
-export async function load_at_notices(read: ReadText): Promise<NoticeBatch> {
+export async function load_at_notices(read: ReadText, _today?: string, checks?: NoticeChecks): Promise<NoticeBatch> {
   const result = await collect_pages(async (page) => {
     const url = new URL(at_path + "list.do?isApply=Y&searchOclStatus=ongoing&pageIndex=" + page);
     const html = clean_html(await read(url));
@@ -65,18 +101,11 @@ export async function load_at_notices(read: ReadText): Promise<NoticeBatch> {
     const rows = html.match(/<a\b[^>]*href=["'][^"']*view\.do\?oclId=[^>]+>[\s\S]*?<\/a>/gi) ?? [];
     return { total, rows };
   });
-  const items: FairNotice[] = [];
-  for (const row of result.rows) {
-    try {
-      const notice = parse_at(row);
-      if (notice) items.push(notice);
-    } catch { result.partial = true; }
-  }
-  return { items, partial: result.partial };
+  return read_notices(result, at_id, parse_at, checks);
 }
 
 // KOTRA 단체참가 게시판은 ntifyPd(모집)와 opmtPd(개최)를 따로 제공한다.
-export async function load_kotra_notices(read: ReadText, today: string): Promise<NoticeBatch> {
+export async function load_kotra_notices(read: ReadText, today: string, checks?: NoticeChecks): Promise<NoticeBatch> {
   const result = await collect_pages<Record<string, unknown>>(async (page) => {
     const url = new URL(kotra_path + "prtpcoAplyStpltSelect.do");
     url.searchParams.set("ntifyPdStrDe", today.replaceAll("-", ""));
@@ -86,27 +115,37 @@ export async function load_kotra_notices(read: ReadText, today: string): Promise
     if (!Array.isArray(data?.result) || !/^\d+$/.test(String(data.param?.totalCnt))) throw new Error("KOTRA 응답 오류");
     return { total: Number(data.param.totalCnt), rows: data.result };
   });
-  const items: FairNotice[] = [];
-  for (const row of result.rows) {
-    try {
-      const id = plain(row?.pblancid);
-      const title = plain(row?.noticeName).replace(/^\[모집공고[^\]]*\]\s*/, "");
-      const exhibition = plain(row?.exhibitionName);
-      if (!/^\d+$/.test(id) || !title) throw new Error("KOTRA 공고 누락");
-      const topic = title + " " + exhibition;
-      if (!food.test(topic) || specialized.test(topic) || /취소|선정결과|대행사|설명회/.test(title)) continue;
-      items.push({
-        source: "KOTRA", title, category: "참가 모집", agency: "KOTRA",
-        ...period_of(plain(row.ntifyPdStrDe) + " ~ " + plain(row.ntifyPdEndDe)),
-        summary: [plain(row.classify), exhibition].filter(Boolean).join(" · ") || title,
-        url: kotra_path + "prtpcoPblancDetail.do?pblancId=" + id + "&nowMenuNo=79&upperMenuNo=79",
-      });
-    } catch { result.partial = true; }
-  }
-  return { items, partial: result.partial };
+  return read_notices(result, (row) => plain(row?.pblancid).match(/^\d+$/)?.[0], (row) => {
+    const id = plain(row?.pblancid);
+    const title = plain(row?.noticeName).replace(/^\[모집공고[^\]]*\]\s*/, "");
+    const exhibition = plain(row?.exhibitionName);
+    if (!/^\d+$/.test(id) || !title) throw new Error("KOTRA 공고 누락");
+    const topic = title + " " + exhibition;
+    if (!food.test(topic) || specialized.test(topic) || /취소|선정결과|대행사|설명회/.test(title)) return null;
+    return {
+      source: "KOTRA", title, category: "참가 모집", agency: "KOTRA",
+      ...period_of(plain(row.ntifyPdStrDe) + " ~ " + plain(row.ntifyPdEndDe)),
+      summary: [plain(row.classify), exhibition].filter(Boolean).join(" · ") || title,
+      url: kotra_path + "prtpcoPblancDetail.do?pblancId=" + id + "&nowMenuNo=79&upperMenuNo=79",
+    };
+  }, checks);
 }
 
 const sme_list = sme_path + "user/exhibition/list.do";
+
+// 사이트의 showPopup 호출을 실행하지 않고 목록에 있는 공고 식별자만 추출한다.
+function sme_fields(row: string) {
+  const args = row.match(/showPopup\(([^)]*)\)/)?.[1];
+  return [...(args ?? "").matchAll(/'([^']*)'/g)].map((m) => m[1]);
+}
+
+function sme_id(row: string) {
+  const fields = sme_fields(row);
+  const [, , seq, , biz_time, , year] = fields;
+  if (fields.length === 9 && /^\d+$/.test(seq) && /^\d+$/.test(biz_time) && /^20\d\d$/.test(year)) {
+    return fields.slice(2, 8).join("/");
+  }
+}
 
 function sme_listing(row: string) {
   const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((m) => m[1]);
@@ -115,9 +154,7 @@ function sme_listing(row: string) {
   if (!title || !agency || !plain(cells[5])) throw new Error("해외전시포털 목록 형식 오류");
   if (!/모집\s*중/.test(plain(cells[5])) || specialized.test(title) || /취소|대행사/.test(title)) return null;
   const range = period_of(plain(cells[4]));
-  // 사이트의 showPopup 호출을 실행하지 않고 숫자와 문서 유형만 추출한다.
-  const args = cells[1].match(/showPopup\(([^)]*)\)/)?.[1];
-  const fields = [...(args ?? "").matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  const fields = sme_fields(cells[1]);
   const [, , seq, bizno, biz_time, biz_dvsn, year, type, doc] = fields;
   if (fields.length !== 9 || ![seq, biz_time, type].every((v) => /^\d+$/.test(v)) ||
       !/^20\d\d$/.test(year) || !/^[\d-]*$/.test(bizno) || !/^\d*$/.test(biz_dvsn)) {
@@ -158,7 +195,7 @@ async function sme_notice(row: string, read: ReadText): Promise<FairNotice | nul
   };
 }
 
-export async function load_sme_notices(read: ReadText): Promise<NoticeBatch> {
+export async function load_sme_notices(read: ReadText, _today?: string, checks?: NoticeChecks): Promise<NoticeBatch> {
   const result = await collect_pages(async (page) => {
     const html = clean_html(await read(new URL(sme_list + "?searchPreCond=1&cp=" + page)));
     const count = plain(html.match(/<p\b[^>]*class="page-num[^"]*"[^>]*>([\s\S]*?)<\/p>/i)?.[1]);
@@ -167,16 +204,7 @@ export async function load_sme_notices(read: ReadText): Promise<NoticeBatch> {
     const rows = body?.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) ?? [];
     return { total, rows: total === 0 ? [] : rows };
   });
-  const items: FairNotice[] = [];
-  // 다른 공고를 막지 않도록 상세 조회 실패를 개별 처리하고 병렬 요청을 제한한다.
-  for (let i = 0; i < result.rows.length; i += 3) {
-    const batch = await Promise.allSettled(result.rows.slice(i, i + 3).map((row) => sme_notice(row, read)));
-    for (const entry of batch) {
-      if (entry.status === "rejected") result.partial = true;
-      else if (entry.value) items.push(entry.value);
-    }
-  }
-  return { items, partial: result.partial };
+  return read_notices(result, sme_id, (row) => sme_notice(row, read), checks);
 }
 
 function notice_name(title: string) {

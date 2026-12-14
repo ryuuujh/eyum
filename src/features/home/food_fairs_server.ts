@@ -1,8 +1,8 @@
 import "server-only";
 import { today_key } from "./home_time";
-import { active_fairs, active_notices, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
+import { active_fairs, active_notices, fair_id, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
 import { bizinfo, find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "./fair_sources";
-import { load_at_notices, load_kotra_notices, load_sme_notices, merge_notices, type NoticeBatch } from "./fair_notices";
+import { load_at_notices, load_kotra_notices, load_sme_notices, merge_notices, type NoticeBatch, type NoticeChecks } from "./fair_notices";
 
 // 2026-12-14 주최사에서 확인한 일정. 해당 출처를 못 읽을 때만 기한이 남은 항목을 보완한다.
 const istanbul: FoodFair = {
@@ -98,25 +98,30 @@ async function load_plans() {
 }
 
 const hour = 3_600_000;
+const notice_ttl = 6 * hour;
+const retention_factor = 4;
 
 // 서버 프로세스별로 출처마다 한 번만 요청한다. 실패한 출처만 짧게 재시도를 늦춘다.
 export function cached_source<T>(load: () => Promise<T>, ttl: number, incomplete?: (data: T) => boolean) {
   let saved: { data: T; checked: number } | undefined;
+  let failed = false;
   let retry_after = 0;
   let pending: Promise<void> | undefined;
   return async () => {
     if (Date.now() >= retry_after) {
       pending ??= load().then((data) => {
         saved = { data, checked: Date.now() };
+        failed = false;
         retry_after = saved.checked + (incomplete?.(data) ? 10 * 60_000 : ttl);
       }).catch(() => {
         // 외부 오류에는 인증키가 포함된 URL이 있을 수 있어 응답·로그로 전달하지 않는다.
+        failed = true;
         retry_after = Date.now() + 10 * 60_000;
       }).finally(() => { pending = undefined; });
       await pending;
     }
-    if (!saved || Date.now() - saved.checked >= ttl * 4) return { data: null, checked: null, stale: true };
-    return { data: saved.data, checked: new Date(saved.checked).toISOString(), stale: Date.now() - saved.checked >= ttl };
+    if (!saved || Date.now() - saved.checked >= ttl * retention_factor) return { data: null, checked: null, stale: true };
+    return { data: saved.data, checked: new Date(saved.checked).toISOString(), stale: failed || Date.now() - saved.checked >= ttl };
   };
 }
 
@@ -125,12 +130,31 @@ const get_events = cached_source(() => load_bizinfo("events", parse_event), 6 * 
 const get_istanbul = cached_source(() => load_organizer("istanbul", istanbul), 24 * hour);
 const get_paris = cached_source(() => load_organizer("paris", paris), 24 * hour);
 
-function notice_cache(load: (read: (url: URL) => Promise<string>, today: string) => Promise<NoticeBatch>) {
-  return cached_source(() => {
+type SavedNotice = { item: FairNotice; checked: number };
+type NoticeLoader = (read: (url: URL) => Promise<string>, today: string, checks: NoticeChecks) => Promise<NoticeBatch>;
+
+function notice_cache(load: NoticeLoader) {
+  const previous = new Map<string, SavedNotice>();
+  return cached_source(async () => {
     // 한 출처의 모든 페이지와 상세 요청이 동일한 제한 시간을 공유한다.
     const signal = AbortSignal.timeout(12_000);
-    return load(async (url) => (await read_source(url, 2_000_000, signal)).toString("utf8"), today_key());
-  }, 6 * hour, (data) => data.partial);
+    const checks: NoticeChecks = { complete: false, resolved: new Map(), failed: new Set() };
+    const batch = await load(async (url) => (await read_source(url, 2_000_000, signal)).toString("utf8"), today_key(), checks);
+    const now = Date.now();
+    const retained: SavedNotice[] = [];
+    // 목록이 완전하면 상세 실패 건만, 페이지가 빠졌으면 확인하지 못한 건만 보완한다.
+    // 정상적으로 제외되거나 사라진 공고는 지우고, 재시도 시점에 이전 공고의 수명을 늘리지 않는다.
+    if (!batch.partial) previous.clear();
+    for (const [key, saved] of previous) {
+      if (checks.resolved.has(key) || (checks.complete && !checks.failed.has(key)) ||
+          now - saved.checked >= notice_ttl * retention_factor) previous.delete(key);
+      else retained.push(saved);
+    }
+    for (const [key, item] of checks.resolved) {
+      if (item) previous.set(key, { item, checked: now });
+    }
+    return { ...batch, retained };
+  }, notice_ttl, (data) => data.partial);
 }
 
 const notice_sources: Record<FairNotice["source"], ReturnType<typeof notice_cache>> = {
@@ -146,13 +170,21 @@ async function get_notices() {
   const issues: string[] = [];
   const items: FairNotice[] = [];
   const checked: string[] = [];
+  const today = today_key();
   for (const result of results) {
     const { source, data } = result;
+    // 재시도 대기 중에도 보관 기한이나 실제 접수 마감 시각을 넘은 공고는 제외한다.
+    const retained = active_notices((data?.retained ?? [])
+      .filter((saved) => Date.now() - saved.checked < notice_ttl * retention_factor)
+      .map((saved) => saved.item), today);
     if (source === "기업마당" && !process.env.DATA_GO_KR_API_KEY?.trim()) issues.push("기업마당 인증키 미설정");
     else if (!data) issues.push(source + " 공고 조회 실패");
     else if (result.stale) issues.push(source + " 갱신 실패 · 이전 공고 표시 중");
-    else if (data.partial) issues.push(source + " 일부 공고 조회 실패");
-    if (data) items.push(...data.items);
+    else if (data.partial) issues.push(source + (retained.length ? " 일부 공고 갱신 실패 · 이전 공고 표시 중" : " 일부 공고 조회 실패"));
+    if (data) {
+      items.push(...retained.map((item) => ({ ...item, stale: true })));
+      items.push(...data.items.map((item) => result.stale ? { ...item, stale: true } : item));
+    }
     if (result.checked) checked.push(result.checked);
   }
   return { items: merge_notices(items), status: issues.join(" · "), checked: checked.sort().at(-1) ?? null };
@@ -166,11 +198,8 @@ async function load_organizer(site: "istanbul" | "paris", item: FoodFair) {
 export function merge_fairs(...groups: FoodFair[][]) {
   const merged = new Map<string, FoodFair>();
   for (const fair of groups.flat()) {
-    // 같은 전시의 한·영 표기와 연도별 회차를 구별한다. 일정이 겹치면 주최사 자료를 우선한다.
-    const name = fair.name.toLowerCase().replace(/[^a-z0-9가-힣]/g, "")
-      .replace("월드푸드이스탄불", "worldfoodistanbul").replace("파리스낵쇼", "snackshowparis");
-    const key = [fair.code, fair.start.slice(0, 4), name].join("-");
-    merged.set(key, fair);
+    const key = fair_id(fair);
+    if (merged.get(key)?.source !== "박람회 주최사") merged.set(key, fair);
   }
   return [...merged.values()];
 }

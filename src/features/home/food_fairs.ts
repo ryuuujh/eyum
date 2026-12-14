@@ -23,6 +23,7 @@ export type FairNotice = {
   // aT는 한국 시각으로 접수 시작·종료 시각까지 제공한다.
   opens_at?: number;
   closes_at?: number;
+  stale?: boolean;
   url: string;
 };
 
@@ -35,6 +36,14 @@ export type FairFeed = {
   schedule_checked: string | null;
   notice_checked: string | null;
 };
+
+// 회차가 포함된 이름과 개최지·기간을 서버 중복 제거와 화면 선택에 동일하게 사용한다.
+export function fair_id(item: FoodFair) {
+  const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const name = normalize(item.name)
+    .replace("월드푸드이스탄불", "worldfoodistanbul").replace("파리스낵쇼", "snackshowparis");
+  return [item.code, normalize(item.city), name, item.start, item.end].join("/");
+}
 
 export function fair_day(today: string, start: string) {
   return start < today ? "진행 중" : d_day_label(diff_days(today, start));

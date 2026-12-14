@@ -1,7 +1,7 @@
 // node --import ./tests/ts_resolve_hook.mjs --test tests/home_fairs_test.mts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { active_fairs, active_notices, fair_day, fair_period, is_fair_soon } from "../src/features/home/food_fairs.ts";
+import { active_fairs, active_notices, fair_day, fair_id, fair_period, is_fair_soon } from "../src/features/home/food_fairs.ts";
 import { today_key } from "../src/features/home/home_time.ts";
 import { cached_source, merge_fairs } from "../src/features/home/food_fairs_server.ts";
 import { find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "../src/features/home/fair_sources.ts";
@@ -74,6 +74,25 @@ test("행사 접수 기간 대신 행사 기간을 읽고 국내·설명회·잘
   assert.equal(parse_event({ ...event, areaNm: "인도네시아", nttNm: "국제식품박람회" })?.code, "ID");
 });
 
+test("같은 해 같은 이름이라도 도시나 개최 기간이 다르면 각각 남긴다", () => {
+  const paris = parse_plan([plan], 2027, plan_url)[0];
+  const lyon = { ...paris, city: "리옹" };
+  const autumn = { ...paris, start: "2027-09-08", end: "2027-09-10" };
+  const longer = { ...paris, end: "2027-02-11" };
+  assert.deepEqual(merge_fairs([paris, lyon, autumn, longer, paris]), [paris, lyon, autumn, longer]);
+  assert.equal(new Set([paris, lyon, autumn, longer].map(fair_id)).size, 4);
+});
+
+test("행사정보에 적힌 도시와 이름의 회차를 보존하고 공백만 다른 중복은 합친다", () => {
+  const first = parse_event({ ...event, areaNm: "일본(도쿄)", nttNm: "제1회 국제식품박람회" })!;
+  const other = parse_event({ ...event, areaNm: "해외 일본 오사카", nttNm: first.name })!;
+  const next = { ...first, name: "제2회 국제식품박람회" };
+  assert.equal(first.city, "도쿄");
+  assert.equal(other.city, "오사카");
+  assert.equal(fair_id(first), fair_id({ ...first, name: "제 1 회 국제 식품 박람회" }));
+  assert.deepEqual(merge_fairs([first, other, next]), [first, other, next]);
+});
+
 test("주최사 현지 날짜를 읽고 잘못된 기간은 거절한다", () => {
   assert.deepEqual(organizer_period("istanbul", "<b>15 - 18 December 2026 • IFM</b>"), { start: "2026-12-15", end: "2026-12-18" });
   const show = '"showInfo":{"startDate":"2027-03-24T00:30:00+02:00","endDate":"2027-03-25T18:00:00+02:00"}';
@@ -88,6 +107,7 @@ test("주최사와 연간계획에 중복된 행사는 한 번만, 다른 연도
   const official = { ...original, name: "월드푸드 이스탄불", source: "박람회 주최사" as const };
   const later = { ...official, start: "2028-02-09", end: "2028-02-12" };
   assert.deepEqual(merge_fairs([original], [official, later]), [official, later]);
+  assert.deepEqual(merge_fairs([official], [original]), [official]);
 });
 
 test("마감 당일에는 공고를 남기고 이후 상시 홍보 지원만 표시한다", () => {
@@ -101,6 +121,27 @@ test("마감 당일에는 공고를 남기고 이후 상시 홍보 지원만 표
   for (const title of ["[부산] 국제식품박람회", "[경기] 성남시 국제식품박람회", "서울국제식품박람회", "국제 수산식품 박람회", "해외 건강기능식품 전시회", "농기계 국제박람회", "해외 식품박람회 운영기관 모집"]) {
     assert.equal(parse_notice({ ...notice, pblancNm: title }), null, title);
   }
+});
+
+test("시작일만 있는 상시 접수는 그날부터 표시하고 다음 날에도 마감하지 않는다", () => {
+  for (const period of ["2026-12-14부터 상시 접수", "20261214 ~ 예산 소진 시까지", "2026.12.14 ~ 수시 모집"]) {
+    const item = parse_notice({ ...notice, reqstBeginEndDe: period })!;
+    assert.equal(item.start, "2026-12-14", period);
+    assert.equal(item.deadline, null, period);
+    assert.deepEqual(active_notices([item], "2026-12-13"), []);
+    assert.deepEqual(active_notices([item], "2026-12-14"), [item]);
+    assert.deepEqual(active_notices([item], "2026-12-15"), [item]);
+  }
+});
+
+test("마감일만 명시한 공고와 종료일이 있는 상시 접수는 기한을 지킨다", () => {
+  for (const period of ["~ 2026-12-14", "상시 접수 (2026.12.14까지)", "20261214 마감", "2026-12-01 ~ 2026-12-14 상시"]) {
+    const item = parse_notice({ ...notice, reqstBeginEndDe: period })!;
+    assert.equal(item.deadline, "2026-12-14", period);
+    assert.deepEqual(active_notices([item], "2026-12-14"), [item]);
+    assert.deepEqual(active_notices([item], "2026-12-15"), []);
+  }
+  assert.equal(parse_notice({ ...notice, reqstBeginEndDe: "2026-02-30부터 상시 접수" }), null);
 });
 
 test("동시 조회는 합치고 갱신 실패 시 한시적으로 마지막 결과를 표시한다", async (t) => {
