@@ -41,7 +41,9 @@
 
 ### 2026-12-14 대조 이력
 
-초기 대조판 r1에서 두 나라의 필수 표시와 강조 조건을 연결했다. r2에서 아래 항목을 추가 대조했다. r1과 r2는 앱의 판정 기준 버전이다. 원문 개정 여부와 담당자의 법령 검토는 따로 확인한다.
+초기 대조판 r1에서 두 나라의 필수 표시와 강조 조건을 연결했다. r2에서 아래 표의 항목을 추가 대조했다. 버전은 앱의 판정 기준을 가리킨다. 원문 개정 여부와 담당자의 법령 검토는 따로 확인한다.
+
+r3에서는 [EU 1169/2011 제17·18·21조](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:02011R1169-20250401)와 [싱가포르 식품규정 제5조 제4항](https://sso.agc.gov.sg/SL/SFA1973-RG1?DocDate=20250131&ProvIds=pr5-&ValidDate=20260130)을 기준으로 식품명과 구성품별 원료·알레르기를 대조한다. 식품명 후보는 담당자가 현지 명칭을 확인한 후 적용한다. 기존 포장에서 보이는 저열량 약칭도 [EU 영양 강조 조건](https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en)과 [HPB 영양표시 가이드](https://isomer-user-content.by.gov.sg/484/52300722-8fa4-41aa-a3b3-4bed2258b59c/a-guide-to-nutrition-labelling-for-food-products-%28aug24%29-%283%29.pdf#page=26)에 따른 검토에 포함한다. 조리 문구 비교와 반올림 가능성 분류는 원자료 오류를 찾기 위한 내부 검사다.
 
 | 적용 범위 | 원문과 검토 방식 |
 | --- | --- |

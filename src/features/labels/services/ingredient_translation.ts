@@ -15,7 +15,9 @@ import { eu_doc, eurlex_html, source_urls } from './source_urls.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
 import { ingredient_origin_note, origin_problems, target_allergen_groups } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
-import { direct_ingredient_spans } from './allergen_statements.ts';
+import { direct_ingredient, direct_ingredient_spans } from './allergen_statements.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { allergen_listed } from './allergen_review.ts';
 
 type Country = 'fr' | 'sg';
 type Term = (typeof specific_terms)[number];
@@ -191,6 +193,13 @@ export function ingredient_review(country:Country, product:MappedProduct, rows:r
           return;
         }
         pending.delete(path);
+        // 다른 구성품이나 같은 복합원료의 형제 경로에 적은 이름으로 이 원료의 누락을 해소하지 않는다.
+        for(const raw of item.allergens??[]){
+          const term=allergen_term(raw);
+          const required=local_name(raw,country);
+          if(term && required && allergen_listed(term.group,country) && !direct_ingredient(text,required,country))
+            errors.push(where+' · 이 원료에 등록된 알레르기 이름('+required+') 누락');
+        }
         const {name,origin}=printed_name(item,text,country);
         const changed=ingredient_substitution(item.name,name,country);
         const expected=identity(item.name);

@@ -40,6 +40,10 @@ const words: [string,string,string][] = [
   ['사과퓌레|사과퓨레','apple purée','purée de pomme|purée de pommes'],
   ['주정|에탄올','ethanol|ethyl alcohol|alcohol','éthanol|alcool éthylique|alcool'],
   ['간장','soy sauce|soya sauce','sauce soja|sauce de soja'],
+  ['양조간장','brewed soy sauce|brewed soya sauce|naturally brewed soy sauce','sauce soja fermentée|sauce de soja fermentée'],
+  ['간장분말|분말간장|간장가루','soy sauce powder|powdered soy sauce|soya sauce powder','sauce soja en poudre|poudre de sauce soja|poudre de sauce de soja'],
+  ['양조간장분말|분말양조간장|양조간장가루','brewed soy sauce powder|brewed soya sauce powder|powdered brewed soy sauce|naturally brewed soy sauce powder','sauce soja fermentée en poudre|poudre de sauce soja fermentée|poudre de sauce de soja fermentée'],
+  ['콩발효추출물|대두발효추출물|발효대두추출물|발효콩추출물','fermented soybean extract|fermented soya bean extract|fermented soy extract|fermented soy bean extract','extrait de soja fermenté'],
   ['두유','soy milk|soya milk|soy drink|soya drink','boisson au soja|boisson de soja'],
   ['고추장','gochujang|red pepper paste|chilli paste|chili paste','gochujang|pâte de piment|pâte de piment rouge'],
   ['참기름','sesame oil','huile de sésame'],
@@ -51,6 +55,10 @@ const words: [string,string,string][] = [
 const ko = (s:string)=>s.normalize('NFKC').replace(/\s/g,'');
 const fold = (s:string)=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
 const from_ko = new Map(words.flatMap(row=>row[0].split('|').map(name=>[name,row] as const)));
+export function same_ingredient_name(left:string,right:string) {
+  const a=ko(left), b=ko(right);
+  return a===b || (from_ko.has(a) && from_ko.get(a)===from_ko.get(b));
+}
 function index(column:1|2) {
   const aliases=words.flatMap(row=>row[column].split('|').map(fold));
   // 'rice flour' 안의 'rice'를 별개의 원재료로 다시 세지 않는다.

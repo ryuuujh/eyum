@@ -39,11 +39,11 @@ export function ingredient_law(country: 'fr'|'sg', product: MappedProduct, rows:
   const row = (key: string) => normalize(rows.find(r=>r.key===key)?.text ?? '');
   const ingredients = positive(row('ingredients'));
   const name = row('product_name');
-  const declarations = rows.filter(r=>['product_name','ingredients','precaution','instructions','storage'].includes(r.key)).map(r=>normalize(r.text));
+  const declarations = rows.filter(r=>['product_name','ingredients','precaution','instructions','storage','packaging_claims'].includes(r.key)).map(r=>normalize(r.text));
   const source = items.map(i=>positive(normalize([i.name,i.name_en,i.ins_no ? 'INS '+i.ins_no : ''].join(' '))));
   const evidence = [...source,ingredients].join('\n');
   // 글루텐 함유 경고와 별개로, 저감 표시는 무함유 확인란의 20 mg/kg 한도를 일괄 적용하지 않는다.
-  if (/\b(?:reduced[\s‑‐–-]+gluten|very low gluten|très faible teneur en gluten|faible teneur en gluten|low gluten)\b|글루텐\s*저감/.test(name)) {
+  if (/\b(?:reduced[\s‑‐–-]+gluten|very low gluten|très faible teneur en gluten|faible teneur en gluten|low gluten)\b|글루텐\s*저감/.test(name+' '+row('packaging_claims'))) {
     const fr = country==='fr';
     check('reduced_gluten','글루텐 저감 표시',fr
       ? '특수 가공한 해당 곡물 원료, 판매 상태의 완제품 100 mg/kg 이하와 “très faible teneur en gluten” 문구를 확인했습니다. 귀리는 오염 방지와 20 mg/kg 이하가 필요합니다.'

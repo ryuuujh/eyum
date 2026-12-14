@@ -37,7 +37,8 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
   const guide=claims_guide[country], basis=sg?'HPB 영양표시 가이드 부록 I':'EU 1924/2006 부속서';
   const check=(id:string,title:string,label:string,reference=basis,url:string=guide) => checks.push({id,title,label,basis:reference,url,row:'nutrition'});
   const meal_question=sg&&(has('free_sugar')||has('free_fat'));
-  const energy_question=sg&&has('low_energy')&&!has('free_energy');
+  // SG에서 1회분 무열량 조건을 충족해도 별도 저열량 표시는 식품 유형별 기준량으로 검사한다.
+  const energy_question=sg&&has('low_energy');
   const daily_question=sg&&(has('source_protein')||has('high_protein')||has('source_energy')||has('high_energy'));
   let serving_question=meal_question&&facts.type==='meal';
   const result=()=>({errors:[...new Set(errors)],checks,comparisons,meal_question,energy_question,serving_question,daily_question,registered_serving:display_serving(n.serving_size),guide,basis});
@@ -190,12 +191,13 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
     else if(sg&&has('free_energy')){
       if(valid(kcal)&&exceeds(kcal,1))portion('열량',kcal,5,'≤','kcal');
       else compare('열량',kcal,1,'kcal/'+per);
-    } else if(energy_question){
+    } else if(!sg)errors.push('무열량 표시는 100 mL 기준 자료가 필요합니다. 별도 기준인 탁상용 감미료는 지원하지 않습니다.');
+    if(energy_question){
       const type=facts.low_energy_type;
       if(!type||!['beverage','spread','other'].includes(type))errors.push('저열량 강조의 적용 식품 유형을 선택하세요.');
       else if((type==='beverage')!==liquid)errors.push('저열량 강조의 기준 단위가 맞지 않습니다. 음료는 100 mL, 그 외 식품은 100 g 자료가 필요합니다.');
       else compare('열량',kcal,type==='beverage'?8:type==='spread'?100:50,'kcal/'+per);
-    } else errors.push('무열량 표시는 100 mL 기준 자료가 필요합니다. 별도 기준인 탁상용 감미료는 지원하지 않습니다.');
+    }
   }
   if(serving_question)check('serving_label','1회 제공량 근거','표시된 1회 제공량과 제품 조제 방법, 이에 따른 영양정보 표기 조건을 확인했습니다.');
   check('claim_basis','강조 기준량 확인','계산에 사용한 제품 상태(조제 전후), 식품 유형, 표시 단위와 분석자료가 실제 판매 문구에 적용됩니다.');

@@ -96,7 +96,7 @@ export function local_name(raw: string, country: 'fr' | 'sg'): string | null {
 }
 const strip = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').toLowerCase();
 // 2026-12-10(2단계): 원재료 이름에 이미 같은 물질 이름이 다른 표기로 있으면(Soy sauce의 soy 등) 덧붙이지 않는다. 표시 이름 → 같은 뜻으로 인정할 표기.
-const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean'], peanut: ['groundnut'], sulphite: ['sulfite'], 'sulphur dioxide': ['sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'] };
+const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean','soy bean'], peanut: ['groundnut'], sulphite: ['sulfite'], 'sulphur dioxide': ['sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'], shrimp:['prawn'], prawn:['shrimp'], oats:['oat'] };
 export const name_variants = (name: string): string[] => [name, ...(variants[name] ?? [])];
 // 원재료 문구 안에서 알레르기 이름을 찾는다(대소문자·악센트·œ/oe·복수 s 무시, 낱말 경계). 찾으면 [시작, 끝] 글자 위치.
 export function find_term(text: string, name: string): [number, number] | null {

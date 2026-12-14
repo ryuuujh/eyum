@@ -41,6 +41,6 @@ export function sg_claim_problems(state: State, rows: readonly ClaimRow[] = []):
   const selected = sg_required_nutrients(state);
   const missing = nutrient_claims.filter(([ids,key,,pattern]) => (ids.some(id=>claims.has(id)) || pattern.test(text)) && !selected.includes(key))
     .map(item=>item[2]);
-  if (!missing.length && claims.size && !sg_nip_duty_yes_only(state)) missing.push('영양·건강 강조');
-  return missing.length ? ['영문 강조 문구와 영양정보 선택 불일치 · 표시 의무와 강조 항목 확인 (' + missing.join('·') + ')'] : [];
+  if (!missing.length && claims.size && !sg_nip_duty_yes_only(state)) missing.push(claims.has('low_energy')?'저열량 강조':'영양·건강 강조');
+  return missing.length ? ['강조 문구와 영양정보 선택 불일치 · 표시 의무와 강조 항목 확인 (' + missing.join('·') + ')'] : [];
 }

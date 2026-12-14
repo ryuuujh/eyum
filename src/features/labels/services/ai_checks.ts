@@ -168,7 +168,7 @@ const action_groups: [string, RegExp][] = [
   ['open', /열(?:지|어|면|기)|개봉|\b(?:open|opening)\b|ouvr/i],
   ['heat', /가열|데우|끓|전자레인지|\b(?:heat|heating|microwave|boil)\b|chauff|r[ée]chauff|bouill|micro-?ondes/i],
   ['use', /사용|재사용|\b(?:use|using|reuse)\b|utilis/i],
-  ['drink', /마시|\b(?:drink|drinking)\b|\bboi[rs]\b|buv/i],
+  ['drink', /(?<!지\s*)마시|\b(?:drink|drinking)\b|\bboi[rs]\b|buv/i], // "먹지 마시고"의 보조동사는 음용 지시가 아니다.
   ['store', /보관|\b(?:store|storing|keep)\b|conserv|gard(?:er|ez)/i],
   ['freeze', /냉동|얼리|\bfreez|cong[ée]l/i],
   ['wash', /씻|세척|\bwash|\blav(?:er|ez)/i],
@@ -427,10 +427,51 @@ export function origin_problems(source_name: string, source_origin: string | nul
 // 알레르기 이름 누락·추가, 직접 함유 ↔ 교차접촉(시설·혼입 가능) 변경, 주요 안전 표현(화상·질식·어린이) 누락. 부정·온도·수치·단위는 meaning_problems가 따로 본다.
 // 자동 검사는 안전성과 번역 정확성을 보증하지 않는다(규칙에 걸리지 않은 오역은 사람이 확인).
 const safety_words: [RegExp, RegExp, string][] = [
-  [/화상|데일|뜨거|뜨겁/, /burn|scald|hot|brûl|chaud|échaud/i, '화상·뜨거움 주의 표현'],
+  [/화상|데일|뜨거|뜨겁/, /burn|scald|\bhot\b|brûl|chaud|échaud/i, '화상·뜨거움 주의 표현'],
   [/질식|목에\s*걸/, /chok|suffoc|étouff/i, '질식 주의 표현'],
   [/어린이|영유아|유아|아기/, /child|infant|baby|enfant|bébé|nourrisson/i, '어린이 관련 표현'],
 ];
+
+// 주의 문구를 통째로 지우거나 문장을 합치면 절 개수로 부정 표현을 대조할 수 없다.
+// 탈산소제는 명칭, 섭취 금지, 제거 지시, 조리 전이라는 시점을 서로 독립적으로 확인한다.
+const absorber = /탈\s*산소제|산소\s*(?:흡수|제거)제|oxygen[- ]?(?:absorber|scavenger|absorbing (?:packet|sachet))|(?:absorbeur|sachet|capteur)\s+d['’]oxyg[eè]ne/iu;
+const eating = /먹|섭취|드시|삼키|삼킬|\b(?:eat|eating|consume|ingest|swallow)\b|mang(?:er|ez)|consomm(?:er|ez)|ing[ée]r(?:er|ez)|aval(?:er|ez)/iu;
+const removal = /제거(?!제)|빼|꺼내|버리|\b(?:remove|take out|discard|throw away)\b|(?:retir|enlev|ôt|jet)(?:er|ez)/iu;
+const before_cooking = /(?:조리|가열|데우기)\s*전|(?:제거|뺀|버린|꺼낸)\s*후\s*(?:에\s*)?(?:조리|가열)|\b(?:before|prior to)\s+(?:cook|heat|microwav|prepar)|\bavant\s+(?:(?:la|le|de|faire|passage au)\s+)*(?:cuisson|pr[ée]par|chauff|r[ée]chauff|micro-ondes)/iu;
+
+function absorber_instructions(text: string) {
+  const parts = text.split(/[.!?;\n。]+|\s+(?:and|then|et|puis)\s+|(?<=마시고|말고|마시며)\s*/iu).map(s=>s.trim()).filter(Boolean);
+  // "Remove it." / "Ne pas le manger."처럼 바로 다음 절에서 대명사로 받거나 목적어를 생략할 수도 있다.
+  const refers_back = /^(?:조리|가열|반드시|제거|빼|꺼내|먹지|섭취)|\bit\b|\ble\s+(?:mang|consomm|retir)|\bl['’](?:aval|ing[ée]r|enlev)|-le\b/iu;
+  const implicit_object = /\b(?:remove|discard|retirer|retirez|eat|ingest|manger|avaler)(?:$|\s+(?:before|after|avant|apr[eè]s)\b)/iu;
+  const related = parts.filter((part,i) => absorber.test(part) || (i > 0 && absorber.test(parts[i-1]) &&
+    (refers_back.test(part) || implicit_object.test(part) || /(?:조리|가열)\s*전/.test(part))));
+  const negative = (s: string) => has_source_negation(s) || has_target_negation(s);
+  const eat = related.filter(s=>eating.test(s));
+  const remove = related.filter(s=>removal.test(s));
+  return {
+    forbidden: eat.some(negative),
+    affirmative: eat.some(s=>!negative(s)),
+    remove: remove.some(s=>!negative(s)),
+    keep: remove.some(negative),
+    before: remove.some(s=>before_cooking.test(s)),
+  };
+}
+
+export function safety_word_problems(source: string, target: string, warning=true): string[] {
+  const out: string[] = [];
+  // 조리법의 "뜨거운 물"은 화상 주의 문구와 구별한다.
+  if (warning) for (const [ko, translated, name] of safety_words) {
+    if ((ko.test(source) || translated.test(source)) && !translated.test(target)) out.push(name+' 누락');
+  }
+  if (!absorber.test(source)) return out;
+  if (!absorber.test(target)) return [...out, '탈산소제 주의 문구 누락'];
+  const original = absorber_instructions(source), displayed = absorber_instructions(target);
+  if (original.forbidden && (!displayed.forbidden || displayed.affirmative)) out.push('탈산소제 섭취 금지 문구 누락 또는 의미 변경');
+  if (original.remove && (!displayed.remove || displayed.keep)) out.push('탈산소제 제거 지시 누락 또는 의미 변경');
+  else if (original.before && !displayed.before) out.push('탈산소제 제거 시점(조리 전) 확인 필요');
+  return out;
+}
 // ───── 12/8(발견 사항 25·26): 성분별 함유·혼입 가능·시설·비함유 의미 비교, 조건부 금지의 조건 보존 ─────
 // 한국어·영어·프랑스어 표지를 한 번에 본다(원문이 영어일 수 있고 AI 역번역은 한국어다). 원문과 번역문을 직접 비교하는 것이 기준이고 역번역은 보조 확인에만 쓴다.
 // 알레르기 이름이 나온 부분(절)마다 종류를 정한다: none(비함유) > facility/facility_may(시설) > may(혼입·가능성; "may contain"의 contain은 함유가 아님) > direct(함유) > unknown.
@@ -518,7 +559,7 @@ export function precaution_problems(source: string, target: string, label: (grou
   out.push(...condition_problems(source, target));
   // 역번역은 AI가 만든 값이라 독립 검증이 아니다. 원문과 번역문의 직접 비교가 기준이고, 역번역은 어긋날 때 보조로 알리기만 한다.
   if (back_ko?.trim()) out.push(...claim_problems(source, back_ko, label).map(m => `역번역 보조 확인: ${m}`));
-  for (const [s, tw, name] of safety_words) if (s.test(source) && !tw.test(target)) out.push(`${name} 누락`);
+  out.push(...safety_word_problems(source, target));
   return out;
 }
 

@@ -4,6 +4,8 @@ import { map_product } from '../adapters/product_mapper.ts';
 import { validate_product } from '../adapters/product_validator.ts';
 import { review_nutrition } from '../services/nutrition_review.ts';
 import { review_nutrition_label } from '../services/nutrition_label.ts';
+import { nutrition_assay } from '../services/nutrition_assay.ts';
+import { reference_rounding_checks } from '../services/nutrition_reference.ts';
 import { nutrition_claims } from '../services/nutrition_claims.ts';
 import { country_review, confirm_country_check } from '../services/country_review.ts';
 
@@ -171,4 +173,76 @@ test('싱가포르 패널 생략이나 수동 확인을 선택해도 원본 충�
   const check=()=>country_review(x);
   for(const item of check().checks)x.input.country_answers=confirm_country_check(check(),item.id,true);
   assert.match(check().problems.join(),/완제품.*당류.*2.*0\.4/);
+});
+
+test('완제품 표시에 한해 반올림으로 재현되는 차이는 구분하고 초안은 원값으로 계산한다',()=>{
+  for(const [sugar_g,displayed] of [[3.49,3],[3.5,4],[2.65,2.7],[1.005,1.01],[.6749,.67]]){
+    const n=review(response({sugar_g,values:{sugar_g:displayed}}));
+    assert.deepEqual(n.reference_errors,[]);
+    assert.deepEqual(n.reasons,[]);
+    assert.equal(n.reference_rounding.length,1);
+    assert.match(n.reference_rounding[0],/100 g당 당류 표시값 .*구성품 합산/);
+    const exact=review(response({sugar_g}));
+    assert.deepEqual(exact.reference_rounding,[]);
+    for(const country of ['sg','fr']){
+      const panel=review_nutrition_label(n,country,'unit');
+      assert.deepEqual(panel.label_held_reasons,[]);
+      assert.deepEqual(panel.rows,review_nutrition_label(exact,country,'unit').rows);
+      const [check]=reference_rounding_checks(country,n.reference_rounding);
+      assert.match(check.label,/포장 원본/);
+      assert.deepEqual(reference_rounding_checks(country),[]);
+    }
+  }
+});
+
+test('반올림 경계 밖, 0 불일치, 수치 누락과 단위 충돌은 대조 확인으로 해제할 수 없다',()=>{
+  for(const [sugar_g,displayed] of [[3.5,3],[2.6499,2.7],[1.015,1.01],[.0001,0],[0,.01],[null,.2]]){
+    const n=review(response({sugar_g,values:{sugar_g:displayed}}));
+    assert.deepEqual(n.reference_rounding,[]);
+    assert.match(n.reference_errors.join(),sugar_g===null?/자료 없음/:/당류/);
+    assert.ok(review_nutrition_label(n,'fr','unit').rows.every(r=>r.value===null));
+  }
+  const n=review(response({basis:'100 mL당',sugar_g:1.005,values:{sugar_g:1.01}}));
+  assert.deepEqual(n.reference_rounding,[]);
+  assert.match(n.reference_errors.join(),/단위/);
+});
+
+test('완제품 부피 환산 후 반올림, 불일치, 확인된 0을 개별 구분한다',()=>{
+  const n=review(response({amount:250,unit:'mL',basis:'총 내용량당',sugar_g:.19,
+    values:{sugar_g:.48,protein_g:30,trans_fat_g:0}}));
+  assert.equal(n.reference_rounding.length,1);
+  assert.match(n.reference_rounding[0],/250 mL당 당류.*0\.48.*0\.475/);
+  assert.equal(n.reference_errors.length,1);
+  assert.match(n.reference_errors[0],/단백질.*30.*32\.5/);
+  assert.ok(review_nutrition_label(n,'sg','unit').rows.every(r=>r.value===null));
+});
+
+test('완제품 표시의 반올림을 영양 강조 경계나 시험성적서 대조에 적용하지 않는다',()=>{
+  const n=review(response({sugar_g:.54,values:{sugar_g:.5}}));
+  assert.equal(n.reference_rounding.length,1);
+  for(const [country,text] of [['sg','Sugar-free'],['fr','Sans sucres']]){
+    const result=nutrition_claims(country,[{key:'product_name',text}],n,{type:'standard'});
+    assert.match(result.errors.join(),/당류.*0\.54/);
+    assert.match(nutrition_assay(country,n,{sugar_g:'0.5'}).errors.join(),/시험성적서.*당류/);
+    assert.deepEqual(nutrition_assay(country,n,{sugar_g:'0.54'}).errors,[]);
+  }
+});
+
+test('국가별 반올림 대조는 패널 생략에도 남고 기존 확인은 원수치가 달라지면 무효다',()=>{
+  for(const country of ['sg','fr']){
+    const inspect=(sugar_g,country_answers)=>{
+      const p=map_product(validate_product(response({sugar_g,values:{sugar_g:.4}})));
+      return country_review({country,product:p,pack:'unit',nutrients:review_nutrition(p),
+        rows:[{key:'product_name',text:country==='sg'?'Tomato sauce':'Sauce tomate'}],
+        input:{country_answers,output_checks:country==='sg'?{sg_nip_duty_none:true,sg_nip_not_required:true}:{}}});
+    };
+    const first=inspect(.42);
+    assert.match(first.problems.join(),/완제품 표시값 반올림 대조/);
+    const saved=confirm_country_check(first,'reference_rounding',true);
+    assert.ok(inspect(.42,saved).checked.includes('reference_rounding'));
+    const changed=inspect(.43,saved);
+    assert.ok(!changed.checked.includes('reference_rounding'));
+    assert.match(changed.problems.join(),/완제품 표시값 반올림 대조/);
+    assert.match(inspect(.46,saved).errors.join(),/완제품.*당류.*0\.46/);
+  }
 });

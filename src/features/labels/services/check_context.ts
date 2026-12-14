@@ -65,7 +65,11 @@ export function current_checks(input:ProductionInput,rows:Rows):ProductionInput 
 // 직접 수정 후 복원해도 수정 전 확인이 저절로 살아나지 않게 한다.
 export function invalidate_edit(input:ProductionInput,key:string):ProductionInput {
   const state={...input.output_checks};
-  for(const id of Object.keys(state) as OutputCheckId[])if(keys_for(id).includes(key))delete state[id];
+  for(const id of Object.keys(state) as OutputCheckId[]){
+    const linked=key==='packaging_claims' && (check_row_keys[id]==='nutrition'||
+      ['sg_prohibited_claims','fr_prohibited_claims','organic_terms','gluten_free_claim','fr_quid'].includes(id));
+    if(linked||keys_for(id).includes(key))delete state[id];
+  }
   const next={...input,output_checks:state};
   if (next.country_answers) next.country_answers={...next.country_answers,scope:undefined,checked:undefined};
   return next;

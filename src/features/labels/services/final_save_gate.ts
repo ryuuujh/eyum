@@ -12,7 +12,7 @@ import { country_group } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, group_name, specific_terms, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { direct_ingredient } from './allergen_statements.ts';
+import { direct_ingredient, direct_ingredient_spans } from './allergen_statements.ts';
 
 type Result = ReturnType<typeof label_review_result>;
 export type FinalBlocker = { id: string; title: string; lines: string[] };
@@ -173,7 +173,8 @@ export function fr_ingredient_emphasis_lines(direct: RegisteredGroup[], ingredie
   for (const g of direct) {
     for (const specific of registered_names(g, 'fr')) {
       const name = specific ?? group_name.fr[g.group as AllergenGroup] ?? g.group;
-      if (direct_ingredient(ingredients.text,name,'fr',ingredients.emphasis??[])) continue;
+      const spans=direct_ingredient_spans(ingredients.text,name);
+      if (spans.length && spans.every(hit=>ingredients.emphasis?.some(e=>e.start===hit.start&&e.end===hit.end))) continue;
       out.push(`${label(g.group)}: 원재료 목록에 알레르기 이름(${name}) 강조 없음${ingredients.status === 'edited' ? ' · 원재료 줄에 등록된 이름을 다시 입력하거나 자동 문구로 복원 후 확인' : ''}`);
     }
   }

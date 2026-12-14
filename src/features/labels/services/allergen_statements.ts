@@ -9,6 +9,7 @@ type Mode = 'direct'|'cross'|'negative'|'plain'|'other';
 type Span = {start:number; end:number};
 type Row = {key:string; text:string};
 const titles:Record<string,string> = {
+  packaging_claims:'기존 포장 강조 문구',
   product_name:'식품명', ingredients:'원재료', precaution:'주의 문구', storage:'보관 방법', instructions:'조리 방법', allergens:'알레르기 문구',
 };
 const clean = (s:string) => s.normalize('NFC').toLowerCase().replace(/[‐‑‒–—−]/gu,'-').replace(/’/gu,"'").trim();

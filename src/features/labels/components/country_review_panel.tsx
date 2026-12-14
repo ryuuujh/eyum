@@ -4,15 +4,16 @@ import { evidence_history } from '../services/regulatory_evidence';
 import { eu_doc, eurlex_html, source_urls } from '../services/source_urls';
 import styles from '../../../app/labels/labels.module.css';
 
-type Props = {review:CountryReview; disabled:boolean; on_change:(answers:CountryAnswers)=>void};
+type Props = {review:CountryReview; disabled:boolean; on_change:(answers:CountryAnswers)=>void; on_apply_name:(name:string)=>void};
 
-export function CountryReviewPanel({review,disabled,on_change}:Props) {
+export function CountryReviewPanel({review,disabled,on_change,on_apply_name}:Props) {
   const {nutrition,errors,checks,checked,problems,facts,unit}=review;
   const {assay,beverage,beverage_question,basis,country}=review;
   const entered=assay.fields.filter(f=>f.entered);
   const values=Object.fromEntries(entered.map(f=>[f.key,f.text]));
   // 수치·적용 조건을 편집하면 이전 확인 결과는 재사용하지 않는다.
-  const update=(next:CountryAnswers)=>on_change({facts,beverage,assay:values,...next});
+  const {sources,description,packaging_claims}=review;
+  const update=(next:CountryAnswers)=>on_change({facts,beverage,assay:values,packaging_claims,ingredient_references:sources.values,...next});
   const change=(next:ClaimFacts)=>update({facts:{...facts,...next}});
   const amount=(key:'serving'|'daily',name:string)=><label>{name} ({unit})
     <input inputMode="decimal" maxLength={16} value={typeof facts[key]==='string'?facts[key]:''}
@@ -40,6 +41,39 @@ export function CountryReviewPanel({review,disabled,on_change}:Props) {
     </details>
     <fieldset disabled={disabled}>
       <legend className={styles.visually_hidden}>제품별 적용 조건</legend>
+      {description.suggestion&&<div className={styles.country_comparison}>
+        <strong>식품명 설명 후보</strong>
+        <p lang={country==='fr'?'fr':'en'}>{description.suggestion}</p>
+        <p>확인된 구성품으로 만든 후보입니다. 현지에서 쓰는 식품명과 대조한 뒤 적용하세요.</p>
+        <button type="button" className={styles.btn_outline} onClick={()=>on_apply_name(description.suggestion)}>미리보기에 적용</button>
+      </div>}
+      <div className={styles.packaging_input}>
+        <label>기존 포장에 남는 강조 문구
+          <textarea rows={2} maxLength={1200} value={packaging_claims} placeholder="예) LOW CAL, Sugar free"
+            onChange={e=>update({packaging_claims:e.target.value})}/>
+        </label>
+        <small>앞면·옆면·뚜껑의 로고와 문구를 그대로 입력하세요. 사진 속 문구는 자동으로 읽지 않습니다. 검토용으로만 저장됩니다.</small>
+      </div>
+      {(sources.fields.length>0||sources.malformed)&&<details className={styles.country_sources}>
+        <summary>원료 규격서 대조 · {Object.keys(sources.values).length}개 입력</summary>
+        <p>같은 수출용 규격서에서 확인할 원료만 입력하세요. 알레르기는 하위 원료를 포함해 쉼표로 구분합니다. 시설 혼입은 제외하고, 직접 함유 성분이 없으면 ‘없음’을 적으세요. 빈칸은 대조하지 않습니다.</p>
+        <p>입력값은 작업에 저장하며 라벨과 AI 번역에는 넣지 않습니다. 배합 비율이나 연락처는 제외하세요.</p>
+        {sources.malformed&&<button type="button" className={styles.btn_small} onClick={()=>update({ingredient_references:{}})}>규격서 대조 입력 초기화</button>}
+        {sources.fields.map(f=><div className={styles.source_entry} key={f.id}>
+          <strong>{f.label}</strong>
+          <span>등록 알레르기 · {f.registered_allergens.join(', ')||'기재 없음'}</span>
+          <div>
+            <label>규격서 원료명
+              <input aria-label={f.label+' 규격서 원료명'} type="text" maxLength={100} value={f.value.name} placeholder="한국어 원료명"
+                onChange={e=>update({ingredient_references:{...sources.values,[f.id]:{...f.value,name:e.target.value}}})}/>
+            </label>
+            <label>직접 함유 알레르기
+              <input aria-label={f.label+' 규격서 직접 함유 알레르기'} type="text" maxLength={200} value={f.value.allergens} placeholder="예) 밀, 대두"
+                onChange={e=>update({ingredient_references:{...sources.values,[f.id]:{...f.value,allergens:e.target.value}}})}/>
+            </label>
+          </div>
+        </div>)}
+      </details>}
       {beverage_question&&<label>포장 음료 Nutri-Grade 적용
         <select value={beverage??''} onChange={e=>update({beverage:e.target.value==='covered'?'covered':e.target.value==='excluded'?'excluded':undefined})}>
           <option value="">적용 여부 선택</option>

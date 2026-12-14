@@ -1,11 +1,14 @@
 import type { ProductResponse, nutrient_keys } from '../adapters/product_validator';
 import type { ClaimRow } from './claim_terms';
+import type { CountryCheck } from './nutrition_claims';
+// @ts-expect-error -- Node 직접 실행에 필요한 확장자
+import { source_urls } from './source_urls.ts';
 
 type Nutrient = typeof nutrient_keys[number];
 type Values = Record<Nutrient, number | null>;
 type Unit = 'g' | 'mL';
 type Serving = { serving_size:number|null; legacy_per_serving:Partial<Values>|null };
-type Reference = Serving & { reference_errors:string[] };
+type Reference = Serving & { reference_errors:string[]; reference_rounding:string[] };
 
 export const reference_labels = {
   sugar_g:'당류', sodium_mg:'나트륨', protein_g:'단백질', carb_g:'탄수화물', fat_g:'지방',
@@ -19,9 +22,36 @@ const show=(value:number)=>Number(value.toPrecision(12)).toString();
 // 화면은 유효숫자 12자리로 안내한다. 100g / 3회처럼 순환하는 값은 같은 안내값으로 입력해도
 // 판정에는 입력용 문자열 대신 나눗셈 원값을 사용한다.
 export const display_serving=(value?:number|null)=>value==null?null:Number(show(value));
-// 표시 반올림과 법령상 허용 오차를 추정하지 않는다. 이진 부동소수점의 계산 오차만 배제한다.
+// 기준량·제공량 대조에서는 이진 부동소수점의 계산 오차만 배제한다.
 const same=(a:number,b:number)=>Number.isFinite(a) && Number.isFinite(b) &&
   Math.abs(a-b)<=Number.EPSILON*16*Math.max(1,Math.abs(a),Math.abs(b));
+
+// 포장 표시값은 숫자로 저장되어 끝의 0이 사라질 수 있다. 남은 자릿수로 반올림이
+// 재현돼도 사람이 원본을 확인해야 한다. 0 표시의 근거나 별도 허용차는 추정하지 않는다.
+function matches_rounding(calculated:number, displayed:number) {
+  if (!calculated || !displayed) return false;
+  const parts=String(displayed).match(/^\d+(?:\.(\d+))?$/);
+  if (!parts) return false;
+  const scale=10**(parts[1]?.length??0);
+  const scaled=calculated*scale;
+  const half=Math.floor(scaled)+0.5;
+  // 단위 환산으로 반올림 경계 바로 아래에 놓인 경우만 연산 오차를 보정한다.
+  const rounded=Math.round(same(scaled,half)?half:scaled);
+  return Number.isSafeInteger(rounded) && rounded/scale===displayed;
+}
+
+export function reference_rounding_checks(country:'fr'|'sg', lines:readonly string[]=[]):CountryCheck[] {
+  if (!lines.length) return [];
+  // 확인 범위에는 안내 문구도 포함되므로 원본 JSON의 키 순서가 바뀌어도 같은 순서로 나열한다.
+  const summary=[...lines].sort().join(' / ');
+  return [{
+    id:'reference_rounding', row:'nutrition', title:'완제품 표시값 반올림 대조',
+    label:summary+'. 등록된 자릿수로 반올림하면 일치합니다. 법적 허용 여부는 별도 검토가 필요합니다. 포장 원본에서 기준량과 반올림 자릿수를 확인했습니다.',
+    basis:country==='fr'?'EU 영양표시 반올림 지침':'HPB 영양표시 가이드',
+    url:country==='fr'?source_urls.ec_tolerance_guidance:source_urls.hpb_nutrition_labelling,
+  }];
+}
+
 const base_amount=(num:string,unit:string,expected:Unit)=>{
   const value=Number(num)*(['kg','l'].includes(unit)?1000:1);
   return valid(value)&&value>0&&(['ml','l'].includes(unit)===(expected==='mL'))?value:null;
@@ -56,6 +86,7 @@ function serving_conflict(total:Values, per_serving:Partial<Values>, count:numbe
 
 export function nutrition_reference(source:ProductResponse, total:Values, unrounded:Values, weight:number, unit:Unit):Reference {
   const reference_errors:string[]=[];
+  const reference_rounding:string[]=[];
   const count=source.servings_per_pack;
   const per_serving=source.nutrition.perServing as Partial<Values>|undefined;
   let serving_size:number|null=null;
@@ -75,7 +106,7 @@ export function nutrition_reference(source:ProductResponse, total:Values, unroun
     } else if(serving_size==null) serving_size=measure.value;
   }
   const legacy_per_serving=count==null && per_serving && keys.some(k=>valid(per_serving[k]))?per_serving:null;
-  const result=()=>({reference_errors,serving_size,legacy_per_serving});
+  const result=()=>({reference_errors,reference_rounding,serving_size,legacy_per_serving});
   const field=source.fields?.find(f=>f.key==='product.label_nutrition');
   if(!field || (field.raw==null&&!field.value&&field.status!=='confirmed'))return result();
   const raw=field.raw;
@@ -104,10 +135,16 @@ export function nutrition_reference(source:ProductResponse, total:Values, unroun
     const k=key as Nutrient;
     const raw_value=unrounded[k];
     const calc=valid(raw_value)?raw_value*amount/100:null;
-    if(valid(calc)&&same(calc,value)) continue;
+    if(valid(calc)&&(calc===value || (calc>0&&value>0&&same(calc,value)))) continue;
     const suffix=' '+reference_unit(k);
-    reference_errors.push('완제품 '+show(amount)+' '+unit+'당 '+reference_labels[k]+' 표시값 '+show(value)+suffix+
-      ' · 구성품 합산 '+(valid(calc)?show(calc)+suffix:'자료 없음')+' · 제품 관리에서 포장과 영양자료의 기준·반올림·원본을 대조하세요.');
+    const line='완제품 '+show(amount)+' '+unit+'당 '+reference_labels[k]+' 표시값 '+show(value)+suffix;
+    if(!valid(calc)){
+      reference_errors.push(line+' · 구성품 합산 자료 없음 · 제품 관리에서 구성품별 영양자료를 확인하세요.');
+    } else if(matches_rounding(calc,value)){
+      reference_rounding.push(line+' · 구성품 합산 '+show(calc)+suffix);
+    } else {
+      reference_errors.push(line+' · 구성품 합산 '+show(calc)+suffix+' · 제품 관리에서 포장과 영양자료의 기준·원본을 대조하세요.');
+    }
   }
   return result();
 }

@@ -121,6 +121,54 @@ test('저열량 강조의 SG 식품 유형과 FR 액상·고형물 기준을 구
   pass(run('sg','Low calorie',{...v,carb_g:25},{low_energy_type:'spread'}));
   block(run('sg','Low energy',v,{low_energy_type:'spread'},'100mL'),/100 g/);
 });
+test('포장·제품명에 있는 한영불 저열량 문구와 약어를 양국의 기준과 대조한다',()=>{
+  const omitted={sg_nip_duty_none:true,sg_nip_not_required:true};
+  const facts={low_energy_type:'other'};
+  const n={basis:'100g',unrounded:base};
+  for(const text of ['LOW CAL','LOW-CAL','LOW‑CAL','Lo-Cal','lowcal','LOW\nCAL','LOW\u00adCAL','ＬＯＷ ＣＡＬ','Low Cal™',
+    'Low Cals.','Low in kcal','Low calorie','저칼로리','저 칼로리','저열량','저열량식','낮은 열량','칼로리가 낮은 간식',
+    'À faible valeur énergétique','Faible en calories','Faible teneur en énergie','Peu calorique','Hypocalorique']){
+    const rows=[...row('Sample'),{key:'packaging_claims',text}];
+    assert.match(sg_claim_problems(omitted,rows).join(),/저열량/,text);
+    assert.deepEqual(sg_claim_problems({sg_nip_duty_yes:true,sg_claim_basic:true},rows),[],text);
+    assert.equal(nutrition_claims('sg',rows,n).energy_question,true,text);
+    block(nutrition_claims('sg',rows,n,facts),/50 kcal/);
+    block(nutrition_claims('fr',rows,n),/40 kcal/);
+    block(run('fr',text),/170 kJ/);
+  }
+});
+test('일반 영양 수치·유사 단어·부정문·조리 예시와 완제품 저열량 표시를 구분한다',()=>{
+  const omitted={sg_nip_duty_none:true};
+  for(const text of ['LOCAL','Locally made','Low calcium','Low calibration','200 kcal','CAL','calories',
+    '먼저 칼로리 확인','열량 90 kcal','LOW CALCIUM SOUP','Calories par portion']){
+    assert.equal(run('sg',text).energy_question,false,text);
+    assert.deepEqual(sg_claim_problems(omitted,row(text)),[],text);
+  }
+  for(const text of ['Not a low-calorie product','Serve with LOW CAL dressing','Ce produit n’est pas faible en calories',
+    '저칼로리 제품이 아닙니다','저열량 아님']){
+    const r=run('sg',text);
+    assert.equal(r.energy_question,false,text);
+    assert.ok(r.checks.some(c=>c.id==='claim_context'),text);
+    assert.deepEqual(sg_claim_problems(omitted,row(text)),[],text);
+  }
+  assert.deepEqual(sg_claim_problems(omitted,[{key:'ingredients',text:'Low-calorie syrup'},
+    {key:'nutrition',text:'LOW CAL'},{key:'importer',text:'LOW CAL'}]),[]);
+  assert.deepEqual(sg_claim_problems(omitted,[...row('LOW'),{key:'packaging_claims',text:'CAL'}]),[]);
+});
+test('포장 원문에만 저열량이 있어도 근거 부족 시 통과시키지 않는다',()=>{
+  const rows=[...row('Sample'),{key:'packaging_claims',text:'LOW-CAL'}];
+  for(const country of ['sg','fr']){
+    const n={basis:'100g',unrounded:base,energy_unknown:['미확인']};
+    block(nutrition_claims(country,rows,n,{low_energy_type:'other'}),/열량.*원자료/);
+    block(nutrition_claims(country,rows,{...n,reasons:['검토 필요']}),/원자료 불일치/);
+  }
+});
+test('SG에서 무열량과 저열량을 함께 표기해도 저열량 수치와 영양표 의무를 별도로 확인한다',()=>{
+  const text='Zero calories · LOW CAL';
+  block(run('sg',text,{}, {serving:'1',low_energy_type:'other'}),/50 kcal/);
+  assert.ok(sg_claim_problems({sg_nip_duty_none:true,sg_nip_duty_yes:true},row(text)).length);
+  assert.ok(sg_claim_problems({sg_nip_duty_none:true},[{key:'packaging_claims',text:'LOW CAL'}]).length);
+});
 test('FR 액상 저열량은 kcal·kJ를 따로 계산하고 SG 강조에는 실제 표시 가능한 항목이 필요하다',()=>{
   const v={carb_g:5,protein_g:0,fat_g:0,fiber_g:0};
   const fr=run('fr','Low energy',v,{},'100mL');

@@ -326,14 +326,15 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 2026-12-13(담당자 결정): SG는 로트 번호를 비워도 LOT 줄을 라벨에 남겨 두고(자리표시 + [확인]), LOT 줄 [확인]으로 생략 조건을 채웠을 때만 뺀다. FR은 그대로.
   const hidden_rows=new Set<string>(['production_date',...(context?.lot_enabled===false&&(country_code!=='sg'||!lot_problem)?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
   const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
+  const printed_claims=typeof context?.country_answers?.packaging_claims==='string'?context.country_answers.packaging_claims:'';
   const out_checks=country_code&&context?output_checks(country_code,pack,{
     sg_lot_empty:country_code==='sg'&&!context.lot.value.trim(),
     sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),
     sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),
     sg_nip_duty_yes:sg_nip_duty_yes_only(context.output_checks),
     empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),
-    gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),
-    organic:Boolean(selected&&has_organic(selected.components))||Boolean(draft_rows?.some(r=>['product_name','ingredients','precaution'].includes(r.key)&&organic_wording(r.text)))}):[];
+    gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text])||gluten_free_claim([printed_claims]),
+    organic:organic_wording(printed_claims)||Boolean(selected&&has_organic(selected.components))||Boolean(draft_rows?.some(r=>['product_name','ingredients','precaution'].includes(r.key)&&organic_wording(r.text)))}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
   const allergens=selected&&country_code?allergen_summary(selected,country_code,ai_result):null;
   const expiry=printed_expiry(context);
@@ -919,7 +920,11 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           {refill_button}
         </div>}
         {country_result&&context&&nutrients&&<CountryReviewPanel review={country_result} disabled={blocked}
-          on_change={country_answers=>change_production({...context,country_answers,country_answers_source:nutrients.source_signature})}/>}
+          on_apply_name={name=>apply_preview_edit('product_name',name,true)}
+          on_change={country_answers=>{
+            const next=(country_answers.packaging_claims??'')===printed_claims?context:invalidate_edit(context,'packaging_claims');
+            change_production({...next,country_answers,country_answers_source:nutrients.source_signature});
+          }}/>}
         {country_code&&<div className={styles.sheet_actions}>
           <span role="status" className={styles.muted}>{status_text}</span>
           <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>

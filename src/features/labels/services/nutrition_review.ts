@@ -133,7 +133,7 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
   if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
   if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const,
-    reference_errors:[] as string[], serving_size:null, legacy_per_serving:null };
+    reference_errors:[] as string[], reference_rounding:[] as string[], serving_size:null, legacy_per_serving:null };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
