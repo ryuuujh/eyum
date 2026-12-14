@@ -1,5 +1,5 @@
 // 2026-12-10 최유진(라벨 정확도 3단계): 법령 최신성은 자동 조회(4단계에서 삭제)가 아니라 "담당자가 공식 원문을 열어 확인한 날짜·이름"으로 판단한다.
-// - 이 탭의 생성 규칙은 기준일(rules_baseline.date)에 공식 원문과 대조했다(feature_spec §75). 담당자는 아래 원문에서 기준일 이후 개정·시행 예정 공지가 없음을 확인하고 기록한다.
+// - 기준일은 코드의 규칙 판본 날짜다. 담당자는 각 출처의 판본 이후 개정·시행 예정 공지를 확인하고 기록한다.
 // - 기록은 나라별로 하나이며 확인일로부터 law_confirm_valid_days일 동안 유효하다. 기준(rules_baseline.id)이 바뀌면(규칙 갱신) 이전 기록은 무효다.
 // - 기록 자체는 법령 적합성 판정이 아니라 "사람이 원문을 확인했다"는 기록이다. 개정이 있으면 확인하지 말고 개발 담당에게 알린다.
 // - 저장 위치: 로그인하면 팀 공유 DB(label_law_confirms, db_draft/label_law_confirms.sql — 적용 보류, 2026-12-13 자동 적용 대상에서 뺌). 개발 환경(mock)·DB 미적용 때는 이 브라우저(localStorage).
@@ -8,7 +8,7 @@ import type { LabelCountry } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { eu_doc, eurlex_all, eurlex_txt, source_urls } from './source_urls.ts';
 
-export const rules_baseline = { id: 'labels-rules-20261210', date: '2026-12-10' } as const;
+export const rules_baseline = { id: 'labels-rules-20261214-r2', date: '2026-12-14' } as const;
 export const law_confirm_valid_days = 30;
 // 2026-12-12(최유진, 담당자 지적): FR 출처를 SG(법령 1 + SFA 가이드·브리핑 + HPB)처럼
 // 핵심 묶음(core)과 조건부(conditional)로 나눴다(feature_spec §101).
@@ -48,12 +48,13 @@ export const law_confirm_sources: Record<LabelCountry, LawConfirmSource[]> = {
     { tier: 'conditional', when: '"글루텐 프리" 표시를 넣을 때', label: 'EU 글루텐 무함유·저함유 표시 규칙 828/2014', url: eurlex_all(eu_doc.eu_828), baseline: '원문', how: '개정·폐지 표시가 있는지' },
     { tier: 'conditional', when: '표시한 원산지와 주원료 원산지가 다를 때', label: 'EU 주원료 원산지 시행규칙 2018/775', url: eurlex_all(eu_doc.eu_2018_775), baseline: '통합본 2019-06-09(2020-04-01 적용, 2026-12-12 SPARQL 확인)', how: '"Current consolidated version"이 2019-06-09보다 새로운지' },
     { tier: 'conditional', when: '로트 표기·생략', label: 'EU 로트 표시 지침 2011/91/EU', url: eurlex_all(eu_doc.eu_2011_91), baseline: '원문(개정 없음)', how: '개정·폐지 표시가 있는지' },
+    { tier: 'conditional', when: '유기농 표기가 있는 원재료를 사용할 때', label: 'EU 유기농 생산·표시 규정 2018/848', url: eurlex_all(eu_doc.eu_2018_848), baseline: '통합본 2025-03-25(2026-12-14 EUR-Lex 대조)', how: '새 통합본이 있는지, 제30조의 표시 조건이 바뀌었는지' },
   ],
   sg: [
-    { label: '싱가포르 식품규정(Food Regulations)', url: source_urls.sg_food_regulations, baseline: '현행본 2026-12-10(S 92/2025 반영)', how: '"Current version as at" 날짜와 Timeline에 기준일 이후 개정(S 번호)이 있는지' },
+    { label: '싱가포르 식품규정(Food Regulations)', url: source_urls.sg_food_regulations, baseline: '2026-01-30 시행 통합본(S 92/2025 반영, 2026-12-14 원문 일부 대조)', how: 'Timeline에서 2026-01-30 이후 개정과 별도 시행일을 확인' },
     { label: 'SFA 식품 표시 요건 안내', url: source_urls.sfa_labelling_page, baseline: '표시 가이드 2025-11 개정판', how: '새 개정판·시행 예정 공지가 있는지' },
     // 2026-12-10: 2026-01-30 시행 개정(Food (Amendment) Regulations 2025, S 92/2025)의 SFA 설명 자료. 넣은 물·LOT·원산지 문구·소형 포장·금지 강조·글루텐 프리 기준.
-    { label: 'SFA 표시 개정 브리핑 자료(Amendments to Labelling Requirements for Prepacked Food)', url: source_urls.sfa_amendment_briefing, baseline: '41쪽판(2026-12-10 원문 대조, PDF)', how: '링크의 PDF가 새 판으로 바뀌었는지, 2026-01-30 이후 추가 개정 안내가 있는지' },
+    { label: 'SFA 표시 개정 브리핑 자료(Amendments to Labelling Requirements for Prepacked Food)', url: source_urls.sfa_amendment_briefing, baseline: '제목·판본 재확인 필요(기존 PDF 링크에서 안내서가 확인됨)', how: 'SFA 표시 요건 안내 페이지에서 브리핑 자료의 제목과 개정일 확인' },
     { label: 'HPB 영양표시 가이드(A guide to nutrition labelling for food products)', url: source_urls.hpb_nutrition_labelling, baseline: '2024-08판(aug24)', how: '페이지의 가이드 PDF가 2024-08판보다 새 판인지(영양표 항목·반올림·1회 제공량)' },
   ],
 };

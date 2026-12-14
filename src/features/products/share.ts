@@ -41,14 +41,21 @@ export type SharedProduct = {
   code: string;
   name_ko: string;
   updated_at: string | null;
+  label_source_revision?: string | null;
+  shared_percentage_ids?: string[];
   for: UseTab | null;          // 어느 탭용으로 걸렀는지 (null = 전체)
   external: boolean;           // true면 내부용 칸(단가 등)과 비공개 제조사 이름을 뺌
   summary: { total: number; usable: number; needs_check: number; missing: number };
   fields: SharedField[];
+  // 포장 문구와 동물성 원료는 내부 라벨 대조에만 쓴다. 포장에 실제로 남는지 별도 확인한다.
+  claims?: string | null;
   // amount × quantity = 제품에 들어가는 양 (예: 떡 100 g × 2봉). nutrition = 성적서 · 라벨에 적힌 원본 값 그대로 (basis 기준)
   components: { id?: string; name: string; amount: number; unit: string; quantity: number; ingredients: SharedIngredient[];
+    animal_ingredient?: '있음' | '없음' | '미확인'; animal_ingredient_detail?: string | null; animal_ingredient_status?: FieldStatusValue;
     nutrition: { basis: '100g' | '100mL'; values: Partial<Record<keyof Nutrition, number | null>>; source: string | null } | null }[];
   nutrition: NutritionResult;  // 계산값: 구성품 원본 × 양을 더한 값 (소수 둘째 자리 · kJ 정수까지만 정리, 국가별 반올림 전). 100g당은 실중량을 모르면 null = 보류
+  servings_per_pack?: number | null; // 내부 라벨 조회에서 perServing 계산에 실제로 사용한 분모
+  serving_measure?: { value:number; unit:'g'|'mL' }; // 내부 대조용. 1회 제공량의 자유 문구는 전달하지 않는다.
   nutrition_items: { key: keyof Nutrition; label_ko: string; label_en: string; unit: string }[];   // 영양성분 항목명 · 단위 (원본과 계산값이 같은 키를 씀)
   packs: SharedPacks;          // 개별포장 · 외박스 숫자 모음 (CI · PL · 라벨 계산용)
   label_texts: SharedLabelText[];   // 기존 라벨 문구 (원문 그대로). external=1이면 주소가 있는 항목(제조원 · 수출자 · 수입자)은 뺌
@@ -78,15 +85,38 @@ function tree(list: Ingredient[], statuses: FieldStatus[], parent: string | null
 
 const KO_FIELD_KEY: Record<string, 'cooking' | 'caution'> = { cooking_en: 'cooking', caution_en: 'caution' };
 
+// '1컵(110g)' 등 명백한 단일 수량만 추출한다. 개수만 있거나 조제 조건·범위가 적힌 문구는 추정하지 않는다.
+function label_serving(product: ProductDetail['product']) {
+  const servings_per_pack=product.servings_per_pack;
+  const count=servings_per_pack==null?{}:{servings_per_pack};
+  const text=product.serving_desc?.normalize('NFKC').toLowerCase().trim()??'';
+  const amount=text.replace(/^(?:1\s*(?:회(?:\s*제공량|분량|분)?|인분|컵|봉|팩|포|개)|serving\s*size)\s*[:=]?\s*/,'');
+  const pair=(amount.startsWith('(')&&amount.endsWith(')')?amount.slice(1,-1):amount).trim().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(kg|g|ml|l)$/);
+  if(!pair) return count;
+  const value=Number(pair[1]) * (['kg','l'].includes(pair[2])?1000:1);
+  const unit:'mL'|'g'=['ml','l'].includes(pair[2])?'mL':'g';
+  return value>0 && Number.isFinite(value)?{...count,serving_measure:{value,unit}}:count;
+}
+
 export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external?: boolean } = {}): SharedProduct {
   const tab = opt.for ?? null;
   const external = !!opt.external;
+  const internal_label = tab === '라벨' && !external;
   const view = build_detail_view(d);
+  // 이전 DB 행도 다른 제품의 표시값으로 승인하지 않는다. 편집 원본은 그대로 두고 공유 응답만 보류한다.
+  const held = new Set(d.shared_percentage_ids);
+  const ingredients = held.size ? d.ingredients.map(i => held.has(i.component_id) && i.pct_basis === '완제품 기준'
+    ? { ...i, labeled_pct: null, pct_basis: null } : i) : d.ingredients;
   const comp_by_id = new Map(d.components.map((pc) => [pc.component.id, pc.component]));
   const export_keys = new Set(EXPORT_FIELDS.map((f) => f.key));
 
   const food_type_status = new Map<string, string>();
-  for (const sec of view.info) for (const t of sec.items) { const [e, id, fld] = t.key.split(':'); if (e === 'component' && fld === 'food_type_kr') food_type_status.set(id, t.status); }
+  const animal_status = new Map<string, FieldStatusValue>();
+  for (const sec of view.info) for (const t of sec.items) {
+    const [e, id, fld] = t.key.split(':');
+    if (e === 'component' && fld === 'food_type_kr') food_type_status.set(id, t.status);
+    if (internal_label && e === 'component' && fld === 'animal_ingredient') animal_status.set(id, t.status);
+  }
 
   const fields: SharedField[] = [];
   for (const sec of view.info) {
@@ -134,6 +164,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
   }
   return {
     item_type: 'food', item_id: d.product.id,
+    ...(internal_label && d.label_source_revision !== undefined ? { label_source_revision: d.label_source_revision } : {}),
     code: d.product.code, name_ko: d.product.name_ko, updated_at: (d.product as unknown as { updated_at?: string }).updated_at ?? null,
     for: tab, external,
     summary: {
@@ -145,10 +176,17 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
     fields,
     components: d.components.map((pc) => ({
       id: pc.component.id, name: pc.component.name, amount: pc.amount, unit: pc.unit, quantity: pc.quantity,
-      ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id), d.statuses),
+      ...(internal_label ? {
+        animal_ingredient: pc.component.animal_ingredient ?? '미확인',
+        animal_ingredient_detail: pc.component.animal_ingredient_detail ?? null,
+        animal_ingredient_status: animal_status.get(pc.component.id) ?? 'missing',
+      } : {}),
+      ingredients: tree(ingredients.filter((i) => i.component_id === pc.component.id), d.statuses),
       nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] != null && pc.nutrition![k]! >= 0 ? pc.nutrition![k] : null])), source: pc.component.nutrition_source } : null,
     })),
     nutrition: calc_nutrition(d.components, d.product.servings_per_pack),
+    ...(internal_label ? { ...label_serving(d.product), claims: d.product.claims ?? null } : {}),
+    ...(internal_label && held.size ? { shared_percentage_ids: [...held].sort() } : {}),
     nutrition_items: NUTRITION_ITEMS,
     packs: packs_of(d),
     label_texts: d.labelTexts
@@ -194,7 +232,7 @@ function packs_of(d: ProductDetail): SharedPacks {
 
 /** 다른 탭용: 제품 하나 (없으면 null) */
 export async function get_shared_product(code: string, opt: { for?: UseTab | null; external?: boolean } = {}) {
-  const d = await get_product_detail(code);
+  const d = await get_product_detail(code, { label_revision: opt.for === '라벨' && !opt.external });
   return d ? to_shared(d, opt) : null;
 }
 

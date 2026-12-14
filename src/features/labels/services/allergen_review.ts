@@ -26,7 +26,7 @@ const aliases = new Map(groups.flatMap(([key,...names]) => [key,...names].map(na
 // 연체동물: SFA "A Guide to Food Labelling and Advertisements"(2025-11 개정판) Table 2가 (iv) fish and fish products에 연체동물(굴·조개·가리비 등)을 포함한다.
 //   SG에서는 별도 분류를 두지 않고 원문 (iv)처럼 어류(fish)로 묶는다(country_group). 라벨 문구는 등록값의 구체 이름(squid·oyster 등)을 그대로 쓴다.
 // 셀러리·겨자·참깨·루핀 네 그룹은 SG 목록에 없다(EU 부속서 II에만 있음).
-// 미반영: (viii) 아황산류 10 mg/kg 기준은 제품 관리에 농도 정보가 없어 판정하지 않는다(처리 방식 보류).
+// (viii) 총 SO₂ 농도 자료는 제품 API에 없으므로 ingredient_law에서 별도 확인을 요청한다.
 export const sg_hypersensitivity_groups = ['gluten','crustacean','egg','fish','peanut','soy','milk','tree_nut','sulphite'] as const;
 export function country_group(group: string, country: 'fr' | 'sg'): string { return country === 'sg' && group === 'mollusc' ? 'fish' : group; }
 const fr_only = new Set(['celery','mustard','sesame','lupin']);
@@ -103,6 +103,7 @@ const suspect_terms: Record<string, Suspect_term> = {
   sesame: { ko: ['참깨','참기름'], en: ['sesame','tahini'] },
   celery: { ko: ['셀러리'], en: ['celery'] },
   mustard: { ko: ['겨자'], en: ['mustard'] },
+  lupin: { ko: ['루핀','루피너스'], en: ['lupin','lupins','lupine','lupines'] },
   mollusc: { ko: ['오징어','문어','조개','전복','홍합','바지락','가리비','굴소스'], ko_exact: ['굴'], en: ['squid','octopus','clam','clams','mussel','mussels','oyster','oysters','scallop','abalone'] },
 };
 const esc_re = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

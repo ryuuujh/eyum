@@ -18,12 +18,13 @@ test('FR 출처: 모든 항목이 핵심 또는 조건부 · 핵심 9 = 법령 3
  assert.ok(!fr.some(s=>s.url.includes('LEGISCTA000032807810')));
 });
 
-test('FR 조건부 6: 언제 보는지(when) 필수 · 냉동·색소·강조·글루텐·주원료 원산지·로트 · 2018/775는 통합본 2019-06-09',()=>{
+test('FR 조건부 7: 언제 보는지(when) 필수 · 냉동·색소·강조·글루텐·주원료 원산지·로트·유기농',()=>{
  for(const s of cond)assert.ok(s.when&&s.when.trim(),s.label);
  const urls=cond.map(s=>s.url).join('\n');
- for(const k of ['31989L0108','32008R1333','32006R1924','32014R0828','32018R0775','32011L0091'])assert.ok(urls.includes(k),k);
- assert.equal(cond.length,6);
+ for(const k of ['31989L0108','32008R1333','32006R1924','32014R0828','32018R0775','32011L0091','32018R0848'])assert.ok(urls.includes(k),k);
+ assert.equal(cond.length,7);
  assert.match(cond.find(s=>s.url.includes('32018R0775')).baseline,/^통합본 2019-06-09/);
+ assert.match(cond.find(s=>s.url.includes('32018R0848')).baseline,/^통합본 2025-03-25/);
 });
 
 test('뺀 것: Triman(환경법)·GMO(1829/2003·1830/2003, 혜윰 해당 없음)',()=>{
@@ -40,13 +41,14 @@ test('출처 링크: 집행위 고시·2018/775·DGCCRF 조각이 각 원문으�
  assert.match(basis_links('집행위 알레르기 고시')[0].href,/52017XC1213\(01\)$/);
  assert.match(basis_links('집행위 주원료 원산지 고시')[0].href,/52020XC0131\(01\)$/);
  assert.match(basis_links('규칙 2018/775 제2조')[0].href,/32018R0775$/);
+ assert.match(basis_links('EU 2018/848 제30조 제2항·제5항')[0].href,/02018R0848-20250325$/);
  assert.match(basis_links('프랑스 소비법 R412-9')[0].href,/LEGISCTA000032807816\/$/);
  assert.match(basis_links('프랑스 소비법 R412-18')[0].href,/LEGIARTI000042662555$/);
 });
 
 test('FR 확인 근거: 제품명 맨 위 핵심 묶음 · QUID에 집행위 고시 · 기한·원재료에 DGCCRF · 모든 FR 근거 조각에 링크',()=>{
  assert.equal(sheet_clause_basis.fr,'EU 1169/2011 제9조 · 집행위 Q&A 고시 · DGCCRF 표시 안내');
- const cs=output_checks('fr','unit',{frozen:true,gluten_free_claim:true,empty_conditional:['instructions']});
+ const cs=output_checks('fr','unit',{frozen:true,gluten_free_claim:true,organic:true,empty_conditional:['instructions']});
  assert.match(cs.find(c=>c.id==='fr_quid').basis,/집행위 QUID 고시$/);
  assert.match(cs.find(c=>c.id==='fr_date_ddm').basis,/DGCCRF 표시 안내$/);
  assert.match(cs.find(c=>c.id==='fr_ingredient_names').basis,/DGCCRF 표시 안내$/);

@@ -35,11 +35,12 @@ const EC_ALLERGEN = eurlex_html(eu_doc.ec_allergen);
 const EC_QUID = eurlex_html(eu_doc.ec_quid);
 const EC_ORIGIN = eurlex_html(eu_doc.ec_origin);
 const R775 = eurlex_html(eu_doc.eu_2018_775);
+const R848 = eurlex_html(eu_doc.eu_2018_848_consolidated);
 const DGCCRF = source_urls.dgccrf_labelling;
 
 // 확인한 규정 → SSO Part. 목록에 없는 규정은 위치 없이 규정 전체 주소.
 // 250B(글루텐 프리)는 Part IV에서 pr250B- 확인(2026-12-12). 9·9A·9B(금지 표현)는 Part III 본문에 있음 확인(2026-12-12).
-const SSO_PART: Record<string, string> = { '5': 'P1III-', '8A': 'P1III-', '10': 'P1III-', '10A': 'P1III-', '79': 'P1IV-', '151A': 'P1IV-', '184C': 'P1IV-', '250B': 'P1IV-', '9': 'P1III-', '9A': 'P1III-', '9B': 'P1III-' };
+const SSO_PART: Record<string, string> = { '5': 'P1III-', '6': 'P1III-', '7': 'P1III-', '8A': 'P1III-', '10': 'P1III-', '10A': 'P1III-', '79': 'P1IV-', '151A': 'P1IV-', '184C': 'P1IV-', '250B': 'P1IV-', '9': 'P1III-', '9A': 'P1III-', '9B': 'P1III-' };
 
 function sso(reg: string): string {
   const part = SSO_PART[reg];
@@ -61,6 +62,7 @@ export function basis_links(basis: string): BasisPart[] {
     if (/^집행위 QUID 고시/.test(t)) { doc = null; return { text, href: EC_QUID }; }
     if (/^집행위 주원료 원산지 고시/.test(t)) { doc = null; return { text, href: EC_ORIGIN }; }
     if (/^(?:시행)?규칙 2018\/775/.test(t)) { doc = null; return { text, href: R775 }; }
+    if (/^EU 2018\/848\b/.test(t)) { doc = null; return { text, href: R848 }; }
     if (/^DGCCRF/.test(t)) { doc = null; return { text, href: DGCCRF }; }
     if (/1169\/2011/.test(t)) doc = 'eu1169';
     else if (/1333\/2008/.test(t)) doc = 'r1333';

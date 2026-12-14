@@ -74,7 +74,7 @@ test('① 화면: 출력 확인 칸·출력 판정 모두 내용과 묶인 체�
  assert.ok(!/onChange=\{e=>set_actual_checks\(/.test(w),'체크박스가 내용 지문 없이 체크를 바꾸지 않는다');
  assert.match(w,/라벨 내용이 바뀌어 확인이 풀림/);
  // 지문은 시트에 찍히는 줄(export_rows)과 영양표로 만든다
- assert.match(w,/print_content_key\(\{country:country_code,pack,part,rows:export_rows,nutrition:sg_nip_omitted\?null:nutrition\}\)/);
+ assert.match(w,/print_content_key\(\{country:country_code,pack,part,rows:export_rows,nutrition:sg_nip_omitted\?null:nutrition,mark_mm:output_mark\(part\)\?\.mm\}\)/);
 });
 
 // ───── ② SG 영양정보 패널 "표시 의무 있음" + 수치 보류 → 최종 저장 차단 ─────

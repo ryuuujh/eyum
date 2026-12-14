@@ -22,9 +22,12 @@ export const eu_doc = {
   eu_1169_consolidated: 'CELEX:02011R1169-20250401', // 라벨 규칙 기준 통합본
   eu_89_108: 'CELEX:31989L0108',
   eu_1333: 'CELEX:32008R1333',
+  eu_1333_colour_review: 'CELEX:02008R1333-20260818', // 2026-12-14 색소 경고·예외를 직접 대조한 부속서 V 판본
   eu_1924: 'CELEX:32006R1924',
   eu_828: 'CELEX:32014R0828',
   eu_2018_775: 'CELEX:32018R0775',
+  eu_2018_848: 'CELEX:32018R0848',
+  eu_2018_848_consolidated: 'CELEX:02018R0848-20250325',
   eu_2011_91: 'CELEX:32011L0091',
   ec_qa: 'OJ:C:2018:196:FULL', // 집행위 1169/2011 적용 Q&A 고시 2018/C 196/01(관보 호 전체)
   ec_allergen: 'CELEX:52017XC1213(01)',
@@ -58,6 +61,8 @@ export const source_urls = {
   sfa_amendment_briefing: 'https://www.sfa.gov.sg/api/assets/6a989757-2d83-4ba9-8fac-9e0e543beffe',
   // 2026-12-12: 두 파일이 food-beverage(옛 주소)·food-and-beverage로 달랐다. 옛 주소는 이 주소로 넘어가서(격리 브라우저 확인) 이 주소로 맞췄다.
   hpb_nutrition_labelling: 'https://www.hpb.gov.sg/healthy-living/food-and-beverage/nutrition-labelling-and-claims/',
+  ec_nutrition_claims: 'https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en',
+  ec_health_claims: 'https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/health-claims_en',
 } as const;
 
 // ── 자동 확인이 호출하는 API(공개 주소, 인증은 서버 환경변수의 키로)

@@ -144,7 +144,7 @@ test('② 재현 → 수정: 늦게 끝난 실행은 먼저 저장된 최신 비
   const after_fast = JSON.stringify([...store.snapshots.values()]), notices_after_fast = store.notices.length;
   release();
   // 2026-12-13 3차 검토: 느린 실행(먼저 읽음)이 본 A→B는 실제로 있었던 변경이라 알림으로 남긴다. 비교 기준은 더 늦게 읽은 C 그대로.
-  assert.deepEqual(await slow, { ran: true, checked: 12, failed: 0, changes: 2, new_notices: 2, reviewed: 0, rebased: true });
+  assert.deepEqual(await slow, { ran: true, checked: watch_source_ids.SG.length + watch_source_ids.FR.length, failed: 0, changes: 2, new_notices: 2, reviewed: 0, rebased: true });
   assert.equal(JSON.stringify([...store.snapshots.values()]), after_fast, '먼저 저장된 비교 기준 그대로(과거 값으로 돌아가지 않음)');
   assert.equal(store.snapshots.get(sg_pdf.id).snapshot.page_hashes[1], 'p2-C');
   assert.equal(store.notices.length, notices_after_fast + 2, '느린 실행만 본 변경(A→B) 알림이 더해짐');

@@ -10,15 +10,16 @@ import { clause_catalog } from './regulatory_evidence.ts';
 
 const refs: Record<LabelCountry, Record<string, string[]>> = {
   fr: {
-    net_weight: ['Article 9'],
+    net_weight: ['Article 9', 'Article 23'],
     ingredients: ['Article 18', 'Article 22'],
     allergens: ['Article 21'],
     storage: ['Article 25'],
-    instructions: ['Article 25'],
+    instructions: ['Article 25', 'Article 27'],
+    lot: ['R412-3~6', 'Directive 2011/91/EU Art. 2–5'],
     expiry_date: ['Article 24'],
     origin: ['Article 26'],
     operator: ['Article 9'],
-    nutrition: ['Article 30'],
+    nutrition: ['Article 30', 'Article 31', 'Article 32'],
   },
   sg: {
     net_weight: ['Regulation 5'],
@@ -31,12 +32,12 @@ const refs: Record<LabelCountry, Record<string, string[]>> = {
     origin: ['Regulation 5'],
     importer: ['Regulation 5'],
     operator: ['Regulation 5'],
-    nutrition: ['Regulation 8A'],
+    nutrition: ['Regulation 8A', 'Regulation 79', 'Regulation 184C'],
   },
 };
 // 근거 부족으로 연결하지 않은 항목(후속 법령 자료 보완 대상). 보유 조항 요약이 직접 언급하지 않거나 근거 조항 자체가 없다.
 export const clause_gaps: Record<LabelCountry, string[]> = {
-  fr: ['count', 'unit_quantity', 'gross', 'precaution', 'production_date', 'lot', 'manufacturer', 'exporter', 'importer'],
+  fr: ['count', 'unit_quantity', 'gross', 'precaution', 'production_date', 'manufacturer', 'exporter', 'importer'],
   sg: ['count', 'unit_quantity', 'gross', 'precaution', 'production_date', 'manufacturer', 'exporter'],
 };
 export type RowClause = { ref: string; summary: string };

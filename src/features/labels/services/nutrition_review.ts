@@ -1,6 +1,10 @@
 import type { MappedProduct } from '../adapters/product_api';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { component_refs } from './component_ref.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { nutrition_reference, type NutritionEvidence, type ReferenceRow } from './nutrition_reference.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { composition_errors } from './nutrition_integrity.ts';
 
 const keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
 type Nutrient = typeof keys[number];
@@ -23,7 +27,7 @@ const kind_of = (c: MappedProduct['components'][number]): Kind => {
 };
 const to_base = (c: MappedProduct['components'][number]) => c.amount * c.quantity * (c.unit === 'kg' || c.unit === 'L' ? 1000 : 1);   // g 또는 mL
 // 2026-12-10(최유진): EU 에너지는 부속서 XIV 환산계수(지방 37·탄수화물 17·단백질 17·식이섬유 8·폴리올 10·알코올 29·유기산 13 kJ/g)로 계산한다.
-// 제품 관리 영양자료에는 폴리올·알코올·유기산 양이 없다. 원재료 이름에 폴리올·알코올이 보이면 그 양을 모르므로 EU 에너지·탄수화물을 계산하지 않고 보류한다.
+// 제품 관리 영양자료에 없는 폴리올·알코올·유기산은 원재료에서 확인하고, 양을 모르면 라벨 열량을 보류한다.
 const energy_unknown_terms = ['말티톨','소르비톨','솔비톨','자일리톨','에리스리톨','이소말트','락티톨','만니톨','폴리글리시톨','주정','에탄올','알코올','청주','소주','맛술','미림','와인','맥주','maltitol','sorbitol','xylitol','erythritol','isomalt','lactitol','mannitol','polyglycitol','ethanol','alcohol','mirin','wine','beer','sake'];
 // 2026-12-13(담당자 확인): 주정(에틸알코올) 원재료의 구성품 기준 함량(%)이 있으면 그 양을 에탄올로 보고 EU 열량에 넣는다(부속서 XIV 알코올 29 kJ·7 kcal/g,
 // 제31조 제4항 (b) 원재료 값으로 계산). 함량은 배합비라 공개 저장소·팀 DB에 두지 않고 서버 환경변수 LABEL_ALCOHOL_PCT("원재료명=구성품 기준 %", 여러 개는 ;)에서 받는다.
@@ -68,11 +72,38 @@ function alcohol_total_g(product: MappedProduct, alcohol: AlcoholPct): { grams: 
   }
   return { grams, used };
 }
-export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {}) {
+// 유기산을 직접 기재한 경우와 식초류를 확인 대상으로 둔다. 염(구연산나트륨 등)과 유산균은 구별한다.
+// 원료 배합비, 원료의 표시용 %, INS 번호로 완제품에 남은 유기산 양을 추정하지 않는다.
+const acid_name_ko = /(?:유기산|구연산|시트르산|젖산|유산|사과산|말산|주석산|타르타르산|타타르산|푸마르산|아디프산|글루콘산|초산|아세트산|호박산|숙신산|식초)(?:무수물?|일?수화물|분말)?(?![가-힣]|\s*(?:나트륨|칼륨|칼슘|마그네슘|철|염|균))/;
+const acid_name_en = /\b(?:(?:organic|citric|lactic|malic|tartaric|fumaric|adipic|gluconic|acetic|succinic)[ -]+acids?(?![ -]+(?:bacteria|salts?|esters?))|vinegar)\b/i;
+const acid_number = /\b(?:INS|E)\s*[-:]?\s*(?:260|270|296|297|330|334|355|363|574)\b/i;
+function organic_acid_sources(product: MappedProduct): string[] {
+  const names = new Set<string>();
+  const walk = (ingredients: MappedProduct['components'][number]['ingredients']) => {
+    for (const i of ingredients) {
+      const text = `${i.name} / ${i.name_en ?? ''} / INS ${i.ins_no ?? ''}`.normalize('NFKC');
+      if (acid_name_ko.test(text) || acid_name_en.test(text) || acid_number.test(text)) names.add(i.name.trim());
+      walk(i.children);
+    }
+  };
+  for (const c of product.components) walk(c.ingredients);
+  return [...names];
+}
+
+// 담당자가 확인한 완제품 기준량당 유기산 총 g. 부피는 밀도 없이 질량으로 바꾸지 않는다.
+function acid_per_100(raw: string | number | null | undefined, basis: '100g' | '100mL' | 'mixed'): number | null {
+  const n = typeof raw === 'string' && /^(?:\d+|\d*\.\d+)$/.test(raw.trim()) ? Number(raw) : raw;
+  if (!valid(n) || basis === 'mixed' || (basis === '100g' && n > 100) || !Number.isFinite(n * 13)) return null;
+  return n;
+}
+
+export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {}, organic_acid_g?: string | number | null, evidence?:NutritionEvidence) {
   const reasons: string[] = [];
   const differences: string[] = [];
   const total = empty();
   const per100g = empty();      // 이름은 그대로(기존 호출자) — 값은 "기준량(100g 또는 100mL)당"
+  // 강조 문구 한도에는 합계·표시 반올림 전의 값을 사용한다.
+  const unrounded = empty();
   let weight = 0;
   if (!product.components.length) reasons.push('구성품 없음');
   // 12/4: 같은 이름 구성품은 검토 사유에서 "소스 (1)"처럼 순번으로 구분한다(component_ref.ts).
@@ -80,6 +111,8 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   const kinds = product.components.map(kind_of);
   const mass = kinds.length > 0 && kinds.every(k => k === 'mass'), volume = kinds.length > 0 && kinds.every(k => k === 'volume');
   const basis: '100g' | '100mL' | 'mixed' = volume ? '100mL' : mass ? '100g' : kinds.some(k => k === 'volume') && !kinds.some(k => k === 'mass') ? '100mL' : kinds.some(k => k === 'mass') && kinds.some(k => k === 'volume') ? 'mixed' : '100g';
+  const sources = organic_acid_sources(product);
+  const acid = { organic_acid_sources: sources, organic_acid_g: sources.length ? acid_per_100(organic_acid_g, basis) : null };
   const unit_label = volume ? '부피' : '질량';
   for (const [index, c] of product.components.entries()) {
     const name = labels[index].label, k = kinds[index];
@@ -101,7 +134,8 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   const held = Array.isArray(ref.heldReasons) ? (ref.heldReasons as string[]).filter(r => !(volume && /실중량이 없어 100g당 계산 보류/.test(r))) : [];
   if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
   if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
-  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const };
+  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const,
+    reference_errors:[] as string[], reference_rounding:[] as string[], reference_rows:[] as ReferenceRow[], serving_size:null, legacy_per_serving:null };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
@@ -111,6 +145,8 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
       sum += value * (to_base(c) / 100);
     }
     if (!complete || !valid(sum) || !valid(sum * 100 / weight)) continue;
+    // 영양표·강조 판정은 반올림 전 값을 사용한다. 아래 total과 per100g은 제품 관리 합계 대조용이다.
+    unrounded[k] = sum * 100 / weight;
     total[k] = round(sum,2); per100g[k] = round((total[k] / weight) * 100,2);
     // 제품 관리가 전달한 합계와 대조한다. 100g당 값(per100g)은 제품 관리가 실중량이 있을 때만 계산하므로 부피 기준에서는 합계만 대조한다.
     for (const [scope,value] of (volume ? [['total',total[k]]] : [['total',total[k]],['per100g',per100g[k]]]) as readonly (readonly ['total' | 'per100g', number])[]) {
@@ -120,14 +156,19 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   }
   if (!volume && (!valid(ref.totalWeightG) || !near(weight,ref.totalWeightG,0.00500001))) differences.push('totalWeightG');
   const energy_kj_estimate = per100g.kcal === null ? null : per100g.kcal * 4.184;
-  const salt_g_reference = per100g.sodium_mg === null ? null : per100g.sodium_mg * 0.0025;
+  const salt_g_reference = unrounded.sodium_mg === null ? null : unrounded.sodium_mg * 0.0025;
   const eu = ref.eu as Record<string,unknown> | null;
   // 2026-12-10(최유진): EU 열량은 nutrition_label이 부속서 XIV 환산계수로 직접 계산한다. 제품 관리 eu.kj(kcal×4.184)는 라벨에 쓰지 않으므로 대조하지 않는다.
-  if (!volume && salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
-  // 12/8(발견 사항 22): 제품 관리가 전달한 kJ(nutrition.eu.kj)가 kcal 기준 재계산(kcal × 4.184, 반올림)과 일치할 때만 FR 영양표 에너지에 kJ를 함께 표시한다. 원자료에 kJ가 없거나 어긋나면(차이 'eu.kj') 값을 만들어 내지 않는다.
+  if (!volume && per100g.sodium_mg !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
   const energy_kj_supplied = !volume && valid(eu?.kj) ? eu.kj : null;   // 참고값(라벨에 쓰지 않음)
   // 에탄올(기준량당 g). 부피 기준 제품은 밀도 없이 g으로 바꾸지 않으므로 계산하지 않고 원재료를 계속 보류 목록에 둔다.
   const alcohol_on = volume ? {} : alcohol, spirit = alcohol_total_g(product, alcohol_on);
   const alcohol_g = spirit.used.length ? round((spirit.grams / weight) * 100, 4) : null;
-  return { source_signature:JSON.stringify(product.source), total, per100g, basis, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
+  const reference=nutrition_reference(product.source,total,unrounded,weight,volume?'mL':'g',evidence);
+  for(const [i,c] of product.components.entries()){
+    if(c.nutrition)for(const error of composition_errors(c.nutrition.values,mass))
+      reference.reference_errors.push(labels[i].label+' · '+error);
+  }
+  reasons.push(...reference.reference_errors);
+  return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, ...reference, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
 }

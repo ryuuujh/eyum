@@ -1,7 +1,7 @@
 // 2026-12-13(담당자 결정): FR은 직접 함유 알레르기를 원재료 줄 안에서 굵게·밑줄로만 밝히고 별도 알레르기 줄을 두지 않는다(혼입 가능 문구는 원재료 문단 끝).
 //  같은 날 담당자 결정: SG는 예전처럼 별도 알레르기 줄("Contains:")을 둔다.
 // 유기농 표기가 있으면 인증서 확인을 원재료 줄에 붙이고, SG 열량은 FR과 같은 방식(영양성분 × 계수)으로 Codex CXG 2-1985 3.3.1 계수를 쓴다.
-// 원문: EU 1169/2011 제21조, SG 식품규정 5(4)(ea)·9(5), EU 2018/848 제30조 제2항·제5항, Codex CXG 2-1985 3.3.1(2024 개정본).
+// 원문: EU 1169/2011 제21조, SG 식품규정 5(4)(ea)·9B(5), EU 2018/848 제30조 제2항·제5항, Codex CXG 2-1985 3.3.1(2024 개정본).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -31,7 +31,7 @@ test('유기농 표기 확인: 유기 표기가 있을 때만 필수 확인으�
  const fr=output_checks('fr','unit',{sg_nutrition_held:false,organic:true}).find(x=>x.id==='organic_terms');
  assert.match(fr.label,/biologique.*비율 총합/);assert.equal(fr.basis,'EU 2018/848 제30조 제2항·제5항');
  const sg=output_checks('sg','unit',{sg_nutrition_held:false,organic:true}).find(x=>x.id==='organic_terms');
- assert.match(sg.label,/Organic/);assert.equal(sg.basis,'싱가포르 식품규정 9(5)');
+ assert.match(sg.label,/Organic/);assert.equal(sg.basis,'싱가포르 식품규정 9B(5)');
  assert.equal(check_row_keys.organic_terms,'ingredients');
 });
 
@@ -44,8 +44,8 @@ test('알레르기 줄 모순 검사: 혼입 가능 줄에 직접 함유 이름�
  assert.equal(allergen_line_conflicts(direct,'Peut contenir : blé.',label,'fr').length,1);
 });
 
-test('Codex 열량 계수(CXG 2-1985 3.3.1): 탄수화물·단백질 4 kcal/17 kJ, 지방 9/37, 알코올 7/29 · 식이섬유 계수 없음',()=>{
- assert.deepEqual(JSON.parse(JSON.stringify(sg_energy_factors)),{carb_g:[17,4],protein_g:[17,4],fat_g:[37,9],alcohol_g:[29,7]});
+test('Codex 열량 계수(CXG 2-1985 3.3.1): 탄수화물·단백질 4 kcal/17 kJ, 지방 9/37, 알코올 7/29, 유기산 3/13 · 식이섬유 계수 없음',()=>{
+ assert.deepEqual(JSON.parse(JSON.stringify(sg_energy_factors)),{carb_g:[17,4],protein_g:[17,4],fat_g:[37,9],alcohol_g:[29,7],organic_acid_g:[13,3]});
  assert.ok(!('fiber_g' in sg_energy_factors));
  const e=codex_energy({fat_g:1,carb_g:1,protein_g:1,alcohol_g:1});
  assert.equal(e.kcal,4+4+9+7);assert.equal(e.kj,17+17+37+29);

@@ -87,7 +87,7 @@ test('49 임시저장은 유지되고 최종 저장만 막히며 저장소·HOME
  assert.equal(work_status('temp'),'in_progress');assert.equal(work_status('final'),'completed','HOME 완료는 최종 저장 행에만 근거(기존 연동 경로)');
  const m=new Map(),local=local_work_repository(create_work_store({getItem:x=>m.get(x)??null,setItem:(x,v)=>m.set(x,v)},()=>'w1'));const sv=await local.save('temp',info,a.original,a.output(),NOW,undefined,null);assert.equal(sv.ok,true);
  await local.open(sv.work.id);assert.equal(allergen_summary(p,'sg',null).unresolved.length,2,'복원 뒤에도 저장본이 아니라 최신 제품 원자료로 재평가');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergen_summary(selected,country_code,ai_result).unresolved')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required,nutrition_required_basis:')/*2026-12-13(PR #59 리뷰 ②): SG 영양정보 패널 필수 근거 추가*/,'화면 연결(소스 검사)');
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergens=selected&&country_code?allergen_summary(selected,country_code,ai_result)')&&ws.includes('allergen_suspicions=allergens?.unresolved')&&ws.includes('allergen_omissions,untranslated_rows,allergen_suspicions,source_conflicts,nutrition_required,nutrition_required_basis:'),'화면 연결(소스 검사)');
 });
 test('49 기존 정책 유지: 다른 알레르기 확인 필요(교차접촉 미확인 등)는 여전히 최종 저장을 막지 않고, 의심 후보가 없으면 차단 사유가 없다',()=>{
  const clean=mk(r=>{r.components[0].ingredients=[ing('쌀가루','Rice flour')];});const {s,blockers}=gate(clean,'sg','Contains: sesame.');assert.equal(s.unresolved.length,0);assert.ok(!blockers.some(x=>x.id==='allergen_suspected'));

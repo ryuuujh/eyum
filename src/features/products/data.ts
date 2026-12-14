@@ -12,6 +12,9 @@ export type ProductDetail = {
   product: Product;
   components: ProductComponent[];
   ingredients: Ingredient[];
+  /** 조회 시점에 다른 제품도 사용 중인 완제품 표시 함량의 구성품 ID. 다른 제품 정보는 전달하지 않는다. */
+  shared_percentage_ids?: string[];
+  label_source_revision?: string | null;
   exportInfo: ProductExport | null;
   packaging: PackagingPart[];
   labelTexts: LabelText[];
@@ -186,11 +189,53 @@ export async function get_products(opt: { selected?: boolean; registration_order
   return data as Product[];
 }
 
-export async function get_product_detail(code: string): Promise<ProductDetail | null> {
+// 구성품당 조회하지 않는다. 보관 중인 제품과도 원재료 행을 공유하므로 휴지통 연결도 센다.
+// 응답 행 수 제한에 걸려도 첫 페이지 밖의 공유 연결을 놓치지 않도록 이어서 읽는다.
+export async function other_product_components(client: ReturnType<typeof db>, product_id: string | null, ids: string[]) {
+  const wanted = new Set(ids);
+  if (!client) return new Set(S.sample_links.filter(l => l.product_id !== product_id && wanted.has(l.component_id)).map(l => l.component_id));
+  const result = new Set<string>();
+  const unique = [...wanted];
+  for (let i = 0; i < unique.length; i += 100) {
+    const batch = unique.slice(i, i + 100);
+    let offset = 0;
+    while (true) {
+      let query = client.from('product_components').select('component_id', { count: 'exact' }).in('component_id', batch);
+      if (product_id) query = query.neq('product_id', product_id);
+      const { data, error, count } = await query.order('component_id').order('product_id').range(offset, offset + 999);
+      if (error) throw error;
+      if (!data || count == null || (!data.length && offset < count)) throw new Error('구성품 연결 조회 미완료');
+      for (const row of data) result.add(row.component_id);
+      offset += data.length;
+      if (offset >= count || batch.every(id => result.has(id))) break;
+    }
+  }
+  return result;
+}
+
+async function with_percentage_scope(client: ReturnType<typeof db>, d: ProductDetail): Promise<ProductDetail> {
+  const ids = d.ingredients.filter(i => i.pct_basis === '완제품 기준').map(i => i.component_id);
+  if (!ids.length) return d;
+  const shared = await other_product_components(client, d.product.id, ids);
+  return shared.size ? { ...d, shared_percentage_ids: [...shared] } : d;
+}
+
+export async function get_product_detail(code: string, opt: { label_revision?: boolean } = {}): Promise<ProductDetail | null> {
   const client = read_db();
-  if (!client) return sample_detail(code);
+  if (!client) {
+    const detail = sample_detail(code);
+    return detail ? with_percentage_scope(null, detail) : null;
+  }
   await require_product_reader();
 
+  // 여러 표를 조합하기 전에 버전을 읽는다. 도중에 바뀐 자료에 최신 버전을 붙이지 않는다.
+  let revision: string | null = null;
+  if (opt.label_revision) {
+    const { data, error } = await client.rpc('label_source_revision', { p_code: code });
+    // 배포 전에는 조회·임시저장은 허용하고 결과 저장만 보류한다.
+    if (error && error.code !== 'PGRST202' && error.code !== '42883') throw error;
+    if (!error && typeof data === 'string') revision = data;
+  }
   const { data: product, error } = await client.from('products').select('*').eq('code', code).maybeSingle();
   if (error) throw error;
   // 12/9 휴지통: 지운(보관된) 제품은 상세 · 다른 탭 통로에서 없는 제품으로 본다. 되살리기는 휴지통 화면에서
@@ -222,7 +267,8 @@ export async function get_product_detail(code: string): Promise<ProductDetail | 
   const st = await client.from('field_status').select('*').in('entity_id', [product.id, ...component_ids, ...ingredient_ids]);
   if (st.error) throw st.error;
 
-  return {
+  return with_percentage_scope(client, {
+    ...(opt.label_revision ? { label_source_revision: revision } : {}),
     product: product as Product,
     components,
     ingredients: (ing.data ?? []) as Ingredient[],
@@ -230,7 +276,7 @@ export async function get_product_detail(code: string): Promise<ProductDetail | 
     packaging: (pack.data ?? []) as PackagingPart[],
     labelTexts: (lab.data ?? []) as LabelText[],
     statuses: (st.data ?? []) as FieldStatus[],
-  };
+  });
 }
 
 function sample_detail(code: string): ProductDetail | null {
@@ -257,7 +303,7 @@ function sample_detail(code: string): ProductDetail | null {
   };
 }
 
-export type LibraryComponent = { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses: FieldStatus[]; usedBy: { code: string; name: string }[]; trashed_only: boolean };
+export type LibraryComponent = { component: Component; nutrition: Nutrition | null; ingredients: Ingredient[]; statuses: FieldStatus[]; usedBy: { code: string; name: string }[]; trashed_only: boolean; used_in_trash?: boolean };
 
 /** 쓰는 제품이 모두 휴지통에 있는 구성품인지 (12/12 채채: 기존 구성품 불러오기에 안 보이게). 어느 제품에도 안 쓰인 구성품은 해당 없음 */
 const trashed_only = (statuses: (string | undefined)[]) => statuses.length > 0 && statuses.every((s) => s === 'archived');
@@ -274,6 +320,7 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
         || (s.entity_type === 'ingredient' && S.sample_ingredients.some((i) => i.id === s.entity_id && i.component_id === c.id))),
       usedBy: S.sample_links.filter((l) => l.component_id === c.id).map((l) => S.sample_products.find((p) => p.id === l.product_id)!).filter((p) => p && p.status !== 'archived').map((p) => ({ code: p.code, name: p.name_ko })),
       trashed_only: trashed_only(S.sample_links.filter((l) => l.component_id === c.id).map((l) => S.sample_products.find((p) => p.id === l.product_id)?.status)),
+      used_in_trash: S.sample_links.some(l => l.component_id === c.id && S.sample_products.some(p => p.id === l.product_id && p.status === 'archived')),
     }));
   }
   const [comps, links, ing, st] = await Promise.all([
@@ -291,6 +338,7 @@ export async function get_component_library(): Promise<LibraryComponent[]> {
       || (s.entity_type === 'ingredient' && ((ing.data ?? []) as Ingredient[]).some((i) => i.id === s.entity_id && i.component_id === c.id))),
     usedBy: ((links.data ?? []) as unknown as L[]).filter((l) => l.component_id === c.id && l.product && l.product.status !== 'archived').map((l) => ({ code: l.product!.code, name: l.product!.name_ko })),
     trashed_only: trashed_only(((links.data ?? []) as unknown as L[]).filter((l) => l.component_id === c.id).map((l) => l.product?.status)),
+    used_in_trash: ((links.data ?? []) as unknown as L[]).some(l => l.component_id === c.id && l.product?.status === 'archived'),
   }));
 }
 

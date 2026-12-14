@@ -157,7 +157,7 @@ function CheckPopup({ open, checks, state, on_pick, on_close, law }: { open: Che
     {checks.map((c, i) => <Fragment key={c.id}>
       {c.group && checks.findIndex(o => o.group === c.group) === i && <p className={styles.check_popup_group}><span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span></p>}
       <label className={styles.check_popup_item}>
-        <input type={c.group ? 'radio' : 'checkbox'} name={c.group ? `sheet_${c.group}` : undefined} checked={state?.[c.id] === true} onChange={event => on_pick(c.id, event.target.checked)} />
+        <input type={c.group && c.group !== 'sg_nutrients' ? 'radio' : 'checkbox'} name={c.group ? `sheet_${c.group}` : undefined} checked={state?.[c.id] === true} onChange={event => on_pick(c.id, event.target.checked)} />
         <span>{!c.group && <span className={styles.check_popup_head}><strong>{c.title}</strong> <Basis text={c.basis} /></span>}<CheckDesc label={c.label} note={c.note} /></span>
       </label>
     </Fragment>)}
@@ -254,7 +254,8 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
       </p> : outer_qty && row.key === 'gross' ? <p key="outer_weights" className={styles.sheet_line}>
         {heading('G.W.', false, heading_tip(row.label_ko))} {view(row)} / {heading('N.W.', false, heading_tip(outer_qty.net.label_ko))} {view(outer_qty.net)}{badge('gross')}{badge('net_weight')}
       </p> : <p key={row.key} className={styles.sheet_line}>
-        {self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading(`${row.title} / ${operator.title}`, true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.title, true, heading_tip(row.label_ko))} </>}{view(row)}{badge(row.key)}
+        {self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading(`${row.title} / ${operator.title}`, true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.title, true, heading_tip(row.label_ko))} </>}
+        {row.key === 'net_weight' || row.key === 'expiry_date' ? <span data-label-value={row.key}>{view(row)}</span> : view(row)}{badge(row.key)}
         {row.key === 'ingredients' && allergen_tail && <> {view(allergen_tail)}{badge('allergens')}</>}
       </p>)}
     </div>
