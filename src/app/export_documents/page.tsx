@@ -1,13 +1,20 @@
 import { FeatureScreen, type WorkspacePageProps } from "../../components/feature_screen";
-import { Panel } from "../../components/panel";
+import { is_country_code } from "../../features/export_documents/countries";
+import { CiplScreen } from "../../features/export_documents/components/cipl_screen";
+import { CiplCountryPicker } from "../../features/export_documents/components/country_picker";
 
-export default function ExportDocumentsPage({ searchParams }: WorkspacePageProps) {
+export default async function ExportDocumentsPage({ searchParams }: WorkspacePageProps) {
+  const query = (await searchParams) as Awaited<WorkspacePageProps["searchParams"]> & { view?: string | string[]; draft?: string | string[] };
+  // 12/08: CI/PL은 상단 [국가 선택]으로 싱가포르·프랑스 외 나라도 고른다 (countries.ts 목록의 국가 코드)
+  const country = is_country_code(query.country) ? query.country : null;
+  // 수출신고서 탭 "CI/PL 탭에서 받기" → ?view=CI|PL 로 해당 미리보기를 연다
+  const view = query.view === "CI" || query.view === "PL" ? query.view : undefined;
+  // HOME '이어서 할 작업' → ?draft=<초안 id> 로 그 초안을 불러온다 (home_work_items.ts)
+  const draft = typeof query.draft === "string" && query.draft ? query.draft : undefined;
   return (
-    <FeatureScreen slug="export_documents" searchParams={searchParams}>
-      <Panel
-        title="기능 준비 중"
-        description="제품과 부속물품을 선택해 상업송장(CI)과 포장명세서(PL)를 작성하는 화면을 준비하고 있습니다."
-      />
+    <FeatureScreen slug="export_documents" searchParams={searchParams} show_heading={false}>
+      <CiplCountryPicker country={country} />
+      <CiplScreen country={country} initial_view={view} initial_draft={draft} />
     </FeatureScreen>
   );
 }

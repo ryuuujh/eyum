@@ -1,0 +1,136 @@
+/* 수출신고서 작성 안내 화면 (Claude, 12/01). 팀 색 변수(globals.css)와 CI/PL 탭 카드 모양을 따른다. */
+.stack { display: grid; gap: 16px; }
+.card { background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); box-shadow: var(--shadow_card); padding: 20px; min-width: 0; }
+.card h2 { font-size: 18px; margin: 0 0 4px; }
+.notice { text-align: center; padding: 40px 20px; color: var(--color_muted); }
+.desc { color: var(--color_muted); font-size: 13px; margin: 0; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.btn { display: inline-block; border: 1px solid var(--color_border); background: #fff; border-radius: var(--radius_control); padding: 6px 12px; font: inherit; font-size: 13px; color: var(--color_text); cursor: pointer; text-decoration: none; }
+.btn:hover { background: var(--color_background); }
+
+.alert { background: #fdeaea; border-radius: var(--radius_control); padding: 10px 12px; font-size: 13px; margin-top: 12px; }
+.alert ul { margin: 4px 0 8px; padding-left: 18px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font-size: 12px; color: var(--color_muted); align-items: center; }
+.legend > span { display: flex; align-items: center; gap: 5px; }
+
+.tabs { display: flex; margin-top: 14px; border-bottom: 2px solid var(--color_primary); flex-wrap: wrap; }
+.tab { border: 1px solid var(--color_border); border-bottom: 0; background: var(--color_background); color: var(--color_muted); padding: 9px 20px; font: inherit; font-size: 13px; margin-right: -1px; cursor: pointer; }
+.tab_on { background: var(--color_primary); border-color: var(--color_primary); color: #fff; font-weight: 600; }
+.count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: #c62f2f; color: #fff; font-size: 11px; font-weight: 700; margin-left: 5px; }
+
+.wrap { width: 100%; overflow-x: auto; }
+.ufh { font-size: 14px; color: var(--color_primary); margin: 18px 0 6px; }
+.uf { width: 100%; min-width: 640px; border-collapse: collapse; border-top: 2px solid #9aa1ad; font-size: 13px; margin-top: 4px; }
+.uf th, .uf td { border-bottom: 1px solid var(--color_border); padding: 7px 10px; vertical-align: middle; background: #fff; }
+.uf th { background: var(--color_background); text-align: right; font-weight: 500; color: #3b4250; white-space: nowrap; width: 200px; }
+.uf th i { color: #c62f2f; font-style: normal; margin-right: 2px; }
+.spec th { text-align: center; width: auto; }
+
+/* 칸 안내: 유니패스처럼 한 줄에 [칸 이름 | 값] 두 쌍. full은 한 줄 전체 */
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 2px solid #9aa1ad; margin: 4px 0 0; font-size: 13px; }
+.field { display: grid; grid-template-columns: 135px minmax(0, 1fr); border-bottom: 1px solid var(--color_border); min-width: 0; }
+.full { grid-column: 1 / -1; }
+/* 줄마다 칸 수가 다른 구역: 첫 줄만 위 굵은 선 */
+.rows { border-top: 2px solid #9aa1ad; margin-top: 4px; }
+.rows > .grid { border-top: 0; margin-top: 0; }
+.grid_n { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); }
+.multi { display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: flex-start; }
+.field dt { display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 7px 10px; background: var(--color_background); color: #3b4250; font-weight: 500; text-align: right; }
+.field dt i { color: #c62f2f; font-style: normal; }
+.field dd { margin: 0; padding: 7px 10px; background: #fff; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .grid, .grid_n { grid-template-columns: minmax(0, 1fr); }
+  .field { grid-template-columns: 110px minmax(0, 1fr); }
+}
+.c { text-align: center; }
+.r { text-align: right; }
+.hint { cursor: help; border-bottom: 1px dotted #9aa1ad; }
+
+/* 칸 내용 다섯 가지 */
+.copy { display: inline-block; border: 1.5px dashed #9fb0c6; border-radius: 6px; padding: 1px 7px; background: #fff; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; color: var(--color_text); cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.copy:hover { border-color: var(--color_primary); background: var(--color_primary_tint); }
+.copied { background: #dff5e7; border-color: #1f8a4c; color: #1f8a4c; }
+.unit { color: var(--color_muted); font-size: 12px; margin-left: 4px; }
+.pick { display: inline-block; font-weight: 600; color: var(--color_text); border: 1px solid var(--color_border); background: var(--color_background); border-radius: 4px; padding: 1px 6px; }
+.act { color: var(--color_info); font-size: 13px; }
+.skip { color: #8f97a3; font-size: 12px; }
+.gap { color: #c62f2f; font-size: 13px; font-weight: 600; }
+.why { display: block; font-size: 11.5px; color: var(--color_muted); margin-top: 2px; }
+
+.subtabs { display: flex; margin: 16px 0 0; flex-wrap: wrap; }
+.subtabs button { border: 1px solid var(--color_border); background: #fff; color: var(--color_muted); padding: 7px 16px; font: inherit; font-size: 12.5px; margin-right: -1px; cursor: pointer; }
+.subtabs .subtab_on { color: var(--color_text); font-weight: 700; box-shadow: inset 0 2px 0 var(--color_primary); }
+.note { font-size: 12px; color: var(--color_muted); background: var(--color_background); border-radius: var(--radius_control); padding: 8px 12px; margin: 10px 0 0; }
+ul.note { padding-left: 28px; }
+ul.note li + li { margin-top: 2px; }
+
+.lanes tbody tr { cursor: pointer; }
+.lanes tbody tr:hover td { background: var(--color_background); }
+.lanes tbody tr.lane_on td { background: var(--color_primary_tint); font-weight: 600; }
+.bang { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: #c62f2f; color: #fff; font-size: 11px; font-weight: 800; margin-left: 4px; }
+.steps { margin: 0; padding-left: 20px; line-height: 1.9; font-size: 13px; }
+
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--color_text); color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 14px; z-index: 60; max-width: 90vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast_fail { background: #c62f2f; }
+
+/* 나눠 보기 (12/09): 왼쪽 작성 안내 · 오른쪽 실제 UNI-PASS. 오른쪽은 스크롤해도 화면에 붙어 있다 */
+.split_wrap { display: grid; gap: 10px; }
+.split_bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_card); padding: 8px 12px; font-size: 13px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.split_left { min-width: 0; container-type: inline-size; }
+.split_div { align-self: stretch; cursor: col-resize; position: relative; touch-action: none; }
+.split_div::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; border-radius: 2px; background: var(--color_border); }
+.split_div:hover::after, .split_div:focus-visible::after, .split_drag .split_div::after { background: var(--color_primary); }
+.split_div:focus-visible { outline: none; }
+.split_right { position: sticky; top: 12px; height: calc(100dvh - 24px); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.split_frame { flex: 1; width: 100%; border: 1px solid var(--color_border); border-radius: var(--radius_card); background: #fff; }
+.split_drag { user-select: none; cursor: col-resize; }
+.split_drag .split_frame { pointer-events: none; }   /* 끄는 중 마우스가 UNI-PASS 안으로 들어가도 놓치지 않게 */
+.split_hint { font-size: 11.5px; color: var(--color_muted); margin: 0; text-align: right; }
+/* UNI-PASS를 열면 이 탭만 화면 폭 제한을 풀어 양쪽을 넓게 쓴다 */
+:global(.main_content):has(.split_open) { max-width: none; }
+/* 왼쪽이 좁아지면 [칸 이름 | 값]을 한 쌍씩 */
+@container (max-width: 720px) {
+  .grid, .grid_n { grid-template-columns: minmax(0, 1fr); }
+  .field { grid-template-columns: 110px minmax(0, 1fr); }
+}
+/* 좁은 화면은 나란히 두지 않는다: 오른쪽·폭 조절을 숨기고 [새 창으로 열기]만 */
+@media (max-width: 1099px) {
+  .split { grid-template-columns: minmax(0, 1fr) !important; }
+  .split_div, .split_right, .split_toggle { display: none; }
+  :global(.main_content):has(.split_open) { max-width: 94rem; }
+}
+
+/* ============ 서비스 UI 규격 (12/13 8차, 겉모양만) ============
+   색 · 글씨체 · 카드 모서리는 globals.css의 탭 변수로 바뀐다. 여기는 수출신고서 화면에만 있는 모양.
+   UNI-PASS 칸 안내 표(.uf · .grid)의 구조는 그대로 둔다. */
+.stack { gap: 14px; }
+.card { border: 0; padding: 18px 20px; }
+.card h2 { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
+.btn { display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border-color: #e1e3e1; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.alert { border-radius: 14px; background: #fcecec; }
+.note { border-radius: 14px; }
+.split_bar { padding: 10px 12px 10px 20px; border: 0; }
+.split_bar b { font-size: 15px; font-weight: 800; }
+.split_frame { border: 0; }
+.count, .bang { background: #a3382c; }
+.gap, .uf th i, .field dt i { color: #a3382c; }
+.toast_fail { background: #a3382c; }
+
+/* 좁은 화면(반응형, 12/14 채채 "글자 줄이고 할 작업만"): UNI-PASS 붙여넣기 방법 안내 줄은 숨기고 단추만 */
+@media (max-width: 800px) {
+  span.desc {
+    display: none;
+  }
+}
+
+/* 좁은 화면 (반응형, 12/14 채채 캡처 "깨진다"): 휴대폰은 화면 나눠 띄우기가 안 되니 [UNI-PASS 띄우기]는 숨기고
+   제목·[새 창으로 열기]를 한 줄로. CI/PL 미작성 안내는 낱말 중간에서 끊기지 않게 */
+@media (max-width: 800px) {
+  .split_bar { flex-wrap: nowrap; align-items: center; }
+  .split_bar .split_toggle { display: none; }
+  .split_bar > .btn { flex: none; white-space: nowrap; }
+  .alert { word-break: keep-all; overflow-wrap: break-word; text-wrap: pretty; line-height: 1.55; }
+}

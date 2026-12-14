@@ -1,0 +1,10 @@
+import {readFileSync} from "node:fs";
+import {parse_pi,pi_price_plan} from "@/features/export_documents/pi_import";
+import assert from "node:assert/strict";
+const text=readFileSync(new URL("./qa48_packing_continuous.csv",import.meta.url),"utf8").trim();
+const grid=text.split(/\r?\n/).map(row=>row.split(","));
+const r=parse_pi(grid,"sg");
+const selected=r.items.map(i=>({...i,code:"Rice",on:true}));
+const plan=pi_price_plan(selected,[{code:"Rice",name_en:"Rice Cake",units_per_ctn:10}],null,"unit","USD",true,false);
+console.log("PI rows:",r.items.map(i=>[i.name,i.qty]),"CI quantity:",plan.totals[0]?.pack);
+assert.equal(plan.totals[0]?.pack,10);

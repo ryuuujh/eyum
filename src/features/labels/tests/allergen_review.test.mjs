@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { validate_product } from '../adapters/product_validator.ts';
+import { map_product } from '../adapters/product_mapper.ts';
+import { review_allergens } from '../services/allergen_review.ts';
+const mapped=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
+const review=(p,c='fr')=>review_allergens(p,c);
+test('FR 참깨 등록 후보 및 미확정 완전성',()=>{const r=review(mapped());assert.equal(r.listed_count,1);assert.equal(r.components[1].direct[0].path,'2.2');assert.equal(r.completeness,'pending_review');assert.equal(r.display_ready,false);});
+test('SG 참깨 후보 보존 및 지정 목록 구분',()=>{const r=review(mapped(),'sg');assert.equal(r.direct_count,1);assert.equal(r.listed_count,0);assert.equal(r.components[1].direct[0].category,'outside_list');});
+test('하위 원재료 경로 및 영문 별칭',()=>{const p=mapped(),i=p.components[0].ingredients[0];i.children=[{...structuredClone(i),allergens:['WHEAT']}];assert.equal(review(p).components[0].direct[0].path,'1.1.1');assert.equal(review(p).components[0].direct[0].group,'gluten');});
+test('미분류 후보 삭제 금지',()=>{const p=mapped();p.components[0].ingredients[0].allergens=['미등록 성분'];assert.equal(review(p).components[0].direct[0].category,'unknown');});
+test('교차접촉 미확인 3건',()=>{assert.ok(review(mapped()).components.every(c=>c.cross_state==='pending_review'));});
+test('직접 함유와 교차접촉 별도 집계',()=>{const p=mapped();Object.assign(p.components[0].cross_contact,{raw:['우유'],status:'confirmed',usable:true});const r=review(p);assert.equal(r.direct_count,1);assert.equal(r.components[0].cross[0].group,'milk');assert.equal(r.components[0].cross_state,'reported');});
+test('빈 목록과 null 구분',()=>{const p=mapped(),f=p.components[0].cross_contact;Object.assign(f,{raw:[],status:'confirmed',usable:true});assert.equal(review(p).components[0].cross_state,'reported_empty');f.raw=null;assert.equal(review(p).components[0].cross_state,'pending_review');});
+test('확인 필요 후보도 보존',()=>{const p=mapped();Object.assign(p.components[0].cross_contact,{raw:['땅콩'],status:'needs_check',usable:false});const c=review(p).components[0];assert.equal(c.cross.length,1);assert.equal(c.cross_state,'pending_review');});
+test('해당 없음과 등록 후보 충돌 보류',()=>{const p=mapped(),f=p.components[0].cross_contact;Object.assign(f,{raw:null,status:'not_applicable',usable:true});assert.equal(review(p).components[0].cross_state,'not_applicable');f.raw=['우유'];assert.equal(review(p).components[0].cross_state,'pending_review');});
+test('원자료 불변 및 빈 후보 안전 확정 금지',()=>{const p=mapped();p.components[1].ingredients[1].allergens=[];const before=structuredClone(p),r=review(p);assert.equal(r.direct_count,0);assert.equal(r.display_ready,false);assert.deepEqual(p,before);});
+
+for(const country of ['fr','sg'])test(`${country} 제품 API 자유 문구 교차접촉 후보 및 원문`,()=>{const p=mapped();const f=p.components[0].cross_contact;Object.assign(f,{raw:'같은 시설에서 대두 · 밀 사용',value:'같은 시설에서 대두 · 밀 사용',status:'confirmed',usable:true});const r=review(p,country);assert.equal(r.cross_count,2);assert.equal(r.cross_listed_count,2);assert.deepEqual(r.components[0].cross.map(x=>x.group),['soy','gluten']);assert.equal(r.components[0].source_text,f.value);assert.equal(r.components[0].cross_state,'reported');assert.equal(r.direct_count,1);assert.equal(r.display_ready,false);});
+test('자유 문구 미분류 및 미확인 상태 보존',()=>{const p=mapped();Object.assign(p.components[0].cross_contact,{raw:'별도 확인할 문구',value:'별도 확인할 문구',status:'needs_check',usable:false});const r=review(p);assert.equal(r.cross_count,1);assert.equal(r.components[0].cross[0].category,'unknown');assert.equal(r.components[0].cross_state,'pending_review');});
+test('문자열 해당 없음은 확인된 해당 없음 상태에서만 후보 제외',()=>{const p=mapped();Object.assign(p.components[0].cross_contact,{raw:'해당 없음',value:'해당 없음',status:'not_applicable',usable:true});const r=review(p);assert.equal(r.cross_count,0);assert.equal(r.components[0].cross_state,'not_applicable');assert.equal(r.components[0].source_text,'해당 없음');});

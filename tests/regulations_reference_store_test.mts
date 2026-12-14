@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import RegulationsPage from "../src/app/regulations/page.tsx";
+import { get_regulation_reference } from "../src/features/regulations/reference_store.ts";
+import { bundled_fr_reference } from "../src/features/regulations/fr_reference.ts";
+import { bundled_sg_reference } from "../src/features/regulations/sg_rules.ts";
+import { SelectedProducts } from "../src/features/regulations/selected_products.tsx";
+
+test("양국의 DB 판본으로 초안을 복원하고 실패 시 보관함·독립된 출처 목록으로 접근할 수 있다", async (t) => {
+  const original_url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const original_key = process.env.PRODUCT_WRITE_SERVICE_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://regulations.example.test";
+  process.env.PRODUCT_WRITE_SERVICE_KEY = "fixture-service-key";
+  t.after(() => {
+    if (original_url === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = original_url;
+    if (original_key === undefined) delete process.env.PRODUCT_WRITE_SERVICE_KEY;
+    else process.env.PRODUCT_WRITE_SERVICE_KEY = original_key;
+  });
+  const fr = structuredClone(bundled_fr_reference);
+  fr.cn_source.checked_on = "2026-12-11";
+  const sg = structuredClone(bundled_sg_reference);
+  sg.version = "fixture-version";
+  const requests: string[] = [];
+  let missing = false;
+  t.mock.method(globalThis, "fetch", async (input: string | Request | URL) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin, "https://regulations.example.test");
+    assert.equal(url.pathname, "/rest/v1/regulation_reference_data");
+    assert.equal(url.searchParams.get("reference_key"), "eq.rules");
+    const country = url.searchParams.get("country_code")!;
+    requests.push(country);
+    const payload = country === "eq.fr" ? fr : sg;
+    return Response.json(missing && country === "eq.fr" ? [] : [{ payload }]);
+  });
+  const open = async (country: string) => (await RegulationsPage({ searchParams: Promise.resolve({ country }) })).props.children;
+  const france = await open("fr");
+  assert.equal(france.props.references.fr_reference.cn_source.checked_on, "2026-12-11");
+  assert.equal(france.props.references.sg_reference.version, "fixture-version");
+  const singapore = await open("sg");
+  assert.equal(singapore.props.references.sg_reference.version, "fixture-version");
+  missing = true;
+  const unavailable = await open("fr");
+  assert.equal(unavailable.type, SelectedProducts);
+  assert.equal(unavailable.props.references, null);
+  const recheck = (await RegulationsPage({ searchParams: Promise.resolve({ country: "sg", recheck: "2027-03-05" }) })).props.children;
+  assert.deepEqual(recheck.props.sources, sg.sources);
+  assert.equal(requests.filter(country => country === "eq.fr").length, 3);
+  assert.equal(requests.filter(country => country === "eq.sg").length, 4);
+  delete process.env.PRODUCT_WRITE_SERVICE_KEY;
+  await assert.rejects(() => get_regulation_reference("fr", "rules"), /configuration/);
+});

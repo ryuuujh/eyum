@@ -1,0 +1,42 @@
+# 공식 HS 코드표 자동 확인 (12/12 채채 결정: GitHub Actions 예약 실행)
+# 하루 한 번 scripts/hs_metadata_check.py를 돌린다. 실제 확인 간격은 DB(hs_data_checks.next_check_at)가 정함: HSK 7일, 표준품명 한 달, 실패하면 다음 날.
+# 공공데이터포털의 '수정일' 정보만 읽고, 바뀌었으면 팀 DB에 '새 버전 있음' 알림만 남긴다 (코드표를 바꾸지 않음).
+# 필요한 비밀값: 저장소 Settings > Secrets and variables > Actions > HS_REFRESH_DATABASE_URL
+#   (Supabase Connect > Session pooler 주소. GitHub 실행기는 IPv6가 없어 Direct connection 주소는 접속 안 됨)
+name: HS 코드표 자동 확인
+
+on:
+  schedule:
+    - cron: '17 0 * * *'   # 매일 09:17 (한국 시간)
+  workflow_dispatch:         # Actions 화면에서 바로 돌려 보기
+    inputs:
+      force:
+        description: '간격과 상관없이 지금 확인'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hs-metadata-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install "psycopg[binary]>=3.2,<4"
+      - name: 확인
+        env:
+          HS_REFRESH_DATABASE_URL: ${{ secrets.HS_REFRESH_DATABASE_URL }}
+          PYTHONDONTWRITEBYTECODE: '1'
+          PYTHONIOENCODING: utf-8
+        run: |
+          if [ -z "$HS_REFRESH_DATABASE_URL" ]; then echo "비밀값 HS_REFRESH_DATABASE_URL 없음"; exit 1; fi
+          python scripts/hs_metadata_check.py ${{ inputs.force && '--force' || '' }}

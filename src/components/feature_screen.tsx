@@ -12,9 +12,10 @@ export type WorkspacePageProps = {
 type FeatureScreenProps = WorkspacePageProps & {
   slug: Feature["slug"];
   children: ReactNode;
+  show_heading?: boolean;
 };
 
-export async function FeatureScreen({ slug, searchParams, children }: FeatureScreenProps) {
+export async function FeatureScreen({ slug, searchParams, children, show_heading = true }: FeatureScreenProps) {
   const feature = features.find((item) => item.slug === slug);
   if (!feature) notFound();
   const country = find_country((await searchParams).country);
@@ -22,7 +23,9 @@ export async function FeatureScreen({ slug, searchParams, children }: FeatureScr
 
   return (
     <DashboardFrame country={country} active={feature}>
-      <PageHeading title={feature.title} description={feature.country_scoped ? country_description : undefined} />
+      {show_heading && (
+        <PageHeading title={feature.title} description={feature.country_scoped ? country_description : undefined} />
+      )}
       {children}
     </DashboardFrame>
   );

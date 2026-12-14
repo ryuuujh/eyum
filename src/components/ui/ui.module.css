@@ -1,0 +1,362 @@
+/* 제품 관리 탭 화면 모양 (Claude). gen_css.py로 만든 파일 — 클래스 이름은 화면 코드의 이름 그대로, 색은 팀 CSS 변수. */
+.scope{color:var(--color_text);font-size:.875rem}
+:where(.scope) *,:where(.scope) ::before,:where(.scope) ::after{border:0 solid var(--color_border)}
+:where(.scope) :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure){margin:0}
+:where(.scope) :is(ul,ol){padding:0;list-style:none}
+:where(.scope) table{border-collapse:collapse}
+:where(.scope) a{color:inherit;text-decoration:inherit}
+:where(.scope) :is(button,input,select,textarea){color:inherit;background-color:transparent;padding:0;margin:0}
+:where(.scope) button{cursor:pointer}
+:where(.scope) :is(button,input,select,textarea):disabled{cursor:default}
+:where(.scope) summary{cursor:pointer}
+:where(.scope) input[type=number]{-moz-appearance:textfield;appearance:textfield}
+:where(.scope) input[type=number]::-webkit-inner-spin-button,:where(.scope) input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+:where(.scope) img{display:block;max-width:100%}
+.-mb-px{margin-bottom:-1px}
+.-mr-2{margin-right:-0.425rem}
+.-mt-1{margin-top:-0.2125rem}
+.-mt-2{margin-top:-0.425rem}
+.absolute{position:absolute}
+.align-top{vertical-align:top}
+.block{display:block}
+.border{border-width:1px}
+.border-2{border-width:2px}
+.border-b{border-bottom-width:1px}
+.border-b-2{border-bottom-width:2px}
+.border-dashed{border-style:dashed}
+.border-t{border-top-width:1px}
+.bottom-0{bottom:0}
+.cursor-pointer{cursor:pointer}
+.fixed{position:fixed}
+.flex{display:flex}
+.flex-1{flex:1 1 0%}
+.flex-col{flex-direction:column}
+.flex-none{flex:none}
+.flex-wrap{flex-wrap:wrap}
+.font-bold{font-weight:700}
+.font-medium{font-weight:500}
+.font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.font-normal{font-weight:400}
+.font-semibold{font-weight:600}
+.gap-1{gap:0.2125rem}
+.gap-1_d5{gap:0.3187rem}
+.gap-2{gap:0.425rem}
+.gap-2_d5{gap:0.5312rem}
+.gap-3{gap:0.6375rem}
+.gap-4{gap:0.85rem}
+.gap-5{gap:1.0625rem}
+.gap-6{gap:1.275rem}
+.gap-x-3{column-gap:0.6375rem}
+.gap-x-4{column-gap:0.85rem}
+.gap-x-6{column-gap:1.275rem}
+.gap-x-9{column-gap:1.9125rem}
+.gap-y-2{row-gap:0.425rem}
+.gap-y-3{row-gap:0.6375rem}
+.grid{display:grid}
+.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}
+.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid-cols-_110px_minmax0_c1fr{grid-template-columns:110px minmax(0,1fr)}
+.grid-cols-_1fr_1fr_10rem_auto{grid-template-columns:1fr 1fr 10rem auto}
+.grid-cols-_7rem_7rem_9rem_1fr_9rem_auto{grid-template-columns:7rem 7rem 9rem 1fr 9rem auto}
+.h-4{height:0.85rem}
+.h-6{height:1.275rem}
+.h-64{height:13.6rem}
+.h-8{height:1.7rem}
+.h-full{height:100%}
+.h-px{height:1px}
+.hidden{display:none}
+.inline-block{display:inline-block}
+.inline-flex{display:inline-flex}
+.inset-0{inset:0}
+.inset-y-0{top:0;bottom:0}
+.items-baseline{align-items:baseline}
+.items-center{align-items:center}
+.items-end{align-items:flex-end}
+.items-start{align-items:flex-start}
+.justify-between{justify-content:space-between}
+.justify-center{justify-content:center}
+.justify-end{justify-content:flex-end}
+.leading-none{line-height:1}
+.leading-relaxed{line-height:1.65}
+.list-disc{list-style:disc}
+.m-0{margin:0}
+.max-h-_85vh{max-height:85vh}
+.max-w-_480px{max-width:480px}
+.max-w-_720px{max-width:720px}
+.max-w-_calc100vw-2rem{max-width:calc(100vw-2rem)}
+.max-w-xs{max-width:20rem}
+.mb-1{margin-bottom:0.2125rem}
+.mb-10{margin-bottom:2.125rem}
+.mb-2{margin-bottom:0.425rem}
+.mb-3{margin-bottom:0.6375rem}
+.mb-4{margin-bottom:0.85rem}
+.mb-6{margin-bottom:1.275rem}
+.min-w-0{min-width:0}
+.min-w-_560px{min-width:560px}
+.min-w-_640px{min-width:640px}
+.ml-1{margin-left:0.2125rem}
+.ml-2{margin-left:0.425rem}
+.mr-auto{margin-right:auto}
+.mt-0_d5{margin-top:0.1062rem}
+.mt-1{margin-top:0.2125rem}
+.mt-1_d5{margin-top:0.3187rem}
+.mt-2{margin-top:0.425rem}
+.mt-3{margin-top:0.6375rem}
+.mt-4{margin-top:0.85rem}
+.mt-5{margin-top:1.0625rem}
+.mt-6{margin-top:1.275rem}
+.mt-8{margin-top:1.7rem}
+.opacity-70{opacity:.7}
+.outline-none{outline:none}
+.overflow-hidden{overflow:hidden}
+.overflow-x-auto{overflow-x:auto}
+.overflow-y-auto{overflow-y:auto}
+.p-2{padding:0.425rem}
+.p-4{padding:0.85rem}
+.p-5{padding:1.0625rem}
+.p-6{padding:1.275rem}
+.pb-1{padding-bottom:0.2125rem}
+.pb-2{padding-bottom:0.425rem}
+.pb-2_d5{padding-bottom:0.5312rem}
+.pb-3{padding-bottom:0.6375rem}
+.pb-4{padding-bottom:0.85rem}
+.pl-5{padding-left:1.0625rem}
+.pl-8{padding-left:1.7rem}
+.pointer-events-none{pointer-events:none}
+.pr-12{padding-right:2.55rem}
+.pr-16{padding-right:3.4rem}
+.pr-3{padding-right:0.6375rem}
+.pt-1{padding-top:0.2125rem}
+.pt-2{padding-top:0.425rem}
+.pt-3{padding-top:0.6375rem}
+.pt-4{padding-top:0.85rem}
+.pt-5{padding-top:1.0625rem}
+.px-1_d5{padding-left:0.3187rem;padding-right:0.3187rem}
+.px-2{padding-left:0.425rem;padding-right:0.425rem}
+.px-2_d5{padding-left:0.5312rem;padding-right:0.5312rem}
+.px-3{padding-left:0.6375rem;padding-right:0.6375rem}
+.px-4{padding-left:0.85rem;padding-right:0.85rem}
+.px-5{padding-left:1.0625rem;padding-right:1.0625rem}
+.px-6{padding-left:1.275rem;padding-right:1.275rem}
+.py-0_d5{padding-top:0.1062rem;padding-bottom:0.1062rem}
+.py-1{padding-top:0.2125rem;padding-bottom:0.2125rem}
+.py-1_d5{padding-top:0.3187rem;padding-bottom:0.3187rem}
+.py-10{padding-top:2.125rem;padding-bottom:2.125rem}
+.py-2{padding-top:0.425rem;padding-bottom:0.425rem}
+.py-2_d5{padding-top:0.5312rem;padding-bottom:0.5312rem}
+.py-3{padding-top:0.6375rem;padding-bottom:0.6375rem}
+.py-3_d5{padding-top:0.7438rem;padding-bottom:0.7438rem}
+.py-4{padding-top:0.85rem;padding-bottom:0.85rem}
+.py-6{padding-top:1.275rem;padding-bottom:1.275rem}
+.py-8{padding-top:1.7rem;padding-bottom:1.7rem}
+.relative{position:relative}
+.right-0{right:0}
+.right-3{right:0.6375rem}
+.ring-1{box-shadow:0 0 0 1px var(--ring_color,var(--color_border))}
+.rounded{border-radius:.25rem}
+.rounded-full{border-radius:9999px}
+.rounded-lg{border-radius:.75rem}
+.rounded-md{border-radius:var(--radius_control)}
+.shadow-lg{box-shadow:0 10px 30px rgb(24 42 69 / 12%),0 2px 6px rgb(24 42 69 / 6%)}
+.shadow-xl{box-shadow:0 20px 50px rgb(15 23 42 / 25%)}
+.text-_10px{font-size:10px;line-height:1rem}
+.text-base{font-size:.9375rem;line-height:1.4rem}
+.text-center{text-align:center}
+.text-left{text-align:left}
+.text-right{text-align:right}
+.text-sm{font-size:.8125rem;line-height:1.25rem}
+.text-xl{font-size:1.125rem;line-height:1.6rem}
+.text-xs{font-size:.72rem;line-height:1.05rem}
+.top-0{top:0}
+.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.underline{text-decoration:underline}
+.w-10{width:2.125rem}
+.w-16{width:3.4rem}
+.w-24{width:5.1rem}
+.w-32{width:6.8rem}
+.w-36{width:7.65rem}
+.w-4{width:0.85rem}
+.w-40{width:8.5rem}
+.w-52{width:11.05rem}
+.w-56{width:11.9rem}
+.w-6{width:1.275rem}
+.w-8{width:1.7rem}
+.w-_22rem{width:22rem}
+.w-full{width:100%}
+.w-max{width:max-content}
+.whitespace-nowrap{white-space:nowrap}
+.whitespace-pre-line{white-space:pre-line}
+.z-10{z-index:10}
+.z-50{z-index:50}
+.space-y-1>:not([hidden])~:not([hidden]){margin-top:0.2125rem}
+.space-y-2>:not([hidden])~:not([hidden]){margin-top:0.425rem}
+.space-y-3>:not([hidden])~:not([hidden]){margin-top:0.6375rem}
+.space-y-4>:not([hidden])~:not([hidden]){margin-top:0.85rem}
+.bg-amber-200{background-color:#f6dd9c}
+.bg-amber-50{background-color:#fff8e8}
+.bg-emerald-50{background-color:#e6f4ed}
+.bg-orange-100{background-color:#fde9d6}
+.bg-overlay{background-color:rgb(15 23 42 / 45%)}
+.bg-primary{background-color:var(--color_primary)}
+.bg-primary_tint{background-color:var(--color_primary_tint)}
+.bg-rose-50{background-color:#fff1f2}
+.bg-rose-600{background-color:#d0284f}
+.bg-sky-50{background-color:#eef3fc}
+.bg-slate-100{background-color:#edf1f6}
+.bg-slate-200{background-color:var(--color_border)}
+.bg-slate-50{background-color:#f6f8fb}
+.bg-transparent{background-color:transparent}
+.bg-white{background-color:#fff}
+.border-amber-200{border-color:#f6dd9c}
+.border-amber-300{border-color:#efc96a}
+.border-emerald-200{border-color:#c6e3d5}
+.border-primary{border-color:var(--color_primary)}
+.border-sky-200{border-color:#c9d7f2}
+.border-slate-100{border-color:#edf1f6}
+.border-slate-200{border-color:var(--color_border)}
+.border-slate-300{border-color:#c3cedc}
+.border-slate-400{border-color:#8593a6}
+.border-transparent{border-color:transparent}
+.ring-amber-200{--ring_color:#f6dd9c}
+.ring-primary{--ring_color:var(--color_primary)}
+.ring-slate-200{--ring_color:var(--color_border)}
+.text-amber-700{color:#9a5a06}
+.text-amber-800{color:#7d4708}
+.text-amber-900{color:#653a0a}
+.text-emerald-700{color:#17704f}
+.text-orange-800{color:#9a4a0a}
+.text-primary{color:var(--color_primary)}
+.text-rose-700{color:#b4233f}
+.text-sky-700{color:var(--color_info)}
+.text-sky-900{color:#2f4f8f}
+.text-slate-400{color:#8593a6}
+.text-slate-500{color:var(--color_muted)}
+.text-slate-600{color:#3f4f66}
+.text-slate-700{color:#2a3a52}
+.text-white{color:#fff}
+.disabled__opacity-50:disabled{opacity:.5}
+.disabled__opacity-60:disabled{opacity:.6}
+.focus__border-primary:focus{border-color:var(--color_primary)}
+.focus__ring-1:focus{box-shadow:0 0 0 1px var(--ring_color,var(--color_border))}
+.focus__ring-primary:focus{--ring_color:var(--color_primary)}
+.hover__bg-primary_dark:hover{background-color:#12463a}
+.hover__bg-primary_tint:hover{background-color:var(--color_primary_tint)}
+.hover__bg-rose-700:hover{background-color:#b4233f}
+.hover__bg-slate-100:hover{background-color:#edf1f6}
+.hover__bg-slate-50:hover{background-color:#f6f8fb}
+.hover__border-primary:hover{border-color:var(--color_primary)}
+.hover__border-rose-300:hover{border-color:#ef9fb0}
+.hover__border-slate-300:hover{border-color:#c3cedc}
+.hover__ring-primary:hover{--ring_color:var(--color_primary)}
+.hover__text-primary:hover{color:var(--color_primary)}
+.hover__text-rose-600:hover{color:#d0284f}
+.hover__text-slate-700:hover{color:#2a3a52}
+.hover__underline:hover{text-decoration:underline}
+@media (min-width:640px){
+  .sm__block{display:block}
+  .sm__col-span-2{grid-column:span 2 / span 2}
+  .sm__col-span-3{grid-column:span 3 / span 3}
+  .sm__gap-3{gap:0.6375rem}
+  .sm__grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sm__grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sm__grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sm__grid-cols-_110px_minmax0_c1fr{grid-template-columns:110px minmax(0,1fr)}
+  .sm__grid-cols-_110px_minmax0_c1fr_96px{grid-template-columns:110px minmax(0,1fr) 96px}
+  .sm__grid-cols-_130px_minmax0_c1fr{grid-template-columns:130px minmax(0,1fr)}
+  .sm__grid-cols-_96px_minmax0_c1fr_auto{grid-template-columns:96px minmax(0,1fr) auto}
+  .sm__grid-cols-_minmax84px_cauto_minmax0_c1fr_minmax84px_cauto_minmax0_c1fr{grid-template-columns:minmax(84px,auto) minmax(0,1fr) minmax(84px,auto) minmax(0,1fr)}
+  .sm__items-center{align-items:center}
+  .sm__pt-2{padding-top:0.425rem}
+}
+@media (min-width:1024px){
+  .lg__col-span-2{grid-column:span 2 / span 2}
+  .lg__col-span-4{grid-column:span 4 / span 4}
+  .lg__grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lg__grid-cols-_minmax0_c1fr_300px{grid-template-columns:minmax(0,1fr) 300px}
+}
+/* ---- 12/11 제품 관리 화면 규격 (Claude, UI 통일 규격 문서 https://claude.ai/artifact/AicdEjSjZkgE9boDkDjSAv). 손으로 쓴 부분: build_products_ui_css.py가 그대로 뒤에 붙인다.
+   .scope(ProductsScreen 안)에서만 켜져서 같은 부품을 쓰는 다른 탭 화면은 바뀌지 않는다. 값은 src/components/ui/kit/tokens.ts와 같다. ---- */
+.scope{--color_primary:#38643f;--color_primary_tint:#e6efe7;--color_primary_border:#c9dccb;--color_border:#eceeed;--color_text:#1c211f;--color_muted:#5d6461;--radius_control:10px;font-family:"eyum_noto_sans_kr","Noto Sans KR",var(--font_body);font-size:14px}
+/* 색: 파란 기운 회색을 홈과 같은 중립 회색으로 */
+.scope .bg-slate-50,.scope .hover__bg-slate-50:hover{background-color:#f7f8f7}
+.scope .bg-slate-100,.scope .hover__bg-slate-100:hover{background-color:#f1f2f1}
+.scope .border-slate-100{border-color:#eceeed}
+.scope .border-slate-200{border-color:#eceeed}
+.scope .border-slate-300,.scope .hover__border-slate-300:hover{border-color:#dcdedc}
+.scope .border-slate-400{border-color:#bfc3c0}
+.scope .text-slate-400{color:#9aa09c}
+.scope .text-slate-500{color:#5d6461}
+.scope .text-slate-600{color:#3d4440}
+.scope .text-slate-700,.scope .hover__text-slate-700:hover{color:#2c332d}
+.scope .bg-emerald-50{background-color:#e6efe7}
+.scope .hover__bg-primary_dark:hover{background-color:#2f5636}
+/* 상태 색 4개: 주의(노랑)와 오류(빨강)를 탭 공통 값으로 */
+.scope .bg-amber-50{background-color:#fbf5e8}
+.scope .bg-amber-200{background-color:#f6ead0}
+.scope .border-amber-200{border-color:#efe1c0}
+.scope .text-amber-700,.scope .text-amber-800,.scope .text-amber-900{color:#7a5a12}
+.scope .bg-rose-50{background-color:#fcecec}
+.scope .text-rose-600,.scope .text-rose-700{color:#a3382c}
+/* 제목: 화면 22, 구역 16 */
+.scope h1{font-size:22px;line-height:1.35;font-weight:800;letter-spacing:-.3px;color:#1c211f}
+.scope h2{font-size:16px;font-weight:800}
+/* 흰 카드: 테두리 없이 둥글게 */
+.scope .k_card{background:#fff;border:0;box-shadow:none;border-radius:24px;padding:18px 20px}
+.scope .k_card + .k_card{margin-top:18px}
+/* 12/11 채채: 남은 할 일은 다른 카드와 헷갈리지 않게 연한 노랑 바탕(주의 색 계열), 칩은 흰 바탕 */
+.scope .k_card_todo{background:#fbf6e9;box-shadow:inset 0 0 0 1px #efdfb6}
+.scope .k_card_todo .k_chip{background:#fff}
+.scope .k_card_todo .border-slate-100{border-color:#efe3c4}
+.scope .rounded-lg{border-radius:14px}
+.scope .ring-1{box-shadow:none;border:1px solid var(--ring_color,#eceeed)}
+/* 화면 안 큰 구역(제품 정보 구역, 입력 판, 접는 기록)은 카드와 같게: 테두리 없이 모서리 24 */
+.scope :is(section,details,#product-form-panel).rounded-lg.bg-white.ring-1{border:0;border-radius:24px;padding:18px 20px}
+/* 버튼: 한 줄 버튼만 알약. 보통 40, 작은 버튼 32 (여러 줄 링크 · 상자는 알약으로 만들지 않음) */
+.scope .k_btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:40px;padding:0 18px;border-radius:999px;font-size:14px;font-weight:600;white-space:nowrap;line-height:1}
+.scope .k_btn_pri{background:var(--color_primary);color:#fff;border:1px solid var(--color_primary);font-weight:700}
+.scope .k_btn_pri:hover{background:#2f5636}
+.scope .k_btn_sec{background:#fff;color:#1c211f;border:1px solid #dcdedc}
+.scope .k_btn_sec:hover{background:#f7f8f7}
+.scope .k_btn_sm{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;padding:0 12px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;line-height:1;background:#fff}
+.scope .k_btn_sm.border-slate-300,.scope .k_btn_sm:not(.border-primary){border-color:#dcdedc}
+/* 입력 칸: 높이 38, 모서리 10, 누르면 강조 테두리 + 연초록 3px 링, 비어 있는 칸은 옅은 빨강 */
+.scope .k_input{min-height:38px;border-radius:10px;border-color:#dcdedc;font-size:14px}
+.scope .k_input:focus,.scope .k_input:focus-within{border-color:var(--color_primary);box-shadow:0 0 0 3px #e6efe7}
+.scope .k_input.bg-amber-50,.scope .bg-amber-50.border-amber-300{background-color:#fdf6f5;border-color:#e3b7b1}
+.scope input[type=checkbox]{width:16px;height:16px;accent-color:var(--color_primary)}
+/* 표: 줄 56, 표 글자 13, 머리 12/600 바탕 없음, 마우스 올리면 #f7f8f7 */
+.scope table{font-size:13px}
+.scope thead,.scope thead[class]{background:transparent}
+.scope th{vertical-align:middle;padding:0 12px 10px;font-size:12px;font-weight:600;color:#5d6461;text-align:left;background:transparent}
+.scope th.text-right,.scope td.text-right{text-align:right;font-variant-numeric:tabular-nums}
+.scope td:not([colspan]){height:56px;padding:8px 12px;vertical-align:middle}
+.scope tbody tr{border-color:#eceeed}
+.scope tbody tr:hover{background:#f7f8f7}
+/* 밑줄 탭: 고른 탭은 진한 글자 + 강조 밑줄, 개수는 흐린 숫자 */
+.scope .border-b-2.border-primary.text-primary{color:#1c211f}
+.scope .border-b-2.border-primary{box-shadow:inset 0 -2px 0 var(--color_primary)}
+.scope .overflow-x-auto.border-b.border-slate-200{box-shadow:inset 0 -1px 0 #eceeed}
+.scope .border-b-2 .rounded-full{background:transparent;color:#9aa09c;padding:0;margin-left:6px}
+/* 개수 알약 · 상태 칩 (모서리 6, 12/600) */
+.scope .k_tag{display:inline-block;font-size:12px;font-weight:600;color:#5d6461;background:#f1f2f1;border-radius:99px;padding:2px 9px;margin-left:8px;line-height:1.5}
+.scope .k_chip{display:inline-flex;align-items:center;justify-content:center;height:22px;line-height:1;vertical-align:middle;box-sizing:border-box;font-size:12px;font-weight:600;border-radius:6px;padding:0 8px;white-space:nowrap}
+.scope .k_table{border:0;border-radius:24px;background:#fff;padding:8px 8px 4px}
+.scope .k_s_confirmed{background:#e6efe7;color:#2f5b3a}
+.scope .k_s_needs_check,.scope .k_s_missing,.scope .k_s_on_hold,.scope .k_s_needs_review{background:#f6ead0;color:#7a5a12}
+.scope .k_s_not_applicable{background:#f1f2f1;color:#5d6461}
+/* 팝업: 작은 팝업 440 / 큰 팝업 720, 모서리 24, 제목 18, 닫기는 32 동그라미, 삭제 확인은 #a3382c */
+.scope .k_modal{border-radius:24px;padding:22px 24px}
+.scope .k_modal.max-w-_480px{max-width:440px}
+.scope .k_modal h2{font-size:18px;font-weight:800}
+.scope .k_modal button[aria-label="닫기"]{width:32px;height:32px;margin:0;border-radius:999px;background:#f1f2f1;color:#5d6461;font-size:18px}
+.scope .k_modal .bg-rose-600{background-color:#a3382c}
+.scope .k_modal .hover__bg-rose-700:hover{background-color:#8e3b31}
+/* 12/10: 제품 관리 화면에서만 바탕을 홈과 같은 연회색으로, 위 여백을 줄이고 100%에서 90% 크기로 보이게 */
+:global(.app_shell):has(.scope){background:#f1f2f1}
+:global(.main_content):has(.scope){padding:30px 28px 32px}
+/* 12/13: 90%로 줄여 보던 것(zoom .9)을 없앰. 모든 탭이 규격 값 그대로(제목 22 · 본문 14)라 크기가 같다 */
+/* 12/14 좁은 화면(반응형): 800px 이하에서 본문 좌우 여백을 줄이고, 표 안 숫자(내용량 등 오른쪽 맞춤 칸)가 '180 / g'처럼 두 줄로 나뉘지 않게 */
+@media (max-width:800px){
+:global(.main_content):has(.scope){padding:20px 14px 28px}
+.scope td.text-right,.scope th.text-right{white-space:nowrap}
+}

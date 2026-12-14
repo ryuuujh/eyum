@@ -19,10 +19,10 @@ export function CountrySelect({ country_code }: { country_code?: Country["code"]
 
   return (
     <div className="country_picker">
-      <label htmlFor="export_country">수출국</label>
       <select
         id="export_country"
         name="country"
+        aria-label="수출국"
         value={selected_code}
         onChange={(event) => change_country(event.currentTarget.value)}
       >

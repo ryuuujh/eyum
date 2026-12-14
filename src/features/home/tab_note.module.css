@@ -1,0 +1,988 @@
+/* 각 탭 오른쪽 아래 메모 아이콘과 메모 창 (tab_note_button.tsx). 색은 globals.css 공통 변수를 쓴다 */
+
+.root {
+  position: fixed;
+  /* right·bottom은 화면에서 넣는다 (기본 16px, 끌어 옮기면 그 자리) */
+  right: 1rem;
+  bottom: 1rem;
+  /* 탭의 팝업(CoA 크게 보기 1000 등)보다 아래 */
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .5rem;
+  pointer-events: none;
+}
+
+.root > * {
+  pointer-events: auto;
+}
+
+/* 아이콘이 화면 위쪽이면 메모 창을 아래로, 왼쪽이면 왼쪽 맞춤으로 */
+.root[data-below] {
+  flex-direction: column-reverse;
+}
+
+.root[data-left] {
+  align-items: flex-start;
+}
+
+.fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--color_primary);
+  border-radius: 999px;
+  background: var(--color_primary);
+  box-shadow: 0 4px 14px rgb(15 23 42 / 22%);
+  color: #fff;
+  cursor: grab;
+  opacity: .92;
+  /* 손가락으로 끌 때 화면이 같이 스크롤되지 않게 */
+  touch-action: none;
+  user-select: none;
+}
+
+.root[data-dragging] .fab {
+  cursor: grabbing;
+  opacity: 1;
+  box-shadow: 0 8px 22px rgb(15 23 42 / 30%);
+}
+
+.fab {
+  transition: transform .18s ease, opacity .18s ease;
+}
+
+.fab:hover, .fab[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* 탭의 버튼·입력 칸과 겹치면 오른쪽 가장자리로 접어 끝 20px만 보인다 (옮기는 거리는 tab_note_button.tsx tuck_shift_of가 잰 버튼 폭으로 계산해 --tab_note_tuck으로 준다) */
+.fab[data-tucked] {
+  transform: translateX(var(--tab_note_tuck, 74px));
+  opacity: .75;
+}
+
+/* 탭의 다른 팝업이 열려 있으면 흐리게, 누를 수 없음 */
+.root[data-blocked] .fab,
+.root[data-blocked] .fab:hover {
+  cursor: not-allowed;
+  opacity: .35;
+  box-shadow: none;
+}
+
+.fab:focus-visible {
+  outline: 3px solid var(--color_primary_tint, #e6f4ed);
+  outline-offset: 2px;
+}
+
+/* 키보드로 오면 접힌 아이콘도 펼쳐 보인다 */
+.fab[data-tucked]:focus-visible {
+  transform: none;
+  opacity: 1;
+}
+
+.panel {
+  width: min(20rem, calc(100vw - 2rem));
+  /* 위쪽만 조금 줄여 제목 줄(제목·[메모 보기]·×)이 창 위 끝과 아래 내용 사이 가운데에 오게 (위·아래 각 11px) */
+  padding: .625rem .875rem .875rem;
+  border: 1px solid var(--color_border);
+  border-radius: .875rem;
+  background: var(--color_surface, #fff);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 22%);
+  color: var(--color_text);
+}
+
+/* 메모 목록 화면은 조금 넓게: 칩·시각·국가·작성자·'해결'과 아이콘 세 개가 한 줄에 들어가게 */
+.panel[data-pane="list"] {
+  width: min(23rem, calc(100vw - 2rem));
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: .6875rem;
+}
+
+.head h2 {
+  margin: 0;
+  font-size: .9375rem;
+  font-weight: 700;
+}
+
+/* 오른쪽 위: [메모 보기 N] · × (잘못 누르지 않게 사이를 띄움) */
+.head_tools {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.close {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color_muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.close:hover {
+  background: var(--color_primary_tint, #e6f4ed);
+}
+
+.form {
+  display: grid;
+  gap: .5rem;
+}
+
+.input, .select {
+  width: 100%;
+  border: 1px solid var(--color_border);
+  border-radius: var(--radius_control, .625rem);
+  background: var(--color_surface, #fff);
+  color: var(--color_text);
+  font: inherit;
+  font-size: .8125rem;
+}
+
+.input {
+  min-height: 5.5rem;
+  padding: .5rem .625rem;
+  resize: vertical;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: .5rem;
+}
+
+.label {
+  color: var(--color_muted);
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.select {
+  min-height: 2rem;
+  padding: 0 .5rem;
+}
+
+.error {
+  margin: 0;
+  font-size: .75rem;
+  line-height: 1.5;
+  color: #b42318;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .375rem;
+}
+
+/* 쓰기 화면 왼쪽 아래 [메모 보기 N]: 글자 버튼(테두리 없음)으로 [닫기]·[메모 남기기]와 구분 */
+.view_button {
+  display: inline-flex;
+  align-items: center;
+  gap: .3125rem;
+  min-height: 1.75rem;
+  padding: 0 .5rem 0 .375rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 평소에도 연한 초록 알약이라 누르는 곳임이 보이고, 올리면 테두리로 한 번 더 */
+.view_button:hover, .view_button:focus-visible {
+  border-color: var(--color_primary);
+}
+
+/* 목록 화면 */
+.list {
+  display: grid;
+  gap: .375rem;
+  max-height: 16rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.item {
+  padding: .5rem .625rem;
+  border: 1px solid var(--color_border);
+  border-radius: .625rem;
+}
+
+/* 한 줄 고정: 칩·표시·아이콘은 줄이지 않고, 시각·국가·작성자 글자만 '…'로 줄인다 */
+.meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: .25rem;
+  margin: 0 0 .25rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+}
+
+.meta > * {
+  flex: none;
+}
+
+.meta > .meta_info {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge_src {
+  padding: 0 .375rem;
+  border-radius: 999px;
+  font-size: .625rem;
+  font-weight: 700;
+  line-height: 1rem;
+}
+
+/* 어디서 쓴 메모인지 (HOME의 초록 칩과 같은 느낌) */
+.badge_src {
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font-weight: 600;
+}
+
+.text {
+  margin: 0;
+  font-size: .8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  margin: .5rem 0;
+  color: var(--color_muted);
+  font-size: .8125rem;
+  text-align: center;
+}
+
+.primary {
+  min-height: 2rem;
+  padding: 0 .875rem;
+  border-radius: 999px;
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--color_primary);
+  background: var(--color_primary);
+  color: #fff;
+}
+
+/* 저장하면 창을 닫고 아이콘 옆에 작게 [✓ 저장됨] (1.5초) */
+.toast {
+  position: absolute;
+  right: calc(100% + .5rem);
+  /* 아이콘(높이 2.75rem, 띠의 맨 아래) 세로 가운데에 맞춤 */
+  bottom: 1.375rem;
+  translate: 0 50%;
+  margin: 0;
+  padding: .25rem .625rem;
+  /* [메모 보기]와 같은 색: 연한 초록 바탕 + 초록 글자·테두리 */
+  border: 1px solid var(--color_primary);
+  border-radius: 999px;
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+  font-size: .75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 18%);
+  pointer-events: none;
+  animation: toast_in .15s ease-out;
+}
+
+.root[data-left] .toast {
+  right: auto;
+  left: calc(100% + .5rem);
+}
+
+/* 아이콘이 위쪽이면 띠의 맨 위에 아이콘이 있으므로 위에서 잰다 */
+.root[data-below] .toast {
+  top: 1.375rem;
+  bottom: auto;
+  translate: 0 -50%;
+}
+
+@keyframes toast_in {
+  from { opacity: 0; transform: translateY(.25rem); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}
+
+/* 목록 줄 오른쪽 위: ✓ 해결 · ✎ 수정 · 🗑 삭제 (HOME 특이사항 메모와 같은 아이콘·색) */
+.item_actions {
+  display: inline-flex;
+  align-items: center;
+  gap: .125rem;
+  margin-left: auto;
+}
+
+.icon {
+  display: inline-grid;
+  width: 1.375rem;
+  height: 1.375rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color_muted);
+  cursor: pointer;
+}
+
+.icon:hover, .icon:focus-visible {
+  background: #eef1f6;
+  color: var(--color_text);
+}
+
+.icon[data-tone="resolve"]:hover, .icon[data-tone="resolve"]:focus-visible {
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+}
+
+.icon[data-tone="danger"]:hover, .icon[data-tone="danger"]:focus-visible {
+  background: #fdecea;
+  color: #b42318;
+}
+
+/* 삭제 확인: 작은 [삭제](옅은 빨강) [취소](옅은 회색) */
+.confirm {
+  display: inline-flex;
+  gap: .25rem;
+}
+
+.confirm_delete, .confirm_cancel {
+  height: 1.25rem;
+  padding: 0 .5rem;
+  border: 0;
+  border-radius: .375rem;
+  font: inherit;
+  font-size: .6875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirm_delete {
+  background: #fdecea;
+  color: #b42318;
+}
+
+.confirm_cancel {
+  background: #eef1f6;
+  color: var(--color_muted);
+}
+
+/* 수정 화면의 [취소] */
+.secondary {
+  min-height: 2rem;
+  padding: 0 .875rem;
+  border: 1px solid var(--color_border);
+  border-radius: 999px;
+  background: var(--color_surface, #fff);
+  color: var(--color_text);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ================= 메모 창 다듬기 (2026-12-10 담당자 요청: HOME 특이사항 메모 카드처럼 깔끔하게) =================
+   - 제목 13px 굵게(HOME 카드 제목과 같음), [메모 보기]는 카드의 [전체 보기]처럼 초록 글자만, ×는 얇은 선
+   - 입력 칸 아래 한 줄: 왼쪽 관련 국가(작은 선택 칸), 오른쪽 버튼. 버튼 모서리는 HOME 버튼과 같은 공통 모서리
+   - 선택 칸은 HOME 선택 칸처럼 얇은 꺾쇠 화살표 */
+.panel {
+  padding: .75rem .875rem .875rem;
+  border-radius: 1rem;
+  box-shadow: 0 .625rem 1.75rem rgb(24 42 69 / 14%), 0 1px 3px rgb(24 42 69 / 8%);
+}
+
+.head {
+  min-height: 1.5rem;
+  margin-bottom: .5rem;
+}
+
+.head h2 {
+  font-size: .8125rem;
+}
+
+.head_tools {
+  gap: .25rem;
+}
+
+.view_button {
+  min-height: 1.5rem;
+  padding: 0 .375rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  font-size: .75rem;
+}
+
+.view_button:hover, .view_button:focus-visible {
+  background: var(--color_primary_tint, #e6f4ed);
+}
+
+.close {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: -.25rem;
+  border-radius: .375rem;
+}
+
+.close:hover {
+  background: #f1f5f9;
+  color: var(--color_text);
+}
+
+.form {
+  gap: .625rem;
+}
+
+.input {
+  min-height: 5rem;
+  padding: .5625rem .6875rem;
+  line-height: 1.5;
+}
+
+.input::placeholder {
+  color: #9aa6b6;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+.foot .row {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: .375rem;
+}
+
+.foot .label {
+  flex: none;
+  font-size: .6875rem;
+  font-weight: 500;
+}
+
+.foot .select {
+  /* HOME 선택 칸(home.module.css .select_small)의 목록·화살표 모양을 그대로 쓰고 크기만 줄인다 */
+  width: auto;
+  min-width: 5rem;
+  max-width: 8rem;
+  min-height: 1.75rem;
+  padding: 0 .375rem 0 .5rem;
+  border-radius: .5rem;
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.foot .actions {
+  flex: none;
+}
+
+.primary, .secondary {
+  min-height: 1.75rem;
+  padding: 0 .75rem;
+  border-radius: var(--radius_control, .625rem);
+  font-size: .75rem;
+}
+
+/* 입력 칸 포커스 테두리: 공통 테두리가 칸 바깥으로 떠서 두 겹으로 보여, 칸 테두리에 붙인다 (색은 공통 그대로) */
+.input:focus-visible, .foot .select:focus-visible {
+  outline-width: 2px;
+  outline-offset: -1px;
+}
+
+/* 관련 국가 목록: HOME 목록과 같은 모양에 줄만 조금 작게 (선택 칸이 작아 목록도 그에 맞춤) */
+@supports (appearance: base-select) {
+  .foot .select option {
+    min-height: 1.625rem;
+    font-size: .75rem;
+  }
+}
+
+/* 관련 국가 목록은 위로 연다 (메모 창이 화면 아래쪽에 있어 아래로 열면 화면 밖으로 나감). 위에 자리가 없으면(아이콘을 위로 옮긴 경우) 아래로 */
+@supports (appearance: base-select) {
+  .foot .select::picker(select) {
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* ================= 메모 목록을 HOME 특이사항 메모 [전체 보기]와 같은 글자·칩으로 (2026-12-10 담당자 요청) =================
+   - 분류 칩(기타 등): 옅은 회색 바탕·회색 글자. 탭에서 쓴 메모의 칩(제품 관리 등)만 초록. 둘 다 11px/700, 높이 20px, 모서리 6px
+   - 날짜 줄 12px, 메모 내용 14px/500, 줄 상자는 테두리 대신 옅은 바탕 (HOME 목록과 같은 값) */
+.item {
+  padding: .5rem .625rem;
+  border: 0;
+  background: #f7f9fc;
+}
+
+.meta {
+  gap: .375rem;
+  font-size: .75rem;
+}
+
+.badge_src {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.25rem;
+  padding: 0 .375rem;
+  border-radius: .375rem;
+  background: #eef1f5;
+  color: #55607a;
+  font-size: .6875rem;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.badge_src[data-tab] {
+  background: var(--color_primary_tint, #e6f4ed);
+  color: var(--color_primary);
+}
+
+.text {
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+/* 메모 목록 스크롤 막대를 얇게 (HOME 목록과 같은 모양) */
+.list {
+  scrollbar-width: thin;
+  scrollbar-color: #c5cfdc transparent;
+}
+
+/* [전체 보기]에 마우스를 올리면 HOME 카드의 [전체 보기]처럼 밑줄만 (바탕색 없음). 키보드 포커스는 공통 테두리 */
+.view_button:hover, .view_button:focus-visible {
+  background: none;
+  text-decoration: underline;
+}
+
+/* ================= 관련 국가를 제목 옆으로 (2026-12-10 담당자 요청) =================
+   아래에 두면 목록이 위로 열려 제목을 덮고 창 밖으로 나갔다. 제목 옆에서는 목록이 아래로, 창 안에서 열린다 */
+.head_main {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.head_main .select {
+  width: auto;
+  min-width: 4.75rem;
+  max-width: 7.5rem;
+  min-height: 1.5rem;
+  padding: 0 .25rem 0 .4375rem;
+  border-radius: .4375rem;
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.head_main .select:focus-visible {
+  outline-width: 2px;
+  outline-offset: -1px;
+}
+
+.foot {
+  justify-content: flex-end;
+}
+
+@supports (appearance: base-select) {
+  .head_main .select option {
+    min-height: 1.625rem;
+    font-size: .75rem;
+  }
+}
+
+/* 탭에서 쓴 메모의 칩도 분류 칩과 같은 회색 (2026-12-10 담당자: HOME과 함께 통일) */
+.badge_src[data-tab] {
+  background: #eef1f5;
+  color: #55607a;
+}
+
+/* 메모 목록의 국가 칩: HOME 메모의 국가 칩과 같은 모양 (테두리만 있는 회색 칩, 11px/650, 높이 20px) */
+.badge_country {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.25rem;
+  padding: 0 .375rem;
+  border: 1px solid var(--color_border);
+  border-radius: .375rem;
+  color: var(--color_muted);
+  font-size: .6875rem;
+  font-weight: 650;
+  line-height: 1.6;
+}
+
+/* ================= 메모 목록 화면을 작게 (2026-12-10 담당자 요청: 나오는 화면이 너무 큼) =================
+   창 폭은 쓰기 화면과 같게(20rem, 화면을 오갈 때 폭이 바뀌지 않음), 목록은 약 3줄 반 높이에서 스크롤,
+   줄 안쪽 여백과 줄 사이를 줄이고 메모 내용은 13px */
+.panel[data-pane="list"] {
+  width: min(20rem, calc(100vw - 2rem));
+}
+
+.list {
+  gap: .25rem;
+  max-height: 11.5rem;
+}
+
+.item {
+  padding: .375rem .5rem .4375rem;
+  border-radius: .5rem;
+}
+
+.meta {
+  gap: .25rem;
+  margin-bottom: .125rem;
+  font-size: .6875rem;
+}
+
+.text {
+  font-size: .8125rem;
+  line-height: 1.4;
+}
+
+.item_actions {
+  gap: 0;
+}
+
+.icon {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+/* 메모 목록에 4줄이 한 번에 보이게 (2026-12-10 담당자 확인): 내용 12px, 줄 안쪽 여백과 줄 사이를 더 줄임 */
+.list {
+  gap: .1875rem;
+  max-height: 12.25rem;
+}
+
+.item {
+  padding: .25rem .5rem .3125rem;
+}
+
+.meta {
+  margin-bottom: .0625rem;
+}
+
+.text {
+  font-size: .75rem;
+  line-height: 1.4;
+}
+
+/* 딱 4줄: 아이콘 20px(칩과 같은 높이), 목록 높이 4줄 + 줄 사이 3개 */
+.icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.list {
+  max-height: 12.375rem;
+}
+
+/* ×의 자리를 HOME 창의 ×와 같은 배치로 (2026-12-10 담당자): 제목 줄 가운데보다 6px 위, 오른쪽 모서리 쪽으로 붙임.
+   HOME 창은 ×(32px)가 창 오른쪽 12px·위 10px, 여기는 창이 작아 ×(24px)가 오른쪽 8px·위 7px (창 여백 비율을 맞춤) */
+.close {
+  position: relative;
+  top: -.375rem;
+  margin-right: -.4375rem;
+}
+
+/* 메모 내용의 왼쪽 끝을 윗줄 칩 안 글자의 왼쪽 끝에 맞춘다 (칩 테두리 1px + 안쪽 여백 6px).
+   칩 상자 끝에 맞추면 글자끼리는 7px 어긋나 왼쪽 줄이 들쭉날쭉해 보인다 (2026-12-10 담당자) */
+.text {
+  padding-left: .4375rem;
+}
+
+/* ================= 배치 바꿈: 관련 국가는 오른쪽 위, [전체 보기]는 왼쪽 아래 (2026-12-10 담당자 확인) =================
+   머리줄: 제목 ………… 관련 국가 [싱가포르 ▾]  ×      아랫줄: 전체 보기 ………… [메모 남기기] */
+.head_country {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  /* × 와 조금 띄워 잘못 누르지 않게 */
+  margin-right: .375rem;
+}
+
+.head_country .label {
+  font-size: .6875rem;
+  font-weight: 500;
+}
+
+.head_country .select {
+  width: auto;
+  min-width: 4.75rem;
+  max-width: 7.5rem;
+  min-height: 1.5rem;
+  padding: 0 .25rem 0 .4375rem;
+  border-radius: .4375rem;
+  font-size: .75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.head_country .select:focus-visible {
+  outline-width: 2px;
+  outline-offset: -1px;
+}
+
+@supports (appearance: base-select) {
+  .head_country .select option {
+    min-height: 1.625rem;
+    font-size: .75rem;
+  }
+}
+
+.foot {
+  justify-content: space-between;
+}
+
+.foot .view_button {
+  margin-left: -.375rem;
+}
+
+.foot .actions {
+  margin-left: auto;
+}
+
+/* 관련 국가 목록을 칸 오른쪽 끝에 맞춰 연다 (2026-12-10 담당자)
+   [+ 국가 추가]를 누르면 나오는 국가 검색 창이 칸 오른쪽 끝에 맞춰 열리므로, 목록도 같은 쪽에 맞춰 넘어갈 때 자리가 튀지 않게 */
+@supports (appearance: base-select) {
+  .head_country .select::picker(select) {
+    position-area: block-end span-inline-start;
+  }
+}
+
+/* 아랫줄 [전체 보기][저장]을 오른쪽에 나란히, ×는 윗줄 가운데로 (2026-12-10 담당자 시안)
+   - [전체 보기]와 [저장] 사이 10px (글자 버튼이라 조금 더 띄움)
+   - ×: 전에는 HOME 창처럼 모서리 쪽으로 6px 올렸으나, 이 창은 윗줄에 국가 칸이 있어 그 가운데에 맞춘다 */
+.foot .actions {
+  gap: .625rem;
+}
+
+.foot .actions .view_button {
+  margin-left: 0;
+}
+
+.head .close {
+  top: 0;
+}
+
+/* 국가 목록 너비를 국가 검색 창(8.75rem = 140px)과 같게 (2026-12-10 담당자)
+   둘 다 칸 오른쪽 끝에 맞춰 열리는데 너비가 달라(목록 약 100px) [+ 국가 추가]로 넘어갈 때 왼쪽 끝이 튀었다 */
+@supports (appearance: base-select) {
+  .head_country .select::picker(select) {
+    box-sizing: border-box;
+    min-width: 8.75rem;
+  }
+}
+
+/* 입력 칸 기본 높이를 HOME 메모 작성 창의 입력 칸과 같은 70px로 (2026-12-10 담당자, 전 80px) */
+.panel .input {
+  min-height: 4.375rem;
+}
+
+/* ================= 2026-12-12 채채 시안(PopDetailMemo): 머리 = 제목 + 탭 칩 …… [국가 ▾] (×)
+   '관련 국가' 글자는 화면에서 빼고(읽기 도구용으로만), 국가 칸은 테두리 칸, ×는 회색 동그라미 ================= */
+.head_title {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: .4375rem;
+}
+
+.panel .head .head_title h2 {
+  font-size: .9375rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tab_chip {
+  flex: none;
+  padding: .125rem .5rem;
+  border-radius: 999px;
+  background: #e6efe7;
+  color: #38643f;
+  font-size: .6875rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.panel .head_country .select.select {
+  min-height: 1.875rem;
+  padding: 0 .375rem 0 .625rem;
+  border: 1px solid #dfe3df;
+  border-radius: .625rem;
+  background-color: #fff;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.panel .head .close.close {
+  border-radius: 999px;
+  width: 1.875rem;
+  height: 1.875rem;
+  background: #f1f2f1;
+  color: #5d6461;
+}
+
+.panel .head .close.close:hover {
+  background: #e6e8e6;
+}
+
+.panel .input.input:focus-visible {
+  border-color: #38643f;
+  outline: 0;
+  box-shadow: 0 0 0 3px #e6efe7;
+}
+
+/* ================= 메모 버튼 C안 (2026-12-12 채채, 캔버스 PopFab): 흰 알약 [✎ 메모 N] =================
+   높이 40 고정(tab_note_button.tsx fab_height), 폭은 글자에 맞춰 양쪽 여백 16px, N = 이 탭에서 해결 안 된 메모 수 */
+.root .fab.fab {
+  gap: .375rem;
+  width: auto;
+  padding: 0 1rem;
+  height: 2.5rem;
+  border: 1px solid #dfe3df;
+  background: #fff;
+  box-shadow: 0 6px 16px rgb(28 33 31 / 16%), 0 1px 3px rgb(28 33 31 / 10%);
+  color: #38643f;
+  opacity: 1;
+}
+
+.root .fab.fab:hover,
+.root .fab.fab[aria-expanded="true"] {
+  border-color: #b9cdbc;
+  background: #f8faf8;
+}
+
+.root .fab.fab[data-tucked] {
+  transform: translateX(var(--tab_note_tuck, 74px));
+  opacity: .85;
+}
+
+.fab_label {
+  color: #1c211f;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.fab_count {
+  display: inline-flex;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 .3125rem;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #e6efe7;
+  color: #38643f;
+  font-size: .6875rem;
+  font-weight: 700;
+}
+
+/* ---- 12/13 14차: 탭 메모 [전체 보기] 창 키우기 (채채: 작아서 한눈에 안 들어옴) ----
+   폭 20 → 30rem, 목록 높이 16 → 26rem(화면이 낮으면 화면 높이에 맞춤). 줄은 다른 화면의 안쪽 칸 규격(회색 #f1f2f1, 모서리 14),
+   메모 글 14 · 칩 줄 12 · 아이콘 28. 메모 쓰는 창(작은 창)은 그대로 */
+.panel[data-pane="list"] {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1rem 1.125rem 1.125rem;
+  border: 0;
+  border-radius: 1.25rem;
+}
+
+.panel[data-pane="list"] .head {
+  margin-bottom: .75rem;
+}
+
+.panel[data-pane="list"] .head h2 {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.panel[data-pane="list"] .list {
+  gap: .5rem;
+  max-height: min(26rem, calc(100vh - 12rem));
+}
+
+.panel[data-pane="list"] .item {
+  padding: .625rem .75rem .6875rem;
+  border-radius: .875rem;
+  background: #f1f2f1;
+}
+
+.panel[data-pane="list"] .meta {
+  gap: .375rem;
+  margin-bottom: .25rem;
+  font-size: .75rem;
+}
+
+.panel[data-pane="list"] .text {
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.panel[data-pane="list"] .icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+}
+
+/* ================= 좁은 화면 (반응형, 12/14) =================
+   800px 이하: 떠 있는 메모 버튼이 본문을 가리지 않게 글자를 숨기고 아이콘만 (스크린 리더용 글자는 남김) */
+@media (max-width: 800px) {
+  .fab_label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .fab {
+    min-width: 2.5rem;
+    padding: 0 .6875rem;
+  }
+}

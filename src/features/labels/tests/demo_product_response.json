@@ -1,0 +1,911 @@
+{
+  "item_type": "food",
+  "item_id": "d1000000-0000-4000-8000-000000000001",
+  "code": "demo-tteokbokki",
+  "name_ko": "테스트 떡볶이",
+  "updated_at": "2026-11-28T00:00:00Z",
+  "for": "라벨",
+  "external": false,
+  "summary": {
+    "total": 28,
+    "usable": 7,
+    "needs_check": 4,
+    "missing": 17
+  },
+  "fields": [
+    {
+      "key": "product.name_en",
+      "scope": "product",
+      "component": null,
+      "field": "name_en",
+      "doc_key": "name_en",
+      "label": "영문 제품명",
+      "value": "Test Tteokbokki",
+      "raw": "Test Tteokbokki",
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨",
+        "서류"
+      ]
+    },
+    {
+      "key": "product.net_content_value",
+      "scope": "product",
+      "component": null,
+      "field": "net_content_value",
+      "doc_key": null,
+      "label": "총 내용량",
+      "value": "166g",
+      "raw": {
+        "value": 166,
+        "unit": "g",
+        "note": "떡·고명·소스 합계의 가상 포장 표시값"
+      },
+      "status": "needs_check",
+      "status_label": "확인 필요",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": "소스 실중량 확인 후 가상 포장의 166g과 대조",
+      "uses": [
+        "라벨",
+        "서류"
+      ]
+    },
+    {
+      "key": "product.storage_condition",
+      "scope": "product",
+      "component": null,
+      "field": "storage_condition",
+      "doc_key": null,
+      "label": "보관 조건",
+      "value": "냉동",
+      "raw": "냉동",
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.date_type",
+      "scope": "product",
+      "component": null,
+      "field": "date_type",
+      "doc_key": null,
+      "label": "기한 종류",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.date_period",
+      "scope": "product",
+      "component": null,
+      "field": "date_period",
+      "doc_key": null,
+      "label": "소비기한",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.manufacturer_name",
+      "scope": "product",
+      "component": null,
+      "field": "manufacturer_name",
+      "doc_key": null,
+      "label": "완제품 제조원",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": "asking_supplier",
+      "wait_label": "제조사에 확인 중",
+      "note": "완제품 제조원 표기 대기",
+      "uses": [
+        "라벨",
+        "서류"
+      ]
+    },
+    {
+      "key": "product.finished_country",
+      "scope": "product",
+      "component": null,
+      "field": "finished_country",
+      "doc_key": "origin_country",
+      "label": "완제품 제조국",
+      "value": "태국",
+      "raw": "태국",
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨",
+        "서류"
+      ]
+    },
+    {
+      "key": "product.gtin",
+      "scope": "product",
+      "component": null,
+      "field": "gtin",
+      "doc_key": null,
+      "label": "바코드",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.halal",
+      "scope": "product",
+      "component": null,
+      "field": "halal",
+      "doc_key": null,
+      "label": "할랄 인증",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.storage_text",
+      "scope": "product",
+      "component": null,
+      "field": "storage_text",
+      "doc_key": null,
+      "label": "보관 방법",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.cooking_en",
+      "scope": "product",
+      "component": null,
+      "field": "cooking_en",
+      "doc_key": null,
+      "label": "조리방법",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.packaging",
+      "scope": "product",
+      "component": null,
+      "field": "packaging",
+      "doc_key": null,
+      "label": "포장 재질",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.pack_size",
+      "scope": "product",
+      "component": null,
+      "field": "pack_size",
+      "doc_key": null,
+      "label": "포장 크기",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨",
+        "서류"
+      ]
+    },
+    {
+      "key": "product.label_size",
+      "scope": "product",
+      "component": null,
+      "field": "label_size",
+      "doc_key": null,
+      "label": "라벨 부착 면적",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "product.outer_label_size",
+      "scope": "product",
+      "component": null,
+      "field": "outer_label_size",
+      "doc_key": null,
+      "label": "외박스 라벨 부착 면적",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.조랭이떡.food_type_kr",
+      "scope": "component",
+      "component": "조랭이떡",
+      "field": "food_type_kr",
+      "doc_key": null,
+      "label": "식품유형",
+      "value": "떡류",
+      "raw": "떡류",
+      "status": "needs_check",
+      "status_label": "확인 필요",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": "조랭이떡 식품유형을 가상 사양서와 대조",
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.조랭이떡.ingredients",
+      "scope": "component",
+      "component": "조랭이떡",
+      "field": "ingredients",
+      "doc_key": null,
+      "label": "원재료",
+      "value": "쌀가루(태국산), 기장가루(프랑스산)",
+      "raw": [
+        "쌀가루",
+        "기장가루"
+      ],
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.조랭이떡.cross_contact",
+      "scope": "component",
+      "component": "조랭이떡",
+      "field": "cross_contact",
+      "doc_key": null,
+      "label": "교차접촉 알레르기",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.조랭이떡.nutrition_source",
+      "scope": "component",
+      "component": "조랭이떡",
+      "field": "nutrition_source",
+      "doc_key": null,
+      "label": "영양성분 자료",
+      "value": "가상 조랭이떡 영양표",
+      "raw": "가상 조랭이떡 영양표",
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.대파 참깨 고명.food_type_kr",
+      "scope": "component",
+      "component": "대파 참깨 고명",
+      "field": "food_type_kr",
+      "doc_key": null,
+      "label": "식품유형",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.대파 참깨 고명.ingredients",
+      "scope": "component",
+      "component": "대파 참깨 고명",
+      "field": "ingredients",
+      "doc_key": null,
+      "label": "원재료",
+      "value": "건대파(대만산), 볶은 참깨(인도산)",
+      "raw": [
+        "건대파",
+        "볶은 참깨"
+      ],
+      "status": "needs_check",
+      "status_label": "확인 필요",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": "고명의 건대파와 볶은 참깨 표시 순서 확인",
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.대파 참깨 고명.cross_contact",
+      "scope": "component",
+      "component": "대파 참깨 고명",
+      "field": "cross_contact",
+      "doc_key": null,
+      "label": "교차접촉 알레르기",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.대파 참깨 고명.nutrition_source",
+      "scope": "component",
+      "component": "대파 참깨 고명",
+      "field": "nutrition_source",
+      "doc_key": null,
+      "label": "영양성분 자료",
+      "value": "가상 고명 영양표",
+      "raw": "가상 고명 영양표",
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.사과 고추 소스.food_type_kr",
+      "scope": "component",
+      "component": "사과 고추 소스",
+      "field": "food_type_kr",
+      "doc_key": null,
+      "label": "식품유형",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.사과 고추 소스.ingredients",
+      "scope": "component",
+      "component": "사과 고추 소스",
+      "field": "ingredients",
+      "doc_key": null,
+      "label": "원재료",
+      "value": "사과 퓌레(폴란드산), 물(태국산), 고춧가루(튀르키예산)",
+      "raw": [
+        "사과 퓌레",
+        "물",
+        "고춧가루"
+      ],
+      "status": "confirmed",
+      "status_label": "확인됨",
+      "usable": true,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.사과 고추 소스.cross_contact",
+      "scope": "component",
+      "component": "사과 고추 소스",
+      "field": "cross_contact",
+      "doc_key": null,
+      "label": "교차접촉 알레르기",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": null,
+      "uses": [
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.사과 고추 소스.unit_weight_g",
+      "scope": "component",
+      "component": "사과 고추 소스",
+      "field": "unit_weight_g",
+      "doc_key": null,
+      "label": "한 포 실중량",
+      "value": null,
+      "raw": null,
+      "status": "missing",
+      "status_label": "미확인",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": "소스 한 포 실중량 확인 전에는 100g당 영양값 보류",
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    },
+    {
+      "key": "component.사과 고추 소스.nutrition_source",
+      "scope": "component",
+      "component": "사과 고추 소스",
+      "field": "nutrition_source",
+      "doc_key": null,
+      "label": "영양성분 자료",
+      "value": "가상 소스 영양표",
+      "raw": "가상 소스 영양표",
+      "status": "needs_check",
+      "status_label": "확인 필요",
+      "usable": false,
+      "wait_reason": null,
+      "wait_label": null,
+      "note": "소스의 가상 영양표가 100mL 기준인지 재확인",
+      "uses": [
+        "규제",
+        "라벨"
+      ]
+    }
+  ],
+  "components": [
+    {
+      "name": "조랭이떡",
+      "amount": 110,
+      "unit": "g",
+      "quantity": 1,
+      "ingredients": [
+        {
+          "name": "쌀가루",
+          "name_en": "Rice flour",
+          "origin": "태국산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        },
+        {
+          "name": "기장가루",
+          "name_en": "Millet flour",
+          "origin": "프랑스산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        }
+      ],
+      "nutrition": {
+        "basis": "100g",
+        "values": {
+          "kcal": 203,
+          "sodium_mg": 18,
+          "carb_g": 44.5,
+          "sugar_g": 0.8,
+          "fat_g": 0.7,
+          "sat_fat_g": 0.1,
+          "trans_fat_g": null,
+          "cholesterol_mg": null,
+          "protein_g": 4.6,
+          "fiber_g": null
+        },
+        "source": "가상 조랭이떡 영양표"
+      }
+    },
+    {
+      "name": "대파 참깨 고명",
+      "amount": 8,
+      "unit": "g",
+      "quantity": 1,
+      "ingredients": [
+        {
+          "name": "건대파",
+          "name_en": "Dried green onion",
+          "origin": "대만산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        },
+        {
+          "name": "볶은 참깨",
+          "name_en": "Roasted sesame seeds",
+          "origin": "인도산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [
+            "참깨"
+          ],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        }
+      ],
+      "nutrition": {
+        "basis": "100g",
+        "values": {
+          "kcal": 403,
+          "sodium_mg": 66,
+          "carb_g": 38.5,
+          "sugar_g": 6.2,
+          "fat_g": 19.2,
+          "sat_fat_g": 2.8,
+          "trans_fat_g": null,
+          "cholesterol_mg": null,
+          "protein_g": 15.4,
+          "fiber_g": null
+        },
+        "source": "가상 고명 영양표"
+      }
+    },
+    {
+      "name": "사과 고추 소스",
+      "amount": 45,
+      "unit": "mL",
+      "quantity": 1,
+      "ingredients": [
+        {
+          "name": "사과 퓌레",
+          "name_en": "Apple puree",
+          "origin": "폴란드산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        },
+        {
+          "name": "물",
+          "name_en": "Water",
+          "origin": "태국산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        },
+        {
+          "name": "고춧가루",
+          "name_en": "Chili powder",
+          "origin": "튀르키예산",
+          "is_organic": false,
+          "is_additive": false,
+          "additive_function": null,
+          "ins_no": null,
+          "allergens": [],
+          "labeled_pct": null,
+          "pct_basis": null,
+          "children": []
+        }
+      ],
+      "nutrition": {
+        "basis": "100mL",
+        "values": {
+          "kcal": 57,
+          "sodium_mg": 31,
+          "carb_g": 12.6,
+          "sugar_g": 7.8,
+          "fat_g": 0.3,
+          "sat_fat_g": 0.05,
+          "trans_fat_g": null,
+          "cholesterol_mg": null,
+          "protein_g": 0.9,
+          "fiber_g": null
+        },
+        "source": "가상 소스 영양표"
+      }
+    }
+  ],
+  "nutrition": {
+    "total": {
+      "kcal": 281.19,
+      "sodium_mg": 39.03,
+      "carb_g": 57.7,
+      "sugar_g": 4.89,
+      "fat_g": 2.44,
+      "sat_fat_g": 0.36,
+      "trans_fat_g": null,
+      "cholesterol_mg": null,
+      "protein_g": 6.7,
+      "fiber_g": null
+    },
+    "perServing": {
+      "kcal": 281.19,
+      "sodium_mg": 39.03,
+      "carb_g": 57.7,
+      "sugar_g": 4.89,
+      "fat_g": 2.44,
+      "sat_fat_g": 0.36,
+      "trans_fat_g": null,
+      "cholesterol_mg": null,
+      "protein_g": 6.7,
+      "fiber_g": null
+    },
+    "per100g": null,
+    "totalWeightG": null,
+    "heldReasons": [
+      "사과 고추 소스 한 포 실중량이 없어 100g당 계산을 보류해요."
+    ],
+    "eu": null
+  },
+  "nutrition_items": [
+    {
+      "key": "kcal",
+      "label_ko": "열량",
+      "label_en": "Energy",
+      "unit": "kcal"
+    },
+    {
+      "key": "sodium_mg",
+      "label_ko": "나트륨",
+      "label_en": "Sodium",
+      "unit": "mg"
+    },
+    {
+      "key": "carb_g",
+      "label_ko": "탄수화물",
+      "label_en": "Carbohydrate",
+      "unit": "g"
+    },
+    {
+      "key": "sugar_g",
+      "label_ko": "당류",
+      "label_en": "Sugars",
+      "unit": "g"
+    },
+    {
+      "key": "fat_g",
+      "label_ko": "지방",
+      "label_en": "Fat",
+      "unit": "g"
+    },
+    {
+      "key": "sat_fat_g",
+      "label_ko": "포화지방",
+      "label_en": "Saturated fat",
+      "unit": "g"
+    },
+    {
+      "key": "trans_fat_g",
+      "label_ko": "트랜스지방",
+      "label_en": "Trans fat",
+      "unit": "g"
+    },
+    {
+      "key": "cholesterol_mg",
+      "label_ko": "콜레스테롤",
+      "label_en": "Cholesterol",
+      "unit": "mg"
+    },
+    {
+      "key": "protein_g",
+      "label_ko": "단백질",
+      "label_en": "Protein",
+      "unit": "g"
+    },
+    {
+      "key": "fiber_g",
+      "label_ko": "식이섬유",
+      "label_en": "Dietary fibre",
+      "unit": "g"
+    }
+  ],
+  "packs": {
+    "unit": {
+      "net_content": 166,
+      "net_unit": "g",
+      "gross_g": null,
+      "size_mm": null,
+      "label_area_mm": null
+    },
+    "outer": {
+      "units_per_ctn": null,
+      "net_kg": null,
+      "gross_kg": null,
+      "size_cm": null,
+      "label_area_mm": null
+    },
+    "pallet": {
+      "l_cm": null,
+      "w_cm": null,
+      "layers": null,
+      "ctn_count": null
+    }
+  },
+  "label_texts": [
+    {
+      "language": "영어",
+      "pack_level": "unit",
+      "pack_label": "개별포장",
+      "item_key": "product_name",
+      "item_label": "제품명",
+      "text": "Test Tteokbokki",
+      "source": "떡볶이 가상 라벨 초안"
+    },
+    {
+      "language": "영어",
+      "pack_level": "unit",
+      "pack_label": "개별포장",
+      "item_key": "net_weight",
+      "item_label": "내용량",
+      "text": "Net weight: 166 g (one serving).",
+      "source": "떡볶이 가상 라벨 초안"
+    },
+    {
+      "language": "영어",
+      "pack_level": "unit",
+      "pack_label": "개별포장",
+      "item_key": "ingredients",
+      "item_label": "원재료",
+      "text": "Rice cakes (rice flour, millet flour), apple chili sauce (apple puree, water, chili powder), green onion and sesame garnish (dried green onion, roasted sesame seeds). Contains sesame.",
+      "source": "떡볶이 가상 라벨 초안"
+    },
+    {
+      "language": "영어",
+      "pack_level": "unit",
+      "pack_label": "개별포장",
+      "item_key": "storage",
+      "item_label": "보관 방법",
+      "text": "Keep frozen until ready to cook.",
+      "source": "떡볶이 가상 라벨 초안"
+    },
+    {
+      "language": "영어",
+      "pack_level": "unit",
+      "pack_label": "개별포장",
+      "item_key": "origin",
+      "item_label": "원산지",
+      "text": "Made in Thailand.",
+      "source": "떡볶이 가상 라벨 초안"
+    }
+  ]
+}

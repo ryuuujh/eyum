@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { validate_product } from '../adapters/product_validator.ts';
+import { map_product } from '../adapters/product_mapper.ts';
+import { review_ingredients } from '../services/ingredient_review.ts';
+const mapped=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('./demo_product_response.json',import.meta.url),'utf8'))));
+test('가상 API 등록 순서 및 7개 원재료',()=>{const p=mapped(),r=review_ingredients(p);assert.equal(r.ingredient_count,7);assert.deepEqual(r.components.map(c=>c.name),p.components.map(c=>c.name));assert.deepEqual(r.components[0].items.map(i=>i.name),p.components[0].ingredients.map(i=>i.name));assert.equal(r.additive_count,0);assert.equal(r.display_ready,false);});
+test('하위 원재료 순서 및 경로 보존',()=>{const p=mapped(),i=p.components[0].ingredients[0];i.children=structuredClone(p.components[1].ingredients);const r=review_ingredients(p);assert.equal(r.ingredient_count,9);assert.deepEqual(r.components[0].items[0].children.map(x=>x.path),['1.1.1','1.1.2']);assert.deepEqual(r.components[0].items[0].children.map(x=>x.name),i.children.map(x=>x.name));});
+test('등록 INS와 현지 E 번호 분리',()=>{const p=mapped(),i=p.components[0].ingredients[0];i.is_additive=true;i.ins_no='330';i.additive_function='산도조절제';const a=review_ingredients(p).components[0].items[0].additive;assert.equal(a.ins,'330');assert.equal(a.e_number,null);assert.equal(a.legal_status,'pending_review');});
+test('첨가물 하위 원재료 후보 집계',()=>{const p=mapped(),i=p.components[0].ingredients[0];i.children=[{...structuredClone(i),is_additive:true,ins_no:'330'}];assert.equal(review_ingredients(p).additive_count,1);});
+test('첨가물 등록 상태 불일치 및 기능 누락',()=>{const p=mapped();p.components[0].ingredients[0].ins_no='330';const r=review_ingredients(p).components[0].items[0];assert.ok(r.warnings.includes('첨가물 등록 상태 불일치'));assert.ok(r.warnings.includes('첨가물 기능 미확인'));});
+test('첨가물 번호 누락 보존',()=>{const p=mapped();p.components[0].ingredients[0].is_additive=true;const r=review_ingredients(p).components[0].items[0];assert.equal(r.additive.ins,null);assert.ok(r.warnings.includes('등록 INS 번호 미확인'));});
+test('등록 함량 0과 기준 유지 및 자동 병기 보류',()=>{const p=mapped(),i=p.components[0].ingredients[0];i.labeled_pct=0;i.pct_basis='구성품 기준';const r=review_ingredients(p).components[0].items[0];assert.equal(r.percentage,0);assert.equal(r.percentage_basis,'구성품 기준');assert.ok(r.warnings.some(x=>x.includes('자동 병기 보류')));});
+test('영문 누락 및 미확인 원재료',()=>{const p=mapped(),c=p.components[0];c.ingredients_confirmed=false;c.ingredients[0].name_en=null;const r=review_ingredients(p).components[0].items[0];assert.equal(r.confirmed,false);assert.ok(r.warnings.includes('등록 영문 명칭 없음'));});
+test('빈 원재료 목록 보류',()=>{const p=mapped();p.components[0].ingredients=[];assert.ok(review_ingredients(p).reasons.some(x=>x.includes('원재료 확인 필요')));});
+test('원자료 불변',()=>{const p=mapped(),before=structuredClone(p);review_ingredients(p);assert.deepEqual(p,before);});
