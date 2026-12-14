@@ -11,14 +11,22 @@ export type EditNode = { nodeType: number; nodeName: string; nodeValue: string |
 /** 글로 세지 않는 요소: 그림·펜 획 */
 const skipped = (node: EditNode) => /^(img|svg)$/i.test(node.nodeName);
 const is_break = (node: EditNode) => /^br$/i.test(node.nodeName);
+/**
+ * 왼쪽·오른쪽 끝으로 나뉜 줄(print_html의 p.right_line): 저장된 글의 마지막 탭 자리를 두 <span>으로 나눠 그려 탭 글자가 없다.
+ * 첫 자식 뒤를 탭 한 글자로 센다 (2026-12-14 담당자 지적 — 탭을 세지 않아 화면 글과 저장된 글이 달라 이 줄은 누를 수 없었음)
+ */
+const is_split = (node: EditNode) => node.nodeType === 1 && /(^|\s)right_line(\s|$)/.test(String((node as { className?: unknown }).className ?? ""));
 
-/** 인쇄용 문서의 글 요소를 저장된 글로 읽는다: 글 노드는 그대로, <br>은 줄바꿈 (print_html의 html_escape와 반대) */
+/** 인쇄용 문서의 글 요소를 저장된 글로 읽는다: 글 노드는 그대로, <br>은 줄바꿈, 나뉜 줄은 두 토막 사이에 탭 (print_html의 html_escape와 반대) */
 export function linear_text(node: EditNode): string {
   if (node.nodeType === 3) return node.nodeValue ?? "";
   if (is_break(node)) return "\n";
   if (skipped(node)) return "";
   let out = "";
-  for (const child of Array.from(node.childNodes)) out += linear_text(child);
+  Array.from(node.childNodes).forEach((child, index) => {
+    out += linear_text(child);
+    if (index === 0 && is_split(node)) out += "\t";
+  });
   return out;
 }
 
@@ -34,7 +42,7 @@ export function caret_offset(root: EditNode, node: EditNode, offset: number): nu
         Array.from(now.childNodes)
           .slice(0, offset)
           .forEach((child) => (inner += linear_text(child).length));
-        found = inner;
+        found = inner + (is_split(now) && offset > 1 ? 1 : 0);
       }
       return true;
     }
@@ -42,7 +50,11 @@ export function caret_offset(root: EditNode, node: EditNode, offset: number): nu
       count += linear_text(now).length;
       return false;
     }
-    for (const child of Array.from(now.childNodes)) if (walk(child)) return true;
+    const kids = Array.from(now.childNodes);
+    for (let index = 0; index < kids.length; index += 1) {
+      if (walk(kids[index])) return true;
+      if (index === 0 && is_split(now)) count += 1;
+    }
     return false;
   };
   walk(root);
@@ -66,6 +78,11 @@ export function caret_point<T extends EditNode>(root: T, offset: number): { node
       } else if (!skipped(child)) {
         const hit = walk(child);
         if (hit) return hit;
+      }
+      // 나뉜 줄의 탭 자리: 탭 바로 앞이면 왼쪽 토막 끝에, 아니면 탭 한 글자를 건넌다
+      if (index === 0 && is_split(now)) {
+        if (left === 0) return { node: child, offset: child.childNodes.length };
+        left -= 1;
       }
     }
     return null;
@@ -104,6 +121,27 @@ export function shown_index(block: DocBlock, r: number, c: number): number {
   let k = 0;
   for (let at = 0; at < c; at += 1) if (!hidden.has(`${r}:${at}`)) k += 1;
   return k;
+}
+
+/** 글자 하나의 화면 자리 (틀 안 좌표) */
+export type CharBox = { top: number; right: number };
+
+/**
+ * 커서 자리(at)에 Spacebar로 빈칸을 더 넣어도 화면이 그대로인지 — 그런 빈칸은 받지 않는다.
+ * 줄 끝 빈칸은 화면에 그리지 않아(pre-wrap, Word도 같음) 이미 다음 줄로 넘어간 자리에서 더 누르면 보이지 않는 빈칸이 쌓이고,
+ * Backspace를 그만큼 눌러야 줄이 올라왔다 (2026-12-14 담당자 지적 — "backspace 누르니까 다시 위로 안 올라와", "우측 끝에서 안 넘어가").
+ * 커서 바로 앞이 빈칸이고, 그 뒤 첫 글자(빈칸이 아닌)가 그 빈칸보다 아랫줄이면 숨는 빈칸이다.
+ * 뒤에 글이 없거나 줄 나눔이면 앞 빈칸이 이미 글 폭(edge)을 넘었을 때 숨는 빈칸이다. box: 글자 번호 → 화면 자리(재지 못하면 null — 그때는 막지 않는다)
+ */
+export function space_hidden(text: string, at: number, box: (index: number) => CharBox | null, edge: number): boolean {
+  if (at <= 0 || at > text.length || text[at - 1] !== " ") return false;
+  const prev = box(at - 1);
+  if (!prev) return false;
+  let next = at;
+  while (next < text.length && text[next] === " ") next += 1;
+  if (next >= text.length || text[next] === "\n") return prev.right > edge + 0.5;
+  const after = box(next);
+  return !!after && after.top > prev.top + 1;
 }
 
 /**

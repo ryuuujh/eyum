@@ -8,7 +8,7 @@ import { BlockImageEditor, DocImage, SealDialog, SignatureLine, pdf_spot, rememb
 import { fill_scale, page_cuts, preview_pages } from "./coa_page_lines";
 import { image_file_of, read_seal_image, SealError } from "./coa_seal";
 import { label_tab_stops } from "./coa_label_tabs";
-import { apply_preview_edit, caret_offset, caret_point, key_edit, linear_text, pad_spaces, place_lines, only_moved, place_text, shown_cell, shown_index, shown_prefix, tone_place, type EditKey, type EditPlace, type KeyEdit } from "./coa_preview_edit";
+import { apply_preview_edit, caret_offset, caret_point, key_edit, linear_text, pad_spaces, place_lines, only_moved, place_text, shown_cell, shown_index, shown_prefix, space_hidden, tone_place, type EditKey, type EditPlace, type KeyEdit } from "./coa_preview_edit";
 
 /** 원문·한국어 뜻 줄 글자 크기 (번역문 대비, coa.module.css .source_hint·.gloss_hint의 .86em) */
 const hint_scale = 0.86;
@@ -544,6 +544,7 @@ function SheetFrame({ index, html, attach, ...rest }: { index: number; html: str
 type PreviewTones = ReadonlyMap<string, "red" | "amber">;
 // 안내는 짧게 (2026-12-13 담당자 요청). 글을 고치는 화면의 이름은 머리줄 단추와 같은 [번역문 수정]
 const move_only_note = "위치 조정 전용 · 글자는 [번역문 검수]";
+const space_end_note = "줄 끝에서는 빈칸이 더 들어가지 않습니다 · 줄을 나누려면 Enter";
 const tone_note = "원문과 대조할 곳 · [번역문 검수]에서 확인";
 // 미리보기 틀 안에만 넣는 모양 (인쇄용 문서에는 없다): 고칠 수 있는 줄 위의 글 커서, 대조 색(편집 화면의 칸 색과 같은 빨강·주황 — 자리를 차지하지 않게 테두리 대신 바깥선), 고치는 줄의 점선
 const preview_frame_css =
@@ -1011,6 +1012,10 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
     close_edit(now.el);
     if (now.el?.isConnected) now.el.blur();
     patching.current = false;
+    // 한글 조합 중에 끝냈으면(Esc 등) 조합하던 글자가 틀에 남고 문서는 그대로라 같은 문서로 여겨 다시 그리지 않았다 — 그 틀을 문서대로 다시 그린다
+    // (2026-12-14 담당자 화면 — 문서 화면에서 한국어를 치자 글자 하나가 남음)
+    const frame = now.composing ? frames.current.get(now.sheet) : undefined;
+    if (frame) frame_html.current.set(frame, "");
     // 글자 조합 중이라 갈아 끼우지 못한 틀이 있으면 지금 맞춘다
     sync();
   };
@@ -1069,6 +1074,27 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       patching.current = false;
     }
     if (now) measure();
+  };
+  /** 커서 자리에 빈칸을 더 넣어도 화면이 그대로인지 (줄 끝에 숨는 빈칸 — space_hidden) */
+  const hidden_space = (el: HTMLElement, place: EditPlace, text: string, at: number) => {
+    const view = el.ownerDocument.defaultView;
+    if (!view) return false;
+    const skip = prefix_of(place).length;
+    const box = (index: number) => {
+      const from = caret_point(el as Node, index + skip);
+      const to = caret_point(el as Node, index + 1 + skip);
+      const range = el.ownerDocument.createRange();
+      try {
+        range.setStart(from.node, from.offset);
+        range.setEnd(to.node, to.offset);
+      } catch {
+        return null;
+      }
+      const rect = range.getBoundingClientRect();
+      return rect.width || rect.height ? { top: rect.top, right: rect.right } : null;
+    };
+    const style = view.getComputedStyle(el);
+    return space_hidden(text, at, box, el.getBoundingClientRect().right - (parseFloat(style.paddingRight) || 0));
   };
   /** 가운데·오른쪽 정렬된 한 줄 글의 앞 여백이 빈칸 몇 개인지 (정렬을 풀 때 그만큼 빈칸으로 바꾼다) */
   const pad_of = (el: HTMLElement, text: string) => {
@@ -1202,7 +1228,14 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       if (!key || !pick) return;
       const text = read_text(now.el, now.place);
       const next = key_edit(key, { text, ...pick, ...place_lines(blocks_live.current, now.place.id), in_cell: !!now.place.cell, pad: pick.start === 0 && pick.end === 0 ? pad_of(now.el, text) : null });
-      if (next.kind === "native") return;
+      if (next.kind === "native") {
+        // 이미 다음 줄로 넘어간 자리의 빈칸은 화면에 보이지 않고 쌓이기만 한다 — 받지 않는다 (2026-12-14 담당자 지적)
+        if (key === " " && pick.start === pick.end && hidden_space(now.el, now.place, text, pick.start)) {
+          event.preventDefault();
+          on_note?.(space_end_note);
+        }
+        return;
+      }
       event.preventDefault();
       if (next.kind !== "stop") commit(next, pick.start);
     },
@@ -1260,6 +1293,15 @@ function PrintPreview({ blocks, lang, zoom, on_change, pending, on_placed, on_no
       const now = session.current;
       if (!now || now.sheet !== index) return;
       now.composing = on;
+      // 자리만 옮기는 화면: 한글 조합은 미리 막을 수 없어 조합 중인 글자가 줄에 보였다(2026-12-14 담당자 화면 — 'Thành ⊥phố').
+      // 조합이 시작되면 바로 편집을 닫고 그 줄을 문서대로 다시 그린다 (stop_edit이 조합 중이던 틀을 다시 그림)
+      if (on && move_only) {
+        on_note?.(move_only_note);
+        window.setTimeout(() => {
+          if (session.current === now) stop_edit();
+        }, 0);
+        return;
+      }
       if (on) return;
       edit.input(index);
       sync();
