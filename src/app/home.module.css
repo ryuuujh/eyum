@@ -4476,7 +4476,7 @@ textarea.input {
   .middle_row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) max(15rem, 22.5%);
     grid-template-rows: minmax(0, 1fr) 11.5rem;
-    grid-template-areas: "calendar calendar upcoming" "work notes upcoming";
+    grid-template-areas: "calendar calendar upcoming" "work notes fairs";
     gap: var(--space_3);
   }
 
@@ -4507,7 +4507,14 @@ textarea.input {
     overflow: hidden;
   }
 
-  /* 다가오는 일정: 왼쪽(캘린더 + 아래 줄) 높이에 맞추고, 넘치면 카드 안에서 스크롤 (내용이 길어도 줄 높이를 늘리지 않게) */
+  .middle_row .fair_slot {
+    grid-area: fairs;
+    min-height: 0;
+    gap: .25rem;
+    padding: .5rem 1rem;
+  }
+
+  /* 다가오는 일정은 캘린더 높이 안에서 스크롤하고 그 아래 박람회는 작업·메모와 정렬한다. */
   .middle_row .side_column .upcoming_card {
     grid-area: upcoming;
     height: 0;
@@ -9569,7 +9576,13 @@ li:last-child > .work_link {
 .up2.up2_card {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: hidden;
+  /* 진행 중·오늘만으로도 줄어든 카드 높이를 넘으면 아래 일정까지 접근할 수 있게 한다. */
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.up2.up2_card > :not(.up2_future) {
+  flex-shrink: 0;
 }
 
 .up2.up2_card .up2_future {
