@@ -685,3 +685,15 @@ button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { b
   .right:has(> .sheet_actions) { grid-template-columns: minmax(0, 1fr) auto auto; }
   .right:has(> .sheet_actions) > .sheet_actions > .btn_fill { grid-column: 3; }
 }
+
+/* 12/14 (PR #72 뒤, 채채 캡처: [저장]이 돌아와 머리 줄이 좁으면 [내보내기]만 아래로 떨어짐)
+   미리보기 카드가 좁으면(안쪽 540px 이하) 1줄 [개별포장|외박스] 꽉 차게, 2줄 오른쪽 [내보내기][임시저장][저장] — 휴대폰 배치와 같은 규칙. 두 줄 모두 위에 고정 */
+.workspace .split > .right:has(> .sheet_actions) { container: label_right / inline-size; }
+@container label_right (max-width: 540px) {
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head, .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar { display: contents; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > .segment { grid-column: 1 / -1; grid-row: 1; display: flex; margin-bottom: 10px; position: sticky; top: 2px; z-index: 6; box-shadow: 0 0 0 6px #fff, 0 -8px 0 6px #fff, 0 44px 0 8px #fff; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > .segment > button { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > :not(.segment) { grid-column: 1; grid-row: 2; justify-self: end; margin-bottom: 12px; position: sticky; top: 50px; z-index: 7; }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a), .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > .btn_fill { grid-row: 2; position: sticky; top: 50px; z-index: 7; margin-bottom: 12px; }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-row: 3; }
+}
