@@ -481,6 +481,27 @@ export function direct_allergen_names(country: 'fr' | 'sg', summary: AllergenSum
   }))];
 }
 const may_contain_text = (country: 'fr' | 'sg', names: string[]): string | null => names.length ? (country === 'fr' ? `Peut contenir : ${names.join(', ')}.` : `May contain: ${names.join(', ')}.`) : null;
+
+// 완제품에는 정형 목록만 첫 등장 순으로 합친다. 분류가 같아도 표시 이름이 다른 성분은 각각 남긴다.
+// 구성품별 원문·누락 검사 근거는 summary.cross에 유지하고, 시설·자유 문장과 번역 충돌은 원래대로 둔다.
+function cross_for_display(country: 'fr' | 'sg', summary: AllergenSummary) {
+  const names = new Map<string, string>();
+  const lines: { text: string; ko: string }[] = [];
+  let list_at = -1;
+  for (const c of summary.cross) {
+    if (c.kind === 'none' || (!c.text && !c.conflict)) continue;
+    if (!c.items) {
+      lines.push({ text: c.text ?? c.source, ko: c.source });
+      continue;
+    }
+    if (list_at < 0) list_at = lines.length;
+    for (const item of c.items) if (!names.has(item.name)) names.set(item.name, item.ko);
+  }
+  const text = may_contain_text(country, [...names.keys()]);
+  if (text) lines.splice(list_at, 0, { text, ko: `혼입 가능: ${[...names.values()].join(', ')}` });
+  return lines;
+}
+
 // 2026-12-12: 알레르기 줄의 한국어 뜻은 라벨에 실제로 나오는 내용만 적는다(표시 목록 밖 토마토 등·직접 함유와 겹친 혼입 가능은 뺌 — 검토 결과 참고에 남음).
 // 2026-12-12: 편집 창 "한국어 원문 (제품 관리)"에 이미 번역된 라벨 문구("Contains: soybean.")가 나오던 문제 — 제품 관리 등록값(직접 함유 등록 알레르기·교차접촉 원문)으로 만든다.
 export function allergen_source_ko(summary: AllergenSummary): string {
@@ -493,7 +514,7 @@ export function allergen_meaning_ko(country: 'fr' | 'sg', summary: AllergenSumma
     const names = g.sources.flatMap(s => s.confirmed && s.raw ? [korean_name(s.raw)] : []);
     return names.length ? names : [allergen_ko[g.group] ?? g.group];
   }))];
-  const cross = summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => c.items ? `혼입 가능: ${c.items.map(i => i.ko).join(', ')}` : c.source);
+  const cross = cross_for_display(country, summary).map(c => c.ko);
   return [direct.length ? `함유: ${direct.join(', ')}` : '', ...new Set(cross)].filter(Boolean).join(' / ');
 }
 // 2026-12-12(담당자 지적): AI가 구성품 이름(또떡파우더B 같은 고유·내부 이름)을 그 구성품의 원재료 이름(Tomato Powder)으로 바꾸면 잡는다.
@@ -507,7 +528,7 @@ export function component_name_problem(source: string, name_text: string, ingred
 //  (미리보기에서는 원재료 문단 끝에 이어 붙음, label_sheet). SG는 예전처럼 별도 "Contains:" 줄 + 혼입 가능 문구.
 export function build_allergen_line(country: 'fr' | 'sg', summary: AllergenSummary): string {
   const direct = country === 'fr' ? [] : direct_allergen_names(country, summary);
-  const cross_texts = [...new Set(summary.cross.filter(c => c.kind !== 'none' && (c.text || c.conflict)).map(c => (c.text ?? c.source) as string))];
+  const cross_texts = [...new Set(cross_for_display(country, summary).map(c => c.text))];
   const lines: string[] = [];
   if (direct.length) lines.push(`Contains: ${direct.join(', ')}.`);
   lines.push(...cross_texts);
