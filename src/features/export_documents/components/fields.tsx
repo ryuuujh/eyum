@@ -212,6 +212,7 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
   const mark = useContext(MarkMissing);
   const [open, set_open] = useState(false);
   const [right, set_right] = useState(false);   // 화면 오른쪽 끝 칸이면 달력을 오른쪽에 맞춰 연다
+  const [up, set_up] = useState(false);   // 12/14 37차: 화면 아래쪽 칸이면 달력을 위로 연다(아래가 화면 밖으로 잘리지 않게)
   const [month, set_month] = useState(() => { const d = picked ?? new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
 
   const show_at = (d: Date | null) => { const x = d ?? new Date(); set_month(new Date(x.getFullYear(), x.getMonth(), 1)); };
@@ -219,6 +220,7 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
     if (open) return;
     const r = wrap.current?.getBoundingClientRect();
     set_right(!!r && r.left + 280 > window.innerWidth - 8);
+    set_up(!!r && r.bottom + 340 > window.innerHeight && r.top > 340);
     show_at(picked);
     set_open(true);
   };
@@ -265,7 +267,7 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
           <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
         </button>
         {open && (
-          <div id={`${id}_cal`} className={`${s.cal} ${right ? s.cal_right : ""}`} role="dialog" aria-label="날짜 선택" onMouseDown={(e) => e.preventDefault()}>
+          <div id={`${id}_cal`} className={`${s.cal} ${right ? s.cal_right : ""} ${up ? s.cal_up : ""}`} role="dialog" aria-label="날짜 선택" onMouseDown={(e) => e.preventDefault()}>
             <div className={s.cal_head}>
               <button type="button" className={s.cal_nav} aria-label="이전 달" onClick={() => move(-1)}>‹</button>
               <b>{month.getFullYear()}년 {month.getMonth() + 1}월</b>

@@ -1147,6 +1147,29 @@ h1, h2, p {
   }
 }
 
+/* 12/14 38차 (PR #76 검토): 라벨링처럼 위 줄 도구가 여러 개(제품 선택 · 정보 다시 조회 · 보관함)면
+   좁은 폭에서 단추가 제품 선택칸을 덮던 것 → 제품 선택은 최소 9rem을 지키고, 자리가 모자라면 단추들이 다음 줄(오른쪽 맞춤)로 */
+@media (max-width: 800px) {
+  .app_shell .top_bar_right > #top_bar_tools:has(> :nth-child(2)) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: .375rem;
+  }
+
+  .app_shell .top_bar_right:has(> #top_bar_tools > :nth-child(2)) {
+    align-items: flex-start;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools:has(> :nth-child(2)) > * {
+    margin-left: 0;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools:has(> :nth-child(2)) > :first-child {
+    flex: 1 1 9rem;
+    min-width: 9rem;
+  }
+}
+
 /* ================= 좁은 화면 [⋯] 더 보기 (반응형, 12/14 채채) =================
    src/components/mobile_more.tsx: 800px 이하에서만 [⋯] 단추가 보이고, 덜 쓰는 단추는 그 안의 작은 목록으로 들어간다.
    넓은 화면은 감싼 상자가 없는 것처럼(display: contents) 원래 자리에 그대로 */
@@ -1321,3 +1344,9 @@ h1, h2, p {
 .title_tip[data-above] { transform: translate(-50%, -100%); }
 @keyframes title_tip_in { from { opacity: 0; } to { opacity: 1; } }
 @media print { .title_tip { display: none; } }
+
+/* 12/14 37차: 상자 안 설명 풍선(role=tooltip)은 마우스를 올린 동안 원래 자리 대신 화면 맨 위 층 풍선(.title_tip)으로 띄움 — 스크롤 상자에 잘리거나 옆 카드 뒤로 숨지 않게 */
+[data-tip-lifted] > [role="tooltip"]:not(.title_tip) { display: none !important; }
+.title_tip[data-list] { display: grid; gap: 4px; white-space: normal; }
+.title_tip[data-list] > span { position: relative; padding-left: 10px; }
+.title_tip[data-list] > span::before { content: ""; position: absolute; left: 0; top: .7em; width: 4px; height: 4px; border-radius: 50%; background: #9aa19d; }
