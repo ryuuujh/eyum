@@ -961,20 +961,25 @@ export async function place_free_images(doc: Document) {
     const host_top = box.top + scroll;
     const own = image.getBoundingClientRect();
     let top = host_top + y * scale * px_mm;
+    let sheet = -1;
     if (pages.length) {
-      const sheet = Math.max(sheet_at(host_top), Math.min(sheet_at(box.bottom + scroll - 1), sheet_at(top + own.height / 2)));
-      const page = pages[Math.min(sheet, pages.length - 1)];
+      sheet = Math.min(pages.length - 1, Math.max(sheet_at(host_top), Math.min(sheet_at(box.bottom + scroll - 1), sheet_at(top + own.height / 2))));
+      const page = pages[sheet];
       top = Math.max(page.from + edge, Math.min(top, page.from + body_px - edge - own.height));
     }
     const left = Math.max(edge, Math.min(box.left + x * scale * px_mm, paper_px - edge - own.width));
     // 붙일 줄: 자리 위쪽(같거나 위)에서 가장 가까운 보이는 줄의 첫 글자. 자리가 첫 줄보다 위면 첫 줄
     // 칸 안 글 전부에서 찾는다 — 문단·제목·서명 칸·양쪽 끝 줄(탭)·표(행마다 첫 글이 있는 칸, 같은 행의 다른 칸은 같은 높이라 건너뜀). 원본이 그림·PDF·Word 어느 것이든 (2026-12-14 담당자 요청)
-    let spot: { node: Text; offset: number } | null = null;
+    // 빈 줄(Enter만 친 줄)도 줄로 센다 — 빈 줄만 이어져 쪽이 넘어가면 그 쪽에는 글자 줄이 없어, 앞 쪽의 글자 줄에 붙여 그림이 앞 쪽으로 올라가거나
+    // 두 쪽에 걸쳐 잘렸음 (PR #75 리뷰 2026-12-14, 'QC results' 뒤 빈 줄 10개). 붙일 줄은 그림을 놓을 쪽 안에서만 고른다
+    // 인쇄용 문서는 줄바꿈을 <br>로 쓴다: 앞에 글이 없는 <br>(칸 첫머리 또는 <br> 바로 뒤)은 혼자 빈 줄에 놓인다
+    const lines: { node: Node; offset: number; top: number }[] = [];
+    const range = doc.createRange();
     let line_top = -Infinity;
     const walk = doc.createTreeWalker(host, 4);
-    const range = doc.createRange();
     for (let node = walk.nextNode() as Text | null; node; node = walk.nextNode() as Text | null) {
       for (let offset = 0; offset < node.length; offset += 1) {
+        if (node.data[offset] === "\n") continue;
         range.setStart(node, offset);
         range.setEnd(node, offset + 1);
         const rect = range.getBoundingClientRect();
@@ -982,9 +987,24 @@ export async function place_free_images(doc: Document) {
         const at = rect.top + scroll;
         if (at <= line_top + 1) continue;
         line_top = at;
-        if (!spot || at <= top + 0.5) spot = { node, offset };
+        lines.push({ node, offset, top: at });
       }
     }
+    for (const br of Array.from(host.querySelectorAll("br"))) {
+      // 앞의 그림 자리 표시(free_anchor)·빈 글 조각은 건너뛰고 본다
+      let before = br.previousSibling;
+      while (before && ((before instanceof view.HTMLElement && (before.classList.contains("free_anchor") || before.classList.contains("free_image"))) || (before.nodeType === 3 && !before.textContent))) before = before.previousSibling;
+      if ((before && before.nodeName !== "BR") || !br.parentNode) continue;
+      range.selectNode(br);
+      const rect = range.getBoundingClientRect();
+      if (!rect.height) continue;
+      lines.push({ node: br.parentNode, offset: Array.prototype.indexOf.call(br.parentNode.childNodes, br), top: rect.top + scroll });
+    }
+    lines.sort((a, b) => a.top - b.top);
+    // 그림을 놓을 쪽의 줄 가운데 자리 위쪽(같거나 위)에서 가장 가까운 줄, 없으면 그 쪽 첫 줄. 쪽을 모르면 칸 전체에서
+    const own_sheet = lines.filter((line) => sheet < 0 || sheet_at(line.top) === sheet);
+    const pool = own_sheet.length ? own_sheet : lines;
+    const spot = pool.filter((line) => line.top <= top + 0.5).pop() ?? pool[0];
     // 그림을 그 줄 글 사이에 둔다: 세로는 놓인 줄 자리(top: auto)에서 margin만큼, 가로는 놓인 뒤 잰 기준에서 (줄 안 글자 자리·표 칸과 상관없게)
     const old_wrap = image.parentElement?.classList.contains("free_anchor") || image.parentElement?.classList.contains("free_host") ? image.parentElement : null;
     if (spot) {
