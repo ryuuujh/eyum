@@ -60,8 +60,8 @@ export function placeholder_rows(rows: { key: string; text: string; status?: str
 //  print_content_key = 라벨 시트에 찍히는 내용(나라·포장·출력 단위·줄 문구·영양표)의 지문. 부착 면적은 내용이 아니라 넣지 않는다(실규격은 출력 때 다시 잰다).
 export type ActualChecks = { content: boolean; same_pack: boolean; covers_all: boolean; same_view: boolean };
 export const empty_actual_checks = (): ActualChecks => ({ content: false, same_pack: false, covers_all: false, same_view: false });
-export function print_content_key(input: { country: string | null | undefined; pack: string; part: string; rows: { key: string; text: string }[] | undefined; nutrition: unknown }): string {
-  return JSON.stringify([input.country ?? '', input.pack, input.part, (input.rows ?? []).map(r => [r.key, r.text]), input.nutrition ?? null]);
+export function print_content_key(input: { country: string | null | undefined; pack: string; part: string; rows: { key: string; text: string }[] | undefined; nutrition: unknown; mark_mm?: number }): string {
+  return JSON.stringify([input.country ?? '', input.pack, input.part, (input.rows ?? []).map(r => [r.key, r.text]), input.nutrition ?? null, input.mark_mm ?? 0]);
 }
 // checked_key = 마지막으로 체크를 바꾼 순간의 지문. 지금 지문과 다르면 모든 체크를 푼 것으로 본다.
 export function actual_checks_for(checks: ActualChecks, checked_key: string | null, current_key: string): ActualChecks {

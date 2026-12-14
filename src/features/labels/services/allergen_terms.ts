@@ -67,6 +67,15 @@ const table: Record<string, Term> = {
 export const local_names_by_group: Record<string, string[]> = Object.values(table).reduce((acc, term) => { for (const n of [term.fr, term.sg]) if (!(acc[term.group] ??= []).includes(n)) acc[term.group].push(n); return acc; }, {} as Record<string, string[]>);
 // 등록값 → 분류·나라별 이름. 모르는 이름이면 null.
 export function allergen_term(raw: string): Term | null { return table[raw.normalize('NFC').trim().toLowerCase()] ?? null; }
+// 원문 별칭별 중복을 제외한 개별 원료명. 상위 분류(어류·견과류 등)는 포함하지 않는다.
+export const specific_terms = [...new Map(Object.values(table).filter(t => t.specific).map(t => [t.sg, t])).values()];
+// 교차접촉과 직접 함유에 영문 등록값이 섞여도 제품 관리 원문은 보존하고, 한국어 뜻만 구체 이름으로 표시한다.
+const korean_terms = Object.entries(table).filter(([key]) => /[가-힣]/.test(key));
+export function korean_name(raw: string): string {
+  if (/[가-힣]/.test(raw)) return raw;
+  const term = allergen_term(raw);
+  return term ? korean_terms.find(([, other]) => other.fr === term.fr && other.specific === term.specific)?.[0] ?? raw : raw;
+}
 // 등록값에 기대지 않을 때(AI 후보 등) 쓰는 부속서 II의 분류 이름.
 export const group_name: Record<'fr' | 'sg', Record<AllergenGroup, string>> = {
   fr: { gluten: 'céréales contenant du gluten', crustacean: 'crustacés', egg: 'œufs', fish: 'poisson', peanut: 'arachide', soy: 'soja', milk: 'lait', tree_nut: 'fruits à coque', celery: 'céleri', mustard: 'moutarde', sesame: 'sésame', sulphite: 'sulfites', lupin: 'lupin', mollusc: 'mollusques' },
@@ -82,7 +91,7 @@ export function local_name(raw: string, country: 'fr' | 'sg'): string | null {
 }
 const strip = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/œ/g, 'oe').replace(/Œ/g, 'OE').toLowerCase();
 // 2026-12-10(2단계): 원재료 이름에 이미 같은 물질 이름이 다른 표기로 있으면(Soy sauce의 soy 등) 덧붙이지 않는다. 표시 이름 → 같은 뜻으로 인정할 표기.
-const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean'], peanut: ['groundnut'], sulphite: ['sulfite', 'sulphur dioxide', 'sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'] };
+const variants: Record<string, string[]> = { soybean: ['soy', 'soya', 'soya bean'], peanut: ['groundnut'], sulphite: ['sulfite'], 'sulphur dioxide': ['sulfur dioxide'], egg: ['eggs'], milk: ['dairy milk'] };
 export const name_variants = (name: string): string[] => [name, ...(variants[name] ?? [])];
 // 원재료 문구 안에서 알레르기 이름을 찾는다(대소문자·악센트·œ/oe·복수 s 무시, 낱말 경계). 찾으면 [시작, 끝] 글자 위치.
 export function find_term(text: string, name: string): [number, number] | null {
@@ -91,7 +100,14 @@ export function find_term(text: string, name: string): [number, number] | null {
   for (let i = 0; i < text.length; i++) for (const c of strip(text[i])) units.push({ s: c, i });
   const hay = units.map(u => u.s).join('');
   const needle = strip(name);
-  const re = new RegExp(`(?<![\\p{L}])${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\p{L}])`, 'u');
+  // 호두(noix)와 캐슈넛(noix de cajou)처럼 개별 이름에 다른 이름을 포함하는 경우를 구별한다.
+  const before = needle === 'egg' || needle === 'eggs' ? '(?<!quail\\s+)'
+    : needle === 'wheat' ? '(?<!khorasan\\s+)' : '';
+  const after = needle === 'noix' ? '(?!\\s+(?:de\\s+(?:cajou|pecan|macadamia|coco)|du\\s+bresil)\\b)'
+    : needle === 'ble' ? '(?!\\s+(?:de\\s+khorasan\\b|\\(epeautre\\)))'
+    : needle === 'wheat' ? '(?!\\s+\\(spelt\\))'
+    : needle === 'oeufs' ? '(?!\\s+de\\s+caille\\b)' : '';
+  const re = new RegExp(`(?<![\\p{L}])${before}${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\p{L}])${after}`, 'u');
   const m = re.exec(hay);
   if (!m) return null;
   const first = units[m.index], last = units[m.index + m[0].length - 1];

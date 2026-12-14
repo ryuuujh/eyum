@@ -12,6 +12,8 @@
 import { text_segments } from './text_segments.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { split_sheet_copy, mark_untranslated, type LabelPart } from './label_export.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { size_print_mark, measure_print_mark, type PrintMark, type MarkMeasurement } from './print_mark.ts';
 
 export const watermark_text = 'DRAFT - NOT FOR USE';
 // 기술적 가독성 하한(검토용). 법령 기준이 아니다.
@@ -32,6 +34,7 @@ export function validate_exact_area(w: unknown, h: unknown): { ok: true; area: E
 }
 
 export type FitInput = {
+  special?: MarkMeasurement;
   area: ExactArea;
   fonts_ready: boolean;
   box_px: { w: number; h: number };                       // 실제 측정한 상자 안쪽 크기
@@ -45,6 +48,12 @@ export function check_exact_fit(m: FitInput, min_x: { mm: number; legal: boolean
   const reasons: string[] = [];
   const tol = 0.5;
   if (!m.fonts_ready) reasons.push('글꼴(Pretendard) 불러오기 실패 · 실제 출력 서식 확인 불가');
+  if (m.special) {
+    const { key, required_mm, measured_mm } = m.special;
+    const name = key === 'net_weight' ? '프랑스 순내용량 숫자' : '싱가포르 기한 표시';
+    if (measured_mm === null || !Number.isFinite(measured_mm) || measured_mm <= 0) reasons.push(`${name} 높이 측정 실패 · ${required_mm} mm 이상 필요`);
+    else if (measured_mm < required_mm) reasons.push(`${name} 높이 ${measured_mm.toFixed(2)} mm · ${required_mm} mm 미만`);
+  }
   const over_w = Math.max(m.content_px.scroll_w, m.content_px.right) - m.box_px.w > tol;
   const over_h = Math.max(m.content_px.scroll_h, m.content_px.bottom) - m.box_px.h > tol;
   if (over_w) reasons.push(`내용이 가로 부착 면적(${m.area.width_mm}mm) 초과`);
@@ -160,17 +169,21 @@ export function pending_places(copy: Element): string[] {
   });
   return [...new Set(out)];
 }
-export type ActualRequest = { evaluate: (measured: { fit_ok: true; min_x_height_mm: number | null }) => { allowed: boolean; blockers: string[] } };
+export type ActualRequest = { mark: PrintMark | null; evaluate: (measured: { fit_ok: true; min_x_height_mm: number | null }) => { allowed: boolean; blockers: string[] } };
 export async function print_label_exact(source: Element, area: ExactArea, title: string, part: LabelPart = 'all', actual_request?: ActualRequest, min_x?: { mm: number; legal: boolean }): Promise<{ ok: true; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] }> {
   // 연속 출력·이전 출력의 미정리 요소가 있으면 먼저 정리한다(중복 생성 방지, 문서 제목 복원).
   pending_cleanup?.();
   for (const id of ['label_exact_box', 'label_exact_probe', 'label_exact_style', 'label_exact_probe_style']) document.getElementById(id)?.remove();
-  const ready = await fonts_ready(source.textContent ?? '');
   const copy = clean_exact_copy(source);
+  // 글꼴을 기다리는 동안 화면이 바뀌어도 확인한 시점의 복사본만 출력한다.
+  const ready = await fonts_ready(copy.textContent ?? '');
   // A·B 나누기: 영양정보가 없는 라벨의 B는 만들지 않는다(출력 전 차단). 나누기는 덩어리 단위로만 하고 문구는 건드리지 않는다.
   const split = split_sheet_copy(copy, part);
   if (!split.ok) return { ok: false, reason: `실규격 PDF 출력 차단 · ${split.reason}` };
   mark_untranslated(copy);
+  const mark = actual_request?.mark;
+  if (mark && mark.mm === undefined) return { ok: false, reason: 'PDF 출력 차단 · ' + mark.error };
+  if (mark) size_print_mark(copy, mark);
   const actual = Boolean(actual_request);
   const watermark = document.createElement('div');
   watermark.className = 'exact_watermark'; watermark.setAttribute('aria-hidden', 'true');
@@ -187,7 +200,8 @@ export async function print_label_exact(source: Element, area: ExactArea, title:
   let result: { ok: true; wm_mm: number; min_x_height_mm: number | null } | { ok: false; reason: string; reasons?: string[] };
   try {
     const wm = actual ? { mm: 0, fits: true } : fit_watermark(probe, area, rules, probe_style);
-    const fit = check_exact_fit({ ...measure(probe, area, ready), watermark_fits: wm.fits }, min_x);
+    const special = mark ? measure_print_mark(probe, mark) : undefined;
+    const fit = check_exact_fit({ ...measure(probe, area, ready), special, watermark_fits: wm.fits }, min_x);
     if (fit.ok && actual_request) {
       const pending = pending_places(copy);
       if (pending.length) { const why = `확인 필요 문구가 그대로 인쇄됨: ${pending.join(', ')} · 내용 입력(또는 해당 없음 확인) 후 출력`; return { ok: false, reason: `PDF 출력 차단 · ${why}`, reasons: [why] }; }

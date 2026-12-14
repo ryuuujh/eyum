@@ -14,8 +14,8 @@ const ago = (h) => new Date(NOW.getTime() - h * 3600_000).toISOString();
 const all_ids = [...watch_source_ids.SG.map(id => ['SG', id]), ...watch_source_ids.FR.map(id => ['FR', id])];
 const rows_at = (checked_h, attempted_h = checked_h) => all_ids.map(([c, id]) => ({ source_id: id, country_code: c, snapshot: { source_id: id, checked_at: ago(checked_h) }, checked_at: ago(checked_h), attempted_at: ago(attempted_h) }));
 
-test('출처 12개(SG 3 · FR 9)', () => {
-  assert.equal(watch_source_ids.SG.length, 3); assert.equal(watch_source_ids.FR.length, 9);
+test('출처 13개(SG 3 · FR 10)', () => {
+  assert.equal(watch_source_ids.SG.length, 3); assert.equal(watch_source_ids.FR.length, 10);
 });
 
 test('확인할 때: 기록 없음 · 30일 지남이면 확인, 실패한 출처는 20시간 뒤에 다시', () => {
@@ -28,6 +28,7 @@ test('확인할 때: 기록 없음 · 30일 지남이면 확인, 실패한 출�
   const never = rows_at(24); never[0] = { ...never[0], snapshot: null, checked_at: null, attempted_at: ago(21) };
   assert.equal(watch_due(never, NOW), true, '한 번도 못 읽은 출처');
   assert.equal(watch_due(rows_at(24).slice(1), NOW), true, '행이 없는 출처');
+  assert.equal(watch_due(rows_at(24).filter(row => row.source_id !== 'eu_2018_848'), NOW), true, '기존 출처만 확인했다면 유기농 규정도 확인');
 });
 
 test('지난 결과: 나라별 · 읽은 적 없는 출처와 목록에 없는 출처는 뺌', () => {
@@ -35,7 +36,7 @@ test('지난 결과: 나라별 · 읽은 적 없는 출처와 목록에 없는 �
   rows.push({ source_id: 'old_source', country_code: 'FR', snapshot: { x: 1 }, checked_at: ago(1), attempted_at: ago(1) });
   const sg = previous_snapshots(rows, 'SG'), fr = previous_snapshots(rows, 'FR');
   assert.deepEqual(Object.keys(sg).sort(), watch_source_ids.SG.slice(1).sort());
-  assert.equal(Object.keys(fr).length, 9); assert.ok(!('old_source' in fr));
+  assert.equal(Object.keys(fr).length, watch_source_ids.FR.length); assert.ok(!('old_source' in fr));
 });
 
 test('저장 행: 실패한 출처는 지난 성공 시각 유지, 못 읽은 출처는 null, 시도 시각은 모두 지금', () => {
@@ -95,13 +96,13 @@ test('실행: 때가 아니면 확인 안 함(force면 함)', async () => {
   assert.deepEqual(await run_law_watch_job(deps), { ran: false, reason: 'not_due' });
   assert.equal(log.saved, null);
   const r = await run_law_watch_job(deps, { force: true });
-  assert.equal(r.ran, true); assert.equal(log.saved.length, 12);
+  assert.equal(r.ran, true); assert.equal(log.saved.length, all_ids.length);
 });
 
-test('실행: 첫 실행은 12개 출처 저장 · 알림 없음', async () => {
+test('실행: 첫 실행은 전체 출처 저장 · 알림 없음', async () => {
   const { deps, log } = fake_deps();
-  assert.deepEqual(await run_law_watch_job(deps), { ran: true, checked: 12, failed: 0, changes: 0, new_notices: 0, reviewed: 0 });
-  assert.deepEqual(log.sg_prev, {}); assert.equal(log.saved.length, 12); assert.equal(log.notices.length, 0);
+  assert.deepEqual(await run_law_watch_job(deps), { ran: true, checked: all_ids.length, failed: 0, changes: 0, new_notices: 0, reviewed: 0 });
+  assert.deepEqual(log.sg_prev, {}); assert.equal(log.saved.length, all_ids.length); assert.equal(log.notices.length, 0);
 });
 
 test('실행: 바뀐 점은 알림으로, 지난 결과는 나라별로 넘김', async () => {
@@ -111,14 +112,14 @@ test('실행: 바뀐 점은 알림으로, 지난 결과는 나라별로 넘김',
   const r = await run_law_watch_job(deps);
   assert.equal(r.changes, 1); assert.equal(r.new_notices, 1);
   assert.equal(log.notices[0].country_code, 'FR'); assert.equal(log.notices[0].kind, 'article_changed');
-  assert.equal(Object.keys(log.fr_prev).length, 9); assert.equal(Object.keys(log.sg_prev).length, 3);
+  assert.equal(Object.keys(log.fr_prev).length, watch_source_ids.FR.length); assert.equal(Object.keys(log.sg_prev).length, 3);
 });
 
 test('실행: 한 나라 전체가 실패해도 다른 나라는 저장 · 실패 나라는 지난 결과 유지 + 실패 알림', async () => {
   const states = rows_at(24 * 31);
   const { deps, log } = fake_deps({ states, sg: new Error('SFA 연결 끊김') });
   const r = await run_law_watch_job(deps);
-  assert.equal(r.failed, 1); assert.equal(r.checked, 9);
+  assert.equal(r.failed, 1); assert.equal(r.checked, watch_source_ids.FR.length);
   const sg_rows = log.saved.filter(x => x.country_code === 'SG');
   assert.ok(sg_rows.every(x => x.checked_at === ago(24 * 31)), 'SG 지난 성공 시각 유지');
   assert.equal(log.notices[0].kind, 'unreadable'); assert.match(log.notices[0].message, /SFA 연결 끊김/);
@@ -180,7 +181,7 @@ test('② 비교 기준과 알림은 save_run 한 번으로 함께 저장 · 저
   const fr = { snapshots: Object.fromEntries(watch_source_ids.FR.map(id => [id, { source_id: id, checked_at: NOW.toISOString() }])), changes: [{ source_id: 'fr_consumer_code', label: '소비법', kind: 'article_changed', summary: '조항 변경 1건: R412-9', sections: [], url: '', fingerprint: 'R412-9:x|2026-12-01|VIGUEUR|h2' }] };
   const { deps, log } = fake_deps({ states, fr });
   await run_law_watch_job(deps);
-  assert.equal(log.save_calls, 1, '한 번에 저장'); assert.equal(log.saved.length, 12); assert.equal(log.notices.length, 1);
+  assert.equal(log.save_calls, 1, '한 번에 저장'); assert.equal(log.saved.length, all_ids.length); assert.equal(log.notices.length, 1);
   // 저장 실패 → 예외가 그대로 올라가고(일부만 저장되는 경로 없음), 비교 기준이 그대로라 다음 실행이 같은 변경을 다시 알린다.
   let stored = states;
   const failing = { ...deps, load_states: async () => stored, save_run: async () => { throw new Error('label_law_watch_save'); } };

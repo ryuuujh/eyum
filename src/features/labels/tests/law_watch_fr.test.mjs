@@ -33,8 +33,8 @@ function fake({ latest = {}, html = {}, guidance = guidance_html(), arts, texts 
   } };
 }
 
-test('대상: EU 법령 7(SPARQL·Cellar) + 집행위 안내 문서 + Légifrance 소비법 제2절·R412-18 · DGCCRF는 서버 차단이라 제외 · 기준 판본이 출처 목록과 같음', () => {
-  assert.deepEqual(acts.map(a => a.celex), ['32011R1169', '31989L0108', '32008R1333', '32006R1924', '32014R0828', '32018R0775', '32011L0091']);
+test('대상: EU 법령 8(SPARQL·Cellar) + 집행위 안내 문서 + Légifrance 소비법 제2절·R412-18 · DGCCRF는 서버 차단이라 제외 · 기준 판본이 출처 목록과 같음', () => {
+  assert.deepEqual(acts.map(a => a.celex), ['32011R1169', '31989L0108', '32008R1333', '32006R1924', '32014R0828', '32018R0775', '32011L0091', '32018R0848']);
   assert.deepEqual(fr_watch_sources.filter(s => s.kind !== 'eu_act').map(s => s.kind), ['ec_guidance', 'legifrance']);
   assert.ok(!fr_watch_sources.some(s => /dgccrf/i.test(s.url)));
   const reg = law_confirm_sources.fr.map(s => `${s.url} ${s.baseline}`).join('\n');
@@ -43,6 +43,15 @@ test('대상: EU 법령 7(SPARQL·Cellar) + 집행위 안내 문서 + Légifranc
     const d = a.baseline?.match(/-(\d{4})(\d{2})(\d{2})$/);
     if (d && a.celex !== '32014R0828') assert.ok(reg.includes(`${d[1]}-${d[2]}-${d[3]}`), `${a.celex} 기준일이 출처 목록과 같음`);
   }
+});
+
+test('유기농법 행에 다른 법령 통합본만 오면 원래 판을 유지하고 읽기 실패로 알린다', async () => {
+  const first = await run_fr_law_watch({}, fake().deps);
+  const mixed = fake({ latest: { '32018R0848': '02018R0775-20270101' } });
+  const retry = await run_fr_law_watch(first.snapshots, mixed.deps);
+  assert.deepEqual(retry.changes.map(c => [c.source_id, c.kind]), [['eu_2018_848', 'unreadable']]);
+  assert.deepEqual(retry.snapshots.eu_2018_848, first.snapshots.eu_2018_848);
+  assert.ok(!mixed.calls.includes(cellar_url('02018R0775-20270101')));
 });
 
 test('읽기: SPARQL 질의·결과 · Cellar 주소(괄호 인코딩) · 조·부속서 나누기(제목 칸 제외) · 안내 문서 링크 · Légifrance 목차·조항', () => {
@@ -76,7 +85,7 @@ test('첫 실행: 기준 판과 같으면 알림 없음 · 다르면 baseline_mi
   const r = await run_fr_law_watch({}, f.deps);
   assert.deepEqual(r.changes, []);
   assert.equal(f.calls.filter(c => c === 'sparql').length, 1);
-  assert.equal(f.calls.filter(c => c.includes('publications.europa.eu/resource/celex/')).length, 7);
+  assert.equal(f.calls.filter(c => c.includes('publications.europa.eu/resource/celex/')).length, acts.length);
   assert.equal(r.snapshots.eu_1169.version, '02011R1169-20250401');
   assert.equal(r.snapshots.eu_2011_91.version, null);
   assert.ok(f.calls.includes('https://publications.europa.eu/resource/celex/32011L0091'), '통합본 없으면 원문');

@@ -284,5 +284,5 @@ test('35 알레르기 의미: 사용자 직접 편집·저장본 복원 후에�
  const r=await run_save({repo:sb,in_flight:new Set(),versions:{},loads:{},key:a.original.key,state:'final',info:{...info,reviewer:'확인자'},base:a.original,output:a.output(edited),now:new Date('2026-12-08T01:00:00Z'),area_input:undefined,base_link:null,final_blockers:()=>blockers.map(b=>b.title)});
  assert.equal(r.kind,'blocked');assert.equal(calls,0,'저장소 미호출');assert.equal(db.label_works.length,0);
  const ws=src('components/label_workspace.tsx'),save=ws.slice(ws.indexOf('async function save_work'),ws.indexOf('// 12/3 PM: 내보내기'));assert.ok(save.indexOf("run.kind==='blocked'")<save.indexOf('home_work_saved'),'HOME 완료 갱신 이전에 반환');
- assert.ok(ws.includes("allergen_line_conflicts(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='allergens')?.text"),'화면은 분류별 의미 검사를 사용(2026-12-13: Contains 줄이 없어 누락 대신 모순만)');
+ assert.ok(ws.includes("allergy_text=gate_rows?.find(r=>r.key==='allergens')?.text")&&ws.includes('allergen_line_conflicts(allergens.direct,allergy_text')&&ws.includes('cross_contact_omission_lines(allergens,allergy_text,country_code)'),'직접 함유 모순 및 혼입 문구 누락을 같은 출력 줄에서 검사');
 });

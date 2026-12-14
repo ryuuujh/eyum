@@ -64,6 +64,12 @@ export function product_manufacturer_name(product:MappedProduct):string|null {
 }
 // 화면에 보여 줄 생산분 입력값에 제품 관리 값을 덮어쓴다. 제품 관리 값이 미확인이면 비워 두어 보류되게 한다.
 export function with_product_terms(input:ProductionInput,product:MappedProduct):ProductionInput {
+ // 제품 관리 값이 달라진 저장본에서는 과거 분석 수치를 새 배합에 적용하지 않는다.
+ if (input.organic_acid_g !== undefined && input.organic_acid_source !== JSON.stringify(product.source)) {
+   input={...input};
+   delete input.organic_acid_g;
+   delete input.organic_acid_source;
+ }
  const date_type=product_date_type(product);
  const name=product_manufacturer_name(product);
  const manufacturer=input.manufacturer?{...input.manufacturer,name:name?{value:name,confirmed:true}:empty_entry()}:null;

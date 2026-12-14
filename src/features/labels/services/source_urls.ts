@@ -25,6 +25,8 @@ export const eu_doc = {
   eu_1924: 'CELEX:32006R1924',
   eu_828: 'CELEX:32014R0828',
   eu_2018_775: 'CELEX:32018R0775',
+  eu_2018_848: 'CELEX:32018R0848',
+  eu_2018_848_consolidated: 'CELEX:02018R0848-20250325',
   eu_2011_91: 'CELEX:32011L0091',
   ec_qa: 'OJ:C:2018:196:FULL', // 집행위 1169/2011 적용 Q&A 고시 2018/C 196/01(관보 호 전체)
   ec_allergen: 'CELEX:52017XC1213(01)',

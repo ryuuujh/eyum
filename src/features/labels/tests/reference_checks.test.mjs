@@ -47,7 +47,7 @@ test('FR 기한 종류는 하나만 고른다 · 고르기 전에는 사유 1건
 test('화면 연결: 묶음은 라디오, 냉동 여부는 제품 관리 보관 조건, FR 기한 문구는 담당자 선택', ()=>{
   // 2026-12-11: 왼쪽 "출력 전 확인" 상자를 없애 묶음 라디오는 미리보기 [확인] 팝업에만 있다.
   const sheet=src('components/label_sheet.tsx'),form=src('components/production_form.tsx');
-  assert.ok(sheet.includes("type={c.group ? 'radio' : 'checkbox'}")&&!form.includes('pick_output_check'));
+  assert.ok(sheet.includes("type={c.group && c.group !== 'sg_nutrients' ? 'radio' : 'checkbox'}")&&!form.includes('pick_output_check'));
   const ws=src('components/label_workspace.tsx');
   assert.ok(ws.includes("frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동')"));
   const out=src('services/label_output.ts');

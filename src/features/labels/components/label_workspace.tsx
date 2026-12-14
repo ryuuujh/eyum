@@ -9,6 +9,8 @@ import { review_allergens } from '../services/allergen_review';
 import { review_nutrition_label } from '../services/nutrition_label';
 import { summarize_review, attach_review } from '../services/draft_review';
 import { review_nutrition, parse_alcohol_pct } from '../services/nutrition_review';
+import { sg_required_nutrients, sg_claim_problems, sg_nip_duty_yes_only } from '../services/sg_nutrients';
+import { print_mark } from '../services/print_mark';
 import { build_output, review_production, lot_omission_problem, apply_production, product_label_area, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
 import type { SavedWork } from '../services/label_storage';
@@ -18,7 +20,7 @@ import { row_untranslated } from '../services/meaning_display';
 import { untranslated_row_keys, make_guard, apply_selective_translation, sync_original_rows, should_auto_request, auto_fingerprint, type AutoState } from '../services/saved_translation';
 import { build_meaning_request, meaning_request_has_work, apply_meaning_results, merge_back, type MeaningResult } from '../services/meaning_request';
 import { reconcile_source } from '../services/source_reconcile';
-import { final_save_blockers, sg_nutrition_required_basis, final_blocker_message, allergen_omission_lines, allergen_line_conflicts, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
+import { final_save_blockers, sg_nutrition_required_basis, final_blocker_message, allergen_omission_lines, allergen_line_conflicts, cross_contact_omission_lines, fr_ingredient_emphasis_lines, sg_ingredient_allergen_lines, final_reasons_for } from '../services/final_save_gate';
 import { output_checks, output_check_problems, gluten_free_claim, has_organic, storage_is_conditional, min_x_height_mm, omitted_conditional_keys, split_output_checks, pick_output_check, pack_specific_checks, sg_nip_duty_none_only, sg_nip_omit, sg_nip_required_reasons, type OutputCheckId } from '../services/output_checks';
 import { actual_print_gate, actual_print_preview, placeholder_rows, print_content_key, actual_checks_for, actual_checks_reset, empty_actual_checks, type ActualPrintInput } from '../services/actual_print_gate';
 import { with_failure, without_failure, failure_view, part_failure_text, type ExactFailures } from '../services/exact_pdf_errors';
@@ -183,7 +185,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const production=context&&selected&&country_code&&context.batch_id.trim()&&context.export_id.trim()?review_production(selected,country_code,pack,context):undefined;
   const incomplete_context=Boolean(key&&contexts[key]&&!production);
   const regulations=selected&&country_code?review_regulations(selected,country_code,pack):null;
-  const nutrition=selected&&country_code?review_nutrition_label(review_nutrition(selected,parse_alcohol_pct(alcohol_pct)),country_code,pack):null;
+  const nutrients=selected&&country_code?review_nutrition(selected,parse_alcohol_pct(alcohol_pct),context?.organic_acid_g):null;
+  const nutrition=nutrients&&country_code?review_nutrition_label(nutrients,country_code,pack,sg_required_nutrients(context?.output_checks)):null;
   const evidence=regulations&&country_code?regulatory_evidence(country_code,regulations):null;
   const review = selected && country_code && regulations && nutrition ? summarize_review(selected,country_code,pack,{
     ingredients:review_ingredients(selected), allergens:review_allergens(selected,country_code), nutrition, regulations,
@@ -287,8 +290,17 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const storage_conditional=country_code?storage_is_conditional(country_code,pack,context?.output_checks,selected?.fields.find(f=>f.key==='product.storage_condition'&&f.status==='confirmed'&&f.usable)?.raw):pack==='outer';
   const empty_conditional=conditional_row_keys(pack,storage_conditional).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
   const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks,storage_conditional):[];
-  const out_checks=country_code&&context?output_checks(country_code,pack,{sg_lot_empty:country_code==='sg'&&!context.lot.value.trim(),sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),organic:selected?has_organic(selected.components):false}):[];
+  const out_checks=country_code&&context?output_checks(country_code,pack,{
+    sg_lot_empty:country_code==='sg'&&!context.lot.value.trim(),
+    sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),
+    sg_nip_duty_none:sg_nip_duty_none_only(context?.output_checks),
+    sg_nip_duty_yes:sg_nip_duty_yes_only(context.output_checks),
+    empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),
+    gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),
+    organic:selected?has_organic(selected.components):false}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
+  const claim_problems=country_code==='sg'?sg_claim_problems(context?.output_checks,draft_rows):[];
+  check_problems.push(...claim_problems);
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
   const save_blocked=missing.length>0||input_errors.length>0;
@@ -345,7 +357,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const sheet_rows=draft&&!stale?without_date((output?.draft??live_draft??draft).rows):undefined;
   const split_checks=split_output_checks(out_checks,sheet_rows&&context&&!blocked?sheet_rows.map(r=>r.key):null);
   // 입력칸·미리보기에 빨갛게 보이는 사유와 보이는 곳 → 라벨 검토 결과에는 "어디에 몇 건"만(차단 사유 extra_errors는 그대로).
-  const inline_errors=[...(lot_problem?[{text:lot_problem,place:'로트 번호'}]:[]),...output_check_problems(out_checks,context?.output_checks).map(text=>({text,place:'미리보기 [확인]'}))];   // 2026-12-11: 왼쪽 "출력 전 확인" 상자를 없애 모든 확인이 미리보기 [확인]
+  const inline_errors=[...(lot_problem?[{text:lot_problem,place:'로트 번호'}]:[]),...check_problems.map(text=>({text,place:'미리보기 [확인]'}))];
   const export_meta=():ExportMeta|null=>country_code?{product_name,country:country_code,pack,area:label_area??output?.dimensions??null,now:new Date()}:null;
   // 12/7: 엑셀(.xlsx) 내보내기는 기업 의견으로 출력 기능에서 뺐다(내보내기 메뉴는 PDF만). label_export.ts의 엑셀 서비스 코드는 지우지 않고 화면에서만 연결을 끊었다.
   // PDF: CI/PL 탭처럼 브라우저 인쇄 창(대상 "PDF로 저장")을 쓴다. 라벨 시트만 인쇄한다(print_label).
@@ -497,7 +509,10 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     // 12/4: 불러온 초안은 고친 줄이 없어도 저장 당시 그대로 둔다(pinned) — 다른 포장 값 이어받기·최신 원자료·늦게 온 AI 결과로 바꾸지 않음.
     set_drafts(old=>({...old,[k]:saved_draft}));set_originals(old=>({...old,[k]:work.saved.original}));set_pinned(old=>({...old,[k]:true}));
     set_loaded_edits(old=>({...old,[k]:Object.fromEntries(saved_draft.rows.filter(r=>r.status==='edited').map(r=>[r.key,r.text]))}));
-    const input=work.saved.current.production?.input;
+    const saved_production=work.saved.current.production;
+    const input=saved_production?.input.organic_acid_g!==undefined
+      ? {...saved_production.input,organic_acid_source:saved_production.source_signature}
+      : saved_production?.input;
     set_contexts(old=>{const next={...old};if(input)next[k]=input;else delete next[k];return next;});
     const dim=work.saved.current.dimensions;
     // 부착 면적도 저장 당시 값 그대로(제품·수출국·포장별): 저장 때 비어 있었으면 빈칸으로 복원(제품 관리 기본값·다른 값으로 채우지 않음). A·B 분리 면적도 함께 복원.
@@ -684,9 +699,21 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   // 2026-12-10(2단계): SG도 원재료 목록에 알레르기 이름이 있어야 한다(식품규정 5(4)(b)(vii)) — Contains 줄 검사와 함께 본다.
   /* 2026-12-13: FR은 원재료 줄 강조를 보고, 알레르기 줄(혼입 가능 문구)은 직접 함유를 혼입 가능·미함유로 적은 모순만 본다(allergen_line_conflicts).
      SG는 예전처럼 Contains 줄 누락·모순(allergen_omission_lines)과 원재료 줄 이름(sg_ingredient_allergen_lines)을 본다. */
-  const allergen_omissions=selected&&country_code?(country_code==='fr'?[...fr_ingredient_emphasis_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g),...allergen_line_conflicts(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='allergens')?.text,g=>allergen_ko[g]??g,'fr')]:[...allergen_omission_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='allergens')?.text,g=>allergen_ko[g]??g,'sg'),...sg_ingredient_allergen_lines(allergen_summary(selected,country_code,ai_result).direct,gate_rows?.find(r=>r.key==='ingredients'),g=>allergen_ko[g]??g)]):[];
+  const allergens=selected&&country_code?allergen_summary(selected,country_code,ai_result):null;
+  const allergy_text=gate_rows?.find(r=>r.key==='allergens')?.text;
+  const ingredients_row=gate_rows?.find(r=>r.key==='ingredients');
+  const allergen_omissions=allergens&&country_code?[
+    ...cross_contact_omission_lines(allergens,allergy_text,country_code),
+    ...(country_code==='fr'?[
+      ...fr_ingredient_emphasis_lines(allergens.direct,ingredients_row,g=>allergen_ko[g]??g),
+      ...allergen_line_conflicts(allergens.direct,allergy_text,g=>allergen_ko[g]??g,'fr'),
+    ]:[
+      ...allergen_omission_lines(allergens.direct,allergy_text,g=>allergen_ko[g]??g,'sg'),
+      ...sg_ingredient_allergen_lines(allergens.direct,ingredients_row,g=>allergen_ko[g]??g),
+    ]),
+  ]:[];
   const untranslated_rows=country_code?((output?.draft??live_draft??draft)?.rows??[]).filter(r=>!form_rows.has(r.key)||r.key==='origin')   /* 2026-12-12: 제조원은 라벨에서 빼므로 번역 확인 대상 아님 */.filter(r=>row_untranslated(r,country_code)).map(r=>r.label_ko):[];
-  const allergen_suspicions=selected&&country_code?allergen_summary(selected,country_code,ai_result).unresolved:[];
+  const allergen_suspicions=allergens?.unresolved??[];
   // 2026-12-10(2단계): FR 개별포장은 영양성분표가 필수(EU 1169/2011 제9조 제1항(l)) → 수치를 낼 수 없으면 최종 저장을 막는다(부속서 V 면제는 자동 판정하지 않음).
   // 2026-12-13(PR #59 리뷰 ②): SG는 담당자가 "표시 의무 있음"을 골랐으면 영양정보 패널이 필수 → 수치를 낼 수 없으면(패널 전체가 확인 필요) 최종 저장도 막는다.
   const sg_nutrition_required=country_code==='sg'?sg_nip_required_reasons(context?.output_checks,nutrition?.label_held_reasons):[];
@@ -698,16 +725,20 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const content_blockers=[...final_gate.map(b=>b.lines.length?`${b.title}: ${b.lines.slice(0,4).join(', ')}${b.lines.length>4?` 외 ${b.lines.length-4}개`:''}`:b.title),...(export_rows&&output?[]:['라벨 출력 모델 없음']),...(()=>{const e=placeholder_rows(export_rows,nutrition,country_code);return e.length?[`확인 필요 문구로 인쇄될 빈 줄 ${e.length}개: ${e.join(', ')} · 내용 입력(미리보기에서 직접 수정) 후 출력`]:[];})()];
   const part_area_ok=(part:LabelPart)=>{const v=part==='all'?area_input:area_input?.parts?.[part];return Boolean(v&&validate_exact_area(v.w,v.h).ok);};
   const actual_base=(part:LabelPart):Omit<ActualPrintInput,'fit_ok'|'min_x_height_mm'|'reviewer'|'legal_check_confirmed'|'split'>|null=>country_code?{country:country_code,signed_in:account.mode==='db'||account.mode==='mock',content_blockers,dimensions_confirmed:part_area_ok(part),largest_surface_cm2:null,part}:null;
-  const actual_preview=(part:LabelPart)=>{const b=actual_base(part);return b?actual_print_preview(b):['수출국 선택 필요'];};
+  const output_mark=(part:LabelPart)=>country_code?print_mark(country_code,pack,part,export_rows,context?.output_checks):null;
+  const actual_preview=(part:LabelPart)=>{
+    const b=actual_base(part),error=output_mark(part)?.error;
+    return b?[...actual_print_preview(b),...(error?[error]:[])]:['수출국 선택 필요'];
+  };
   // 2026-12-13(PR #59 리뷰 ①): 지금 라벨 내용의 지문과, 그 내용에 대해 아직 유효한 출력 확인 체크.
-  const print_key=(part:LabelPart)=>print_content_key({country:country_code,pack,part,rows:export_rows,nutrition:sg_nip_omitted?null:nutrition});
+  const print_key=(part:LabelPart)=>print_content_key({country:country_code,pack,part,rows:export_rows,nutrition:sg_nip_omitted?null:nutrition,mark_mm:output_mark(part)?.mm});
   const live_checks=(part:LabelPart)=>actual_checks_for(actual_checks,actual_checked_key,print_key(part));
   const set_checks=(part:LabelPart,next:typeof actual_checks)=>{set_actual_checks(next);set_actual_checked_key(print_key(part));};
   function print_actual(part:LabelPart){
     const base=actual_base(part);
     if(!base)return;
     const by=actual_by.trim(),c=live_checks(part);   // 체크한 뒤 내용이 바뀌었으면 체크가 풀린 것으로 판정한다
-    const request:ActualRequest={evaluate:measured=>actual_print_gate({...base,fit_ok:measured.fit_ok,min_x_height_mm:measured.min_x_height_mm,reviewer:by,legal_check_confirmed:c.content,split:part==='all'?null:{same_pack:c.same_pack,covers_all_mandatory:c.covers_all,name_and_quantity_same_view:c.same_view}})};
+    const request:ActualRequest={mark:output_mark(part),evaluate:measured=>actual_print_gate({...base,fit_ok:measured.fit_ok,min_x_height_mm:measured.min_x_height_mm,reviewer:by,legal_check_confirmed:c.content,split:part==='all'?null:{same_pack:c.same_pack,covers_all_mandatory:c.covers_all,name_and_quantity_same_view:c.same_view}})};
     void export_pdf_exact(part,{request,by});
   }
   useEffect(()=>{latest.current.final_reasons=final_gate.map(b=>b.title);latest.current.final_key=key;});   // 저장 세션이 최종 저장 직전에 읽는 최신 차단 사유(렌더마다 갱신)
@@ -793,6 +824,17 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
             })}</div>}
           </div>;})()}</div>}
           onChange={change_production}/>
+          {nutrients&&nutrients.organic_acid_sources.length>0&&nutrients.basis!=='mixed'&&!sg_nip_omitted&&
+            <div className={`${styles.local_parties} ${styles.precaution_field}`}>
+              <label className={styles.field}>완제품 {nutrients.basis}당 유기산 총량 (g)
+                <input className={styles.phrase_input} inputMode="decimal" placeholder="분석자료에서 확인한 값"
+                  aria-describedby="organic_acid_help" maxLength={20} disabled={blocked||stale}
+                  value={context.organic_acid_g??''} onChange={e=>change_production({...context,organic_acid_g:e.target.value,organic_acid_source:nutrients.source_signature})}/>
+              </label>
+              <small id="organic_acid_help" className={nutrients.organic_acid_g===null?styles.warn:styles.muted}>
+                {nutrients.organic_acid_sources.slice(0,3).join('· ')} 등 유기산 원료가 있습니다. 탄수화물과 중복되지 않는 총량을 입력하세요. 확인한 경우에만 0을 입력하세요. 미입력·유효하지 않은 값은 영양표 계산을 보류합니다.
+              </small>
+            </div>}
           {/* 12/3 박진혁(최유진 PM 2차 의견): 주의 문구 선택 입력. 미리보기 주의 문구 줄과 같은 초안 값(apply_preview_edit)이라 양쪽이 함께 바뀐다.
               국가·품목별 표시 의무가 확인되지 않아 필수(빨간 칸)로 두지 않는다. 출력 보류 조건은 그대로. 
               12/7(채주현 피드백 6번): 입력 안내(placeholder)를 한국어 예시로 바꿨다. 안내용 글자일 뿐 라벨 내용으로 자동 입력하지 않는다(두 나라 동일). */}
@@ -817,6 +859,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           :<>{source_conflicts.length>0&&<p role="alert" className={styles.warn}>제품 관리 값 변경 줄에 직접 수정 문구 있음: {source_conflicts.join(', ')}. 새 값과 일치 확인 후 해당 줄 재수정 또는 원본 복원 전까지 저장·출력 불가 · 직접 수정 문구는 자동 변경 안 함</p>}<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
             edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:(k,v)=>apply_preview_edit(k,v,true),on_restore:restore_row_text}}
             checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}/></div></>}
+        {!stale&&claim_problems.map(problem=><p role="alert" key={problem} className={styles.warn}>{problem}</p>)}
         {country_code&&<div className={styles.sheet_actions}>
           <span role="status" className={styles.muted}>{status_text}</span>
           <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>
@@ -829,6 +872,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           return <form className={styles.actual_form} aria-label="PDF 출력 확인" onSubmit={e=>{e.preventDefault();if(ready)print_actual(part);}}>
             <strong>PDF {part_titles[part]} 출력 확인</strong>
             {pre.length>0?<><span className={styles.warn}>출력 불가 사유 {pre.length}건</span><ul role="alert" className={styles.warn}>{pre.map(b=><li key={b}>{b}</li>)}</ul></>:<span className={styles.muted}>출력 직전 실규격·글자 크기(x-height) 다시 측정</span>}
+            {output_mark(part)?.mm&&<span className={styles.muted}>{country_code==='fr'?'순내용량 숫자':'기한 문구·숫자'} 높이 {output_mark(part)?.mm} mm 이상 검사 · 인쇄 배율 100%로 출력 후 실측하세요.</span>}
             <label>확인 담당자<input className={styles.reviewer_input} value={actual_by} placeholder="이름" onChange={e=>set_actual_by(e.target.value)}/></label>
             <label className={styles.check_line}><input type="checkbox" checked={c.content} onChange={e=>set_checks(part,{...c,content:e.target.checked})}/>출력 문구 전체를 제품 관리 원자료·미리보기 [확인] 항목과 대조해 확인</label>
             {split&&<label className={styles.check_line}><input type="checkbox" checked={c.same_pack} onChange={e=>set_checks(part,{...c,same_pack:e.target.checked})}/>{part==='info'?'영양 정보':'제품 정보'} 라벨과 같은 포장에 함께 부착</label>}

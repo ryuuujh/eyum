@@ -48,6 +48,7 @@ export const law_confirm_sources: Record<LabelCountry, LawConfirmSource[]> = {
     { tier: 'conditional', when: '"글루텐 프리" 표시를 넣을 때', label: 'EU 글루텐 무함유·저함유 표시 규칙 828/2014', url: eurlex_all(eu_doc.eu_828), baseline: '원문', how: '개정·폐지 표시가 있는지' },
     { tier: 'conditional', when: '표시한 원산지와 주원료 원산지가 다를 때', label: 'EU 주원료 원산지 시행규칙 2018/775', url: eurlex_all(eu_doc.eu_2018_775), baseline: '통합본 2019-06-09(2020-04-01 적용, 2026-12-12 SPARQL 확인)', how: '"Current consolidated version"이 2019-06-09보다 새로운지' },
     { tier: 'conditional', when: '로트 표기·생략', label: 'EU 로트 표시 지침 2011/91/EU', url: eurlex_all(eu_doc.eu_2011_91), baseline: '원문(개정 없음)', how: '개정·폐지 표시가 있는지' },
+    { tier: 'conditional', when: '유기농 표기가 있는 원재료를 사용할 때', label: 'EU 유기농 생산·표시 규정 2018/848', url: eurlex_all(eu_doc.eu_2018_848), baseline: '통합본 2025-03-25(2026-12-14 EUR-Lex 대조)', how: '새 통합본이 있는지, 제30조의 표시 조건이 바뀌었는지' },
   ],
   sg: [
     { label: '싱가포르 식품규정(Food Regulations)', url: source_urls.sg_food_regulations, baseline: '현행본 2026-12-10(S 92/2025 반영)', how: '"Current version as at" 날짜와 Timeline에 기준일 이후 개정(S 번호)이 있는지' },

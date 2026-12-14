@@ -35,6 +35,7 @@ const EC_ALLERGEN = eurlex_html(eu_doc.ec_allergen);
 const EC_QUID = eurlex_html(eu_doc.ec_quid);
 const EC_ORIGIN = eurlex_html(eu_doc.ec_origin);
 const R775 = eurlex_html(eu_doc.eu_2018_775);
+const R848 = eurlex_html(eu_doc.eu_2018_848_consolidated);
 const DGCCRF = source_urls.dgccrf_labelling;
 
 // 확인한 규정 → SSO Part. 목록에 없는 규정은 위치 없이 규정 전체 주소.
@@ -61,6 +62,7 @@ export function basis_links(basis: string): BasisPart[] {
     if (/^집행위 QUID 고시/.test(t)) { doc = null; return { text, href: EC_QUID }; }
     if (/^집행위 주원료 원산지 고시/.test(t)) { doc = null; return { text, href: EC_ORIGIN }; }
     if (/^(?:시행)?규칙 2018\/775/.test(t)) { doc = null; return { text, href: R775 }; }
+    if (/^EU 2018\/848\b/.test(t)) { doc = null; return { text, href: R848 }; }
     if (/^DGCCRF/.test(t)) { doc = null; return { text, href: DGCCRF }; }
     if (/1169\/2011/.test(t)) doc = 'eu1169';
     else if (/1333\/2008/.test(t)) doc = 'r1333';

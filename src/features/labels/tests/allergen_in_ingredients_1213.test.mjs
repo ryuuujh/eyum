@@ -44,8 +44,8 @@ test('알레르기 줄 모순 검사: 혼입 가능 줄에 직접 함유 이름�
  assert.equal(allergen_line_conflicts(direct,'Peut contenir : blé.',label,'fr').length,1);
 });
 
-test('Codex 열량 계수(CXG 2-1985 3.3.1): 탄수화물·단백질 4 kcal/17 kJ, 지방 9/37, 알코올 7/29 · 식이섬유 계수 없음',()=>{
- assert.deepEqual(JSON.parse(JSON.stringify(sg_energy_factors)),{carb_g:[17,4],protein_g:[17,4],fat_g:[37,9],alcohol_g:[29,7]});
+test('Codex 열량 계수(CXG 2-1985 3.3.1): 탄수화물·단백질 4 kcal/17 kJ, 지방 9/37, 알코올 7/29, 유기산 3/13 · 식이섬유 계수 없음',()=>{
+ assert.deepEqual(JSON.parse(JSON.stringify(sg_energy_factors)),{carb_g:[17,4],protein_g:[17,4],fat_g:[37,9],alcohol_g:[29,7],organic_acid_g:[13,3]});
  assert.ok(!('fiber_g' in sg_energy_factors));
  const e=codex_energy({fat_g:1,carb_g:1,protein_g:1,alcohol_g:1});
  assert.equal(e.kcal,4+4+9+7);assert.equal(e.kj,17+17+37+29);

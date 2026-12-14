@@ -86,6 +86,9 @@ export type ProductionInput = {
  // 2026-12-10(최유진, 4단계 후속): na_instructions·na_storage = 비어 있는 조건부 항목(조리 방법, 외박스 보관 방법)이 이 제품·포장에 해당 없음 → 라벨에서 줄을 뺀다.
  // 2026-12-10(최유진, 레퍼런스 대조): fr_date_ddm·fr_date_dlc = 담당자가 고른 프랑스 기한 종류(EU 제24조). 고르기 전에는 FR 기한 줄을 만들지 않는다.
  output_checks?: Partial<Record<OutputCheckId, boolean>>;
+ // 분석자료에서 확인한 완제품 기준량당 총량. 생산분 저장 시 기존 source_signature를 함께 사용한다.
+ organic_acid_g?: string;
+ organic_acid_source?: string; // 화면 전용. 저장본에서는 생산분의 source_signature로 복원한다.
  manufacturer: Party|null; exporter: Party|null; importer: Party|null;
  operator: (Party & {role:string})|null;
  // S2-B: 화면에서는 현지 사업자를 한 목록으로 입력한다. 사업자마다 역할을 구분하며 여러 명을 허용한다.
@@ -137,6 +140,8 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
  const snapshot=structuredClone(input);
+ if (snapshot.organic_acid_source !== undefined && snapshot.organic_acid_source !== JSON.stringify(product.source)) delete snapshot.organic_acid_g;
+ delete snapshot.organic_acid_source;
  const reasons:string[]=[];
  const values:Record<string,string>={};
  const put=(key:string,value:string,reason:string)=>{values[key]=value;if(!value)reasons.push(reason);};

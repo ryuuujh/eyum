@@ -6,6 +6,7 @@
 // - AI에는 공식 공개 원문 발췌와 라벨 규칙의 [확인] 제목·근거 조항만 보낸다. 제품·기업 자료·개인정보는 보내지 않는다.
 import { z } from 'zod';
 import type { LabelCountry } from './label_generator';
+import type { OutputCheckContext } from './output_checks';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { output_checks } from './output_checks.ts';
 
@@ -49,11 +50,19 @@ export type ReviewTarget = { id: string; title: string; basis: string };
 /** 그 나라 라벨에 나올 수 있는 [확인] 전체(개별포장·외박스, 조건부 확인 포함). 같은 id는 근거를 합친다. */
 export function review_targets(country: LabelCountry): ReviewTarget[] {
   const by_id = new Map<string, ReviewTarget>();
-  for (const pack of ['unit', 'outer'] as const) {
-    const checks = output_checks(country, pack, { sg_nutrition_held: true, empty_conditional: ['storage', 'instructions'], frozen: true, gluten_free_claim: true, sg_nip_duty_none: true, storage_conditional: true });
-    for (const c of checks as ReviewTarget[]) {
+  // SG 표시 의무 있음·없음은 서로 배타적이다. 각 선택에서 나타나는 확인을 합치고,
+  // 화면에 새 조건이 생기면 이곳도 함께 검토하도록 모든 조건의 값을 지정한다.
+  const duties = country === 'sg' ? [false, true] : [false];
+  for (const pack of ['unit', 'outer'] as const) for (const required of duties) {
+    const context: Required<OutputCheckContext> = {
+      sg_lot_empty: true, sg_nutrition_held: true, sg_nip_duty_none: country === 'sg' && !required, sg_nip_duty_yes: required,
+      empty_conditional: ['storage', 'instructions'], storage_conditional: true, frozen: true, gluten_free_claim: true, organic: true,
+    };
+    for (const c of output_checks(country, pack, context)) {
       const had = by_id.get(c.id);
-      if (!had) by_id.set(c.id, { id: c.id, title: c.title, basis: c.basis });
+      // 같은 제목의 선택지는 표시 조건까지 전달해야 항목별 영향 범위를 구분할 수 있다.
+      const include_choice = c.group === 'sg_nutrients' || c.group === 'sg_date_size';
+      if (!had) by_id.set(c.id, { id: c.id, title: include_choice ? `${c.title} · ${c.label}` : c.title, basis: c.basis });
       else if (!had.basis.includes(c.basis)) had.basis = `${had.basis} · ${c.basis}`;
     }
   }
