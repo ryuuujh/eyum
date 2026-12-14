@@ -147,7 +147,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
       <li key={id} className={styles.entry} ref={expanded ? expanded_row : null} aria-current={expanded || undefined}>
         <button type="button" className={styles.summary} aria-expanded={expanded}
           onClick={() => set_selected(expanded ? undefined : id)}>
-          <span className={styles.tag}>{tag}</span>
+          <span className={styles.tag} data-promo={!schedule && tag === "홍보 지원"}>{tag}</span>
           <span className={styles.caption}><strong>{title}</strong><span>{sub}</span></span>
           <span className={date ? styles.remaining : styles.remaining + " " + styles.pending}
             data-soon={date && is_fair_soon(today, date)}>
@@ -161,9 +161,9 @@ function FairDialog({ initial, today, feed, failed, close }: {
   }
 
   return (
-    <HomeDialog title="해외 식품박람회 전체" on_close={close} wide class_name={home.full_list_dialog}
+    <HomeDialog title="해외 식품박람회 전체" on_close={close} wide class_name={styles.fair_dialog}
       footer={<>
-        <span className={home.foot_hint}>{schedule ? "aT · 주최사 · 기업마당" : "기업마당 · aT · 중소기업 해외전시포털 · KOTRA"}{stamp && " · " + stamp + " 조회"}</span>
+        <span className={home.foot_hint + " " + styles.source}>{schedule ? "aT · 주최사 · 기업마당" : "기업마당 · aT · 중소기업 해외전시포털 · KOTRA"}{stamp && " · " + stamp + " 조회"}</span>
         <button type="button" className={home.button_secondary} onClick={close}>닫기</button>
       </>}>
       <div className={styles.window}>
