@@ -772,7 +772,8 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
         const mm = signature_image_mm(image);
         const { x, y } = image_offset(image);
         // 원본 쪽 채우기 배율(--s)로 글이 커지면 그림 크기·자리도 같이 (2026-12-11 담당자 지적 — 글만 커져 서명이 서명 줄에서 벗어났음)
-        const img = (top: number) => `<img class="free_image" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s));top:calc(${Math.round(top * 1000) / 1000}mm * var(--s))">`;
+        // line_y: 글 칸 — 인쇄 직전에 문서 보기와 같은 쪽·자리를 정하고 그 쪽의 줄에 다시 붙인다 (place_free_images)
+        const img = (top: number, line_y?: number) => `<img class="free_image"${line_y === undefined ? "" : ` data-y="${Math.round(line_y * 1000) / 1000}" data-x="${Math.round(x * 1000) / 1000}"`} src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s));top:calc(${Math.round(top * 1000) / 1000}mm * var(--s))">`;
         const inner = one({ ...block, image: undefined });
         // 표: 그림 위 끝이 걸친 행의 첫 칸에 붙인다 (PR 리뷰 2026-12-12 — 표가 다음 쪽으로 이어질 때 미리보기·Word와 같은 행에 오게)
         if (block.kind === "table") {
@@ -781,7 +782,7 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
           const rows = at ? [...inner.matchAll(/<tr>/g)] : [];
           const open = rows[at]?.index === undefined ? -1 : inner.indexOf(">", rows[at].index + 4);
           if (open > 0) {
-            const pin = `<div class="free_host"><img class="free_image" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s) - ${plain ? 0 : 6.1}pt);top:calc(${y}mm * var(--s) - ${Math.round((tops[at].grow + 3) * 1000) / 1000}pt * var(--s) - ${Math.round(tops[at].fixed * 1000) / 1000}pt)"></div>`;
+            const pin = `<div class="free_host"><img class="free_image" data-y="${Math.round(y * 1000) / 1000}" data-x="${Math.round(x * 1000) / 1000}" src="${image.data_url}" alt="" style="width:calc(${mm.width}mm * var(--s));height:calc(${mm.height}mm * var(--s));left:calc(${x}mm * var(--s) - ${plain ? 0 : 6.1}pt);top:calc(${y}mm * var(--s) - ${Math.round((tops[at].grow + 3) * 1000) / 1000}pt * var(--s) - ${Math.round(tops[at].fixed * 1000) / 1000}pt)"></div>`;
             return `<div class="ink_host">${inner.slice(0, open + 1)}${pin}${inner.slice(open + 1)}</div>`;
           }
         }
@@ -793,9 +794,9 @@ export function blocks_html(stored: DocBlock[], lang: string, measure = false) {
         const at = plain && y > 0 ? Math.min(block.target.split("\n").length - 1, Math.floor(y / line_mm)) : 0;
         const parts = at ? inner.split("<br>") : [];
         if (at && parts.length > at) {
-          return `<div class="ink_host">${parts.slice(0, at).join("<br>")}<br><span class="free_anchor">${img(y - at * line_mm)}</span>${parts.slice(at).join("<br>")}</div>`;
+          return `<div class="ink_host">${parts.slice(0, at).join("<br>")}<br><span class="free_anchor">${img(y - at * line_mm, y)}</span>${parts.slice(at).join("<br>")}</div>`;
         }
-        return `<div class="ink_host">${inner}${img(y)}</div>`;
+        return `<div class="ink_host">${inner}${img(y, y)}</div>`;
       }
       if (block.kind === "signature") {
         const text = signature_text(block.target, lang);
@@ -923,6 +924,86 @@ ${blocks_html(data.blocks, data.target_lang, measure)}
 }
 
 /**
+ * 글 칸에 떠 있는 그림을 문서 보기와 같은 자리에 둔다 (인쇄 직전, 쪽 폭으로 그린 문서에서). 담당자 요구: 문서 보기에서 넣은 서명 자리 = PDF 인쇄 창의 서명 자리.
+ * 문서 보기(coa_panes PrintPreview)의 규칙을 그대로 따른다: 칸 위 끝에서 (x, y)mm × 배율, 그림 가운데가 있는 쪽(칸이 걸친 쪽 안)의 본문 안으로 끝에서 6px 안쪽,
+ * 종이 폭 안으로. 쪽은 문서 보기와 같은 계산(preview_pages)으로 나눈다.
+ * 그렇게 정한 자리를 그 쪽에 있는 줄(자리 위쪽의 가장 가까운 보이는 줄)에 붙여, 인쇄가 쪽을 나눌 때 그림이 그 줄을 따라가게 한다.
+ * 고친 일 (2026-12-14 담당자 화면): ① Enter로 나눈 줄만 세어 붙일 줄을 정해, 저절로 넘어간 줄이 있으면 그림이 한 줄 아래로 감
+ * ② 재는 틀에 스크롤바가 생겨 줄바꿈이 인쇄와 달라 그림이 옆으로 밀려 쪽 밖으로 넘침(인쇄가 문서 전체를 줄임) ③ 서명 줄이 다음 쪽 첫 줄일 때
+ * 문서 보기는 그림을 쪽 위 끝 안쪽으로 밀어 그리는데 PDF는 그러지 않아 1.3mm 차이
+ */
+export async function place_free_images(doc: Document) {
+  const view = doc.defaultView;
+  if (!view) return;
+  const images = Array.from(doc.querySelectorAll<HTMLImageElement>("img.free_image[data-y]"));
+  if (!images.length) return;
+  const px_mm = 96 / 25.4;
+  const scale = parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue("--s")) || 1;
+  // 재는 동안 스크롤바를 없앤다 (②)
+  const root = doc.documentElement;
+  const overflow = root.style.overflow;
+  root.style.overflow = "hidden";
+  // 문서 보기와 같은 쪽 나눔 (coa_page_lines가 이 파일을 불러 쓰므로 여기서는 쓸 때 불러온다)
+  const { preview_pages } = await import("./coa_page_lines");
+  const pages = (await preview_pages(doc))?.pages ?? [];
+  const sheet_at = (y: number) => (pages.length ? Math.max(0, pages.findLastIndex((page) => page.from <= y + 0.5)) : 0);
+  // 문서 보기의 상수와 같게: 끝 여백 6px, 쪽 본문 높이(297 − 위아래 15mm), 종이 폭 794px
+  const edge = 6;
+  const body_px = ((297 - 30) * 96) / 25.4;
+  const paper_px = 794;
+  for (const image of images) {
+    const host = image.closest<HTMLElement>(".ink_host");
+    const y = Number(image.dataset.y);
+    const x = Number(image.dataset.x);
+    if (!host || !Number.isFinite(y) || !Number.isFinite(x)) continue;
+    const scroll = view.scrollY;
+    const box = host.getBoundingClientRect();
+    const host_top = box.top + scroll;
+    const own = image.getBoundingClientRect();
+    let top = host_top + y * scale * px_mm;
+    if (pages.length) {
+      const sheet = Math.max(sheet_at(host_top), Math.min(sheet_at(box.bottom + scroll - 1), sheet_at(top + own.height / 2)));
+      const page = pages[Math.min(sheet, pages.length - 1)];
+      top = Math.max(page.from + edge, Math.min(top, page.from + body_px - edge - own.height));
+    }
+    const left = Math.max(edge, Math.min(box.left + x * scale * px_mm, paper_px - edge - own.width));
+    // 붙일 줄: 자리 위쪽(같거나 위)에서 가장 가까운 보이는 줄의 첫 글자. 자리가 첫 줄보다 위면 첫 줄
+    // 칸 안 글 전부에서 찾는다 — 문단·제목·서명 칸·양쪽 끝 줄(탭)·표(행마다 첫 글이 있는 칸, 같은 행의 다른 칸은 같은 높이라 건너뜀). 원본이 그림·PDF·Word 어느 것이든 (2026-12-14 담당자 요청)
+    let spot: { node: Text; offset: number } | null = null;
+    let line_top = -Infinity;
+    const walk = doc.createTreeWalker(host, 4);
+    const range = doc.createRange();
+    for (let node = walk.nextNode() as Text | null; node; node = walk.nextNode() as Text | null) {
+      for (let offset = 0; offset < node.length; offset += 1) {
+        range.setStart(node, offset);
+        range.setEnd(node, offset + 1);
+        const rect = range.getBoundingClientRect();
+        if (!rect.height) continue;
+        const at = rect.top + scroll;
+        if (at <= line_top + 1) continue;
+        line_top = at;
+        if (!spot || at <= top + 0.5) spot = { node, offset };
+      }
+    }
+    // 그림을 그 줄 글 사이에 둔다: 세로는 놓인 줄 자리(top: auto)에서 margin만큼, 가로는 놓인 뒤 잰 기준에서 (줄 안 글자 자리·표 칸과 상관없게)
+    const old_wrap = image.parentElement?.classList.contains("free_anchor") || image.parentElement?.classList.contains("free_host") ? image.parentElement : null;
+    if (spot) {
+      range.setStart(spot.node, spot.offset);
+      range.collapse(true);
+      range.insertNode(image);
+    } else (host.querySelector<HTMLElement>("p, h1, h2, td, th") ?? host).prepend(image);
+    old_wrap?.remove();
+    image.style.top = "auto";
+    image.style.marginTop = "0px";
+    image.style.left = "0px";
+    const placed = image.getBoundingClientRect();
+    image.style.left = `${Math.round((left - placed.left) * 1000) / 1000}px`;
+    image.style.marginTop = `${Math.round((top - (placed.top + scroll)) * 1000) / 1000}px`;
+  }
+  root.style.overflow = overflow;
+}
+
+/**
  * PDF 내보내기: 지금 화면 안의 보이지 않는 틀(iframe)에 인쇄용 문서를 넣고 그 틀만 인쇄한다.
  * - 새 탭을 열지 않으므로 인쇄 창이 뜨기 전 빈 탭·문서가 잠깐 보였다 사라지지 않는다.
  * - 인쇄 창은 지금 탭 위에 뜨고, [저장]·[취소]로 닫으면 대시보드는 바로 다시 움직인다
@@ -935,8 +1016,8 @@ export function open_print(data: ExportData) {
   frame.id = "coa_print_frame";
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
-  // display:none이면 인쇄되지 않는 브라우저가 있어 크기 0으로 화면 밖에 둔다
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;";
+  // display:none이면 인쇄되지 않는 브라우저가 있어 화면 밖에 둔다. 폭은 쪽 폭(A4 210mm) — 인쇄 직전에 그림 붙일 줄을 쪽과 같은 줄바꿈으로 재기 위해 (place_free_images)
+  frame.style.cssText = "position:fixed;left:-260mm;top:0;width:210mm;height:0;border:0;visibility:hidden;";
   frame.srcdoc = print_html(data);
   const old_title = document.title;
   let done = false;
@@ -948,9 +1029,11 @@ export function open_print(data: ExportData) {
     done = true;
     document.title = old_title;
   };
-  frame.addEventListener("load", () => {
+  frame.addEventListener("load", async () => {
     const view = frame.contentWindow;
     if (!view) return restore();
+    // 서명 등 떠 있는 그림을 문서 보기와 같은 자리에 (실패해도 인쇄는 한다)
+    if (frame.contentDocument) await place_free_images(frame.contentDocument).catch(() => undefined);
     view.addEventListener("afterprint", restore, { once: true });
     document.title = data.file_base;
     view.focus();
