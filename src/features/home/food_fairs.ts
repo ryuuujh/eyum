@@ -37,12 +37,17 @@ export type FairFeed = {
   notice_checked: string | null;
 };
 
-// 회차가 포함된 이름과 개최지·기간을 서버 중복 제거와 화면 선택에 동일하게 사용한다.
-export function fair_id(item: FoodFair) {
+// 개최일을 정정해도 바뀌지 않는 정보. 이름에 적힌 회차는 남겨 둔다.
+export function fair_series_key(item: FoodFair) {
   const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const name = normalize(item.name)
     .replace("월드푸드이스탄불", "worldfoodistanbul").replace("파리스낵쇼", "snackshowparis");
-  return [item.code, normalize(item.city), name, item.start, item.end].join("/");
+  return [item.code, normalize(item.city), name].join("/");
+}
+
+// 실제 표시하는 각 회차는 여전히 기간까지 비교해 독립적으로 선택할 수 있게 한다.
+export function fair_id(item: FoodFair) {
+  return [fair_series_key(item), item.start, item.end].join("/");
 }
 
 export function fair_day(today: string, start: string) {

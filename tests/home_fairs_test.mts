@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { active_fairs, active_notices, fair_day, fair_id, fair_period, is_fair_soon } from "../src/features/home/food_fairs.ts";
 import { today_key } from "../src/features/home/home_time.ts";
 import { cached_source, merge_fairs } from "../src/features/home/food_fairs_server.ts";
-import { find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "../src/features/home/fair_sources.ts";
+import { dates, find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "../src/features/home/fair_sources.ts";
 import { GET } from "../src/app/api/home/fairs/route.ts";
 
 const plan_url = notice_url("PBLN_12345678");
@@ -110,6 +110,34 @@ test("주최사와 연간계획에 중복된 행사는 한 번만, 다른 연도
   assert.deepEqual(merge_fairs([official], [original]), [official]);
 });
 
+test("같은 회차의 개막일과 종료일이 변경되면 입력 순서와 무관하게 주최사 날짜를 따른다", () => {
+  const sample = parse_plan([plan], 2027, plan_url)[0];
+  const original = { ...sample, name: "SNACK SHOW PARIS", start: "2027-03-22", end: "2027-03-23" };
+  const event_row = { ...original, source: "기업마당 행사정보" as const, end: "2027-03-24" };
+  const official = { ...original, source: "박람회 주최사" as const, name: "파리 스낵쇼",
+    start: "2027-03-24", end: "2027-03-25", url: "https://example.org/official" };
+  assert.deepEqual(merge_fairs([original, event_row], [official]), [official]);
+  assert.deepEqual(merge_fairs([official], [event_row, original]), [official]);
+  const postponed = { ...official, start: "2027-06-24", end: "2027-06-25" };
+  assert.deepEqual(merge_fairs([original], [postponed]), [postponed]);
+  const other_city = { ...original, city: "리옹" };
+  const other_year = { ...original, start: "2028-03-22", end: "2028-03-23" };
+  const other_round = { ...original, name: "제2회 파리 스낵쇼" };
+  const others = [other_city, other_year, other_round];
+  assert.deepEqual(merge_fairs([official], [original, ...others]), [official, ...others]);
+});
+
+test("한 도시에서 반복 개최하는 행사는 주최사가 정정한 회차만 변경한다", () => {
+  const spring = parse_plan([plan], 2027, plan_url)[0];
+  const autumn = { ...spring, start: "2027-09-08", end: "2027-09-10" };
+  const official = { ...spring, source: "박람회 주최사" as const, start: "2027-02-09", end: "2027-02-11" };
+  assert.deepEqual(merge_fairs([official], [spring, autumn]), [official, autumn]);
+  assert.deepEqual(merge_fairs([official], [official, autumn]), [official, autumn]);
+  assert.deepEqual(merge_fairs([spring, autumn]), [spring, autumn]);
+  const close = { ...spring, start: "2027-02-14", end: "2027-02-16" };
+  assert.deepEqual(merge_fairs([spring, close], [official]), [spring, close, official]);
+});
+
 test("마감 당일에는 공고를 남기고 이후 상시 홍보 지원만 표시한다", () => {
   const booth = parse_notice(notice)!;
   const ad = parse_notice({ ...notice, pblancNm: "해외 K-푸드 전시ㆍ홍보 사업 모집", reqstBeginEndDe: "상시 접수" })!;
@@ -142,6 +170,28 @@ test("마감일만 명시한 공고와 종료일이 있는 상시 접수는 기�
     assert.deepEqual(active_notices([item], "2026-12-15"), []);
   }
   assert.equal(parse_notice({ ...notice, reqstBeginEndDe: "2026-02-30부터 상시 접수" }), null);
+});
+
+test("한 자리 월·일의 접수 기간은 시작일 전에는 숨기고 마감일 당일까지 표시한다", () => {
+  for (const period of ["2027.1.5 ~ 2027.1.9", "2027. 1. 5. ~ 2027. 1. 9.", "2027/1/5 ~ 2027-01-09", "2027-1-05 ~ 20270109"]) {
+    const item = parse_notice({ ...notice, reqstBeginEndDe: period })!;
+    assert.equal(item?.start, "2027-01-05", period);
+    assert.equal(item.deadline, "2027-01-09");
+    for (const day of ["2027-01-04", "2027-01-10"]) assert.deepEqual(active_notices([item], day), []);
+    for (const day of ["2027-01-05", "2027-01-09"]) assert.deepEqual(active_notices([item], day), [item]);
+  }
+});
+
+test("한 자리 날짜로 시작한 상시 접수와 기한만 있는 공고를 구분하고 잘못된 달력 날짜는 거른다", () => {
+  const open = parse_notice({ ...notice, reqstBeginEndDe: "2027.1.5부터 상시 접수" })!;
+  assert.equal(open.start, "2027-01-05");
+  assert.equal(open.deadline, null);
+  assert.deepEqual(active_notices([open], "2027-01-04"), []);
+  assert.deepEqual(active_notices([open], "2027-01-06"), [open]);
+  assert.equal(parse_notice({ ...notice, reqstBeginEndDe: "2027.1.5까지" })?.deadline, "2027-01-05");
+  assert.equal(parse_notice({ ...notice, reqstBeginEndDe: "2027.2.29부터 상시 접수" }), null);
+  assert.equal(parse_notice({ ...notice, reqstBeginEndDe: "2027.2.1 ~ 2027.1.29" }), null);
+  assert.deepEqual(dates("2028.2.29 2027.4.31 20270105 202715 2027015"), ["2028-02-29", null, "2027-01-05"]);
 });
 
 test("동시 조회는 합치고 갱신 실패 시 한시적으로 마지막 결과를 표시한다", async (t) => {

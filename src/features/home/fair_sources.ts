@@ -18,11 +18,12 @@ function date_key(year: string, month: string, day: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
 }
 
-const date_pattern = /\b(20\d{2})[./-]?(\d{2})[./-]?(\d{2})\b/g;
+// 구분자가 있는 날짜는 월·일을 한 자리까지 허용한다. 붙여 쓴 숫자는 YYYYMMDD만 읽는다.
+const date_pattern = /\b(20\d{2})(?:[./-]\s*(\d{1,2})[./-]\s*(\d{1,2})|(\d{2})(\d{2}))\b/g;
 
 export function dates(text: string) {
   const matches = [...text.matchAll(date_pattern)];
-  return matches.map(([, year, month, day]) => date_key(year, month, day));
+  return matches.map(([, year, month, day, mm, dd]) => date_key(year, month ?? mm, day ?? dd));
 }
 
 function notice_period(period: string) {
@@ -35,7 +36,7 @@ function notice_period(period: string) {
   if (parts.length > 1) return last && first <= last ? { start: first, deadline: last } : null;
 
   // 날짜가 하나면 '부터'와 '까지'가 어느 쪽에 붙는지 본다. '예산 소진 시까지'는 종료일이 아니다.
-  const text = period.replace(date_pattern, "날짜").replace(/\s+/g, "");
+  const text = period.replace(date_pattern, "날짜").replace(/\s+/g, "").replace("날짜.", "날짜");
   const until = /(?:[~∼～]|마감일?[:：]?)날짜|날짜(?:까지|마감)/.test(text);
   const from = /날짜(?:부터|[~∼～]|접수시작)|시작일?[:：]?날짜/.test(text);
   return !until && (from || ongoing) ? { start: first, deadline: null } : { deadline: first };

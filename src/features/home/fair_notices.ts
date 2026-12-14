@@ -213,11 +213,23 @@ function notice_name(title: string) {
     .replace(/(?:참가|참여)?(?:업체|기업|사)?모집(?:공고|안내)?/g, "");
 }
 
-// 같은 박람회에 서로 다른 신청 창구가 있을 수 있다. 전시명만으로 합치지 않는다.
+// 주관처 두 곳은 같은 전시라도 별도의 신청 창구일 수 있다. 기업마당 재게시본만 비교한다.
+function same_application(a: FairNotice, b: FairNotice) {
+  if ((a.source === "기업마당") === (b.source === "기업마당")) return false;
+  return a.category === b.category && notice_name(a.title) === notice_name(b.title) &&
+    ((a.deadline !== null && a.deadline === b.deadline) || (a.start !== undefined && a.start === b.start));
+}
+
 export function merge_notices(notices: FairNotice[]) {
-  const unique = [...new Map(notices.map((item) => [item.url, item])).values()];
-  const originals = unique.filter((item) => item.source !== "기업마당");
-  return unique.filter((item) => item.source !== "기업마당" || !originals.some((other) =>
-    item.category === other.category && notice_name(item.title) === notice_name(other.title) &&
-    (item.deadline === other.deadline || (item.start && item.start === other.start))));
+  const by_url = new Map<string, FairNotice>();
+  for (const item of notices) {
+    const previous = by_url.get(item.url);
+    if (!previous || previous.stale || !item.stale) by_url.set(item.url, item);
+  }
+  // 마감이 연장된 최신 공고를 이전 원문이 지우지 않도록 최신 여부를 먼저 비교한다.
+  const unique = [...by_url.values()];
+  const fresh = unique.filter((item) => !item.stale);
+  const preferred = unique.filter((item) => !item.stale || !fresh.some((other) => same_application(item, other)));
+  return preferred.filter((item) => item.source !== "기업마당" ||
+    !preferred.some((other) => same_application(item, other)));
 }

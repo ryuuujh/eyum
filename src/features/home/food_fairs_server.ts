@@ -1,6 +1,6 @@
 import "server-only";
-import { today_key } from "./home_time";
-import { active_fairs, active_notices, fair_id, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
+import { diff_days, today_key } from "./home_time";
+import { active_fairs, active_notices, fair_id, fair_series_key, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
 import { bizinfo, find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "./fair_sources";
 import { load_at_notices, load_kotra_notices, load_sme_notices, merge_notices, type NoticeBatch, type NoticeChecks } from "./fair_notices";
 
@@ -27,8 +27,13 @@ const endpoints = {
   events: "https://apis.data.go.kr/B554618/bizinfo/eventService",
 };
 
+class BizinfoAccessError extends Error {}
+
 async function read_source(url: URL, max_bytes: number, signal = AbortSignal.timeout(12000)) {
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal });
+  if (url.hostname === "apis.data.go.kr" && (response.status === 401 || response.status === 403)) {
+    throw new BizinfoAccessError();
+  }
   if (!response.ok || !response.body) throw new Error("박람회 출처 응답 실패");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -104,24 +109,26 @@ const retention_factor = 4;
 // 서버 프로세스별로 출처마다 한 번만 요청한다. 실패한 출처만 짧게 재시도를 늦춘다.
 export function cached_source<T>(load: () => Promise<T>, ttl: number, incomplete?: (data: T) => boolean) {
   let saved: { data: T; checked: number } | undefined;
-  let failed = false;
+  let failure: "access" | "other" | undefined;
   let retry_after = 0;
   let pending: Promise<void> | undefined;
   return async () => {
     if (Date.now() >= retry_after) {
       pending ??= load().then((data) => {
         saved = { data, checked: Date.now() };
-        failed = false;
+        failure = undefined;
         retry_after = saved.checked + (incomplete?.(data) ? 10 * 60_000 : ttl);
-      }).catch(() => {
+      }).catch((error) => {
         // 외부 오류에는 인증키가 포함된 URL이 있을 수 있어 응답·로그로 전달하지 않는다.
-        failed = true;
+        failure = error instanceof BizinfoAccessError ? "access" : "other";
         retry_after = Date.now() + 10 * 60_000;
       }).finally(() => { pending = undefined; });
       await pending;
     }
-    if (!saved || Date.now() - saved.checked >= ttl * retention_factor) return { data: null, checked: null, stale: true };
-    return { data: saved.data, checked: new Date(saved.checked).toISOString(), stale: failed || Date.now() - saved.checked >= ttl };
+    const access_denied = failure === "access";
+    if (!saved || Date.now() - saved.checked >= ttl * retention_factor) return { data: null, checked: null, stale: true, access_denied };
+    return { data: saved.data, checked: new Date(saved.checked).toISOString(),
+      stale: !!failure || Date.now() - saved.checked >= ttl, access_denied };
   };
 }
 
@@ -167,27 +174,35 @@ const notice_sources: Record<FairNotice["source"], ReturnType<typeof notice_cach
 async function get_notices() {
   const results = await Promise.all(Object.entries(notice_sources).map(async ([source, read]) =>
     ({ source, ...await read() })));
-  const issues: string[] = [];
-  const items: FairNotice[] = [];
+  const fresh: FairNotice[] = [];
+  const previous: FairNotice[] = [];
   const checked: string[] = [];
   const today = today_key();
-  for (const result of results) {
-    const { source, data } = result;
-    // 재시도 대기 중에도 보관 기한이나 실제 접수 마감 시각을 넘은 공고는 제외한다.
-    const retained = active_notices((data?.retained ?? [])
-      .filter((saved) => Date.now() - saved.checked < notice_ttl * retention_factor)
-      .map((saved) => saved.item), today);
-    if (source === "기업마당" && !process.env.DATA_GO_KR_API_KEY?.trim()) issues.push("기업마당 인증키 미설정");
-    else if (!data) issues.push(source + " 공고 조회 실패");
-    else if (result.stale) issues.push(source + " 갱신 실패 · 이전 공고 표시 중");
-    else if (data.partial) issues.push(source + (retained.length ? " 일부 공고 갱신 실패 · 이전 공고 표시 중" : " 일부 공고 조회 실패"));
-    if (data) {
-      items.push(...retained.map((item) => ({ ...item, stale: true })));
-      items.push(...data.items.map((item) => result.stale ? { ...item, stale: true } : item));
+  const now = Date.now();
+  for (const { data, stale, checked: stamp } of results) {
+    if (!data) continue;
+    if (stamp) checked.push(stamp);
+    for (const saved of data.retained) {
+      if (now - saved.checked < notice_ttl * retention_factor) previous.push(saved.item);
     }
-    if (result.checked) checked.push(result.checked);
+    if (stale) previous.push(...data.items);
+    else fresh.push(...data.items);
   }
-  return { items: merge_notices(items), status: issues.join(" · "), checked: checked.sort().at(-1) ?? null };
+
+  // 마감된 이전 자료는 비교에서 제외한다. 최신 원문의 마감·접수 시각은 재게시본보다 우선한다.
+  const retained = active_notices(previous, today, now).map((item) => ({ ...item, stale: true }));
+  const items = active_notices(merge_notices([...fresh, ...retained]), today, now);
+  const issues: string[] = [];
+  for (const { source, data, stale, access_denied } of results) {
+    const showing_previous = items.some((item) => item.source === source && item.stale);
+    const suffix = showing_previous ? " · 이전 공고 표시 중" : "";
+    if (source === "기업마당" && !process.env.DATA_GO_KR_API_KEY?.trim()) issues.push("기업마당 인증키 미설정");
+    else if (access_denied) issues.push("기업마당 공고 인증·권한 확인 필요" + suffix);
+    else if (!data) issues.push(source + " 공고 조회 실패");
+    else if (stale) issues.push(source + " 갱신 실패" + suffix);
+    else if (data.partial) issues.push(source + " 일부 공고 갱신 실패" + suffix);
+  }
+  return { items, status: issues.join(" · "), checked: checked.sort().at(-1) ?? null };
 }
 
 async function load_organizer(site: "istanbul" | "paris", item: FoodFair) {
@@ -195,11 +210,37 @@ async function load_organizer(site: "istanbul" | "paris", item: FoodFair) {
   return { ...item, ...organizer_period(site, html.toString("utf8")) };
 }
 
+// 개별 주최사 페이지에서 한 회차를 직접 읽는 행사에는 한 달 넘는 연기도 반영한다.
+const tracked_series = new Set([istanbul, paris].map(fair_series_key));
+const correction_days = 31;
+
+function same_edition(host: FoodFair, item: FoodFair) {
+  const series = fair_series_key(host);
+  if (host.start.slice(0, 4) !== item.start.slice(0, 4) || series !== fair_series_key(item)) return false;
+  return tracked_series.has(series) || /제\s*\d+\s*회/.test(host.name) ||
+    Math.abs(diff_days(host.start, item.start)) <= correction_days;
+}
+
 export function merge_fairs(...groups: FoodFair[][]) {
+  const rows = groups.flat();
   const merged = new Map<string, FoodFair>();
-  for (const fair of groups.flat()) {
+  for (const fair of rows) {
     const key = fair_id(fair);
     if (merged.get(key)?.source !== "박람회 주최사") merged.set(key, fair);
+  }
+  for (const host of merged.values()) {
+    if (host.source !== "박람회 주최사") continue;
+    for (const source of ["aT 참가계획", "기업마당 행사정보"]) {
+      const matches = rows.filter((item) => item.source === source && same_edition(host, item));
+      // 한 해에 여러 번 열리면 날짜가 가까운 한 회차만 정정한다. 여전히 모호하면 모두 보존한다.
+      const ids = new Set(matches.map(fair_id));
+      const candidates = ids.size > 1
+        ? new Set(matches.filter((item) => Math.abs(diff_days(host.start, item.start)) <= correction_days).map(fair_id))
+        : ids;
+      if (candidates.size !== 1) continue;
+      const [key] = candidates;
+      if (merged.get(key)?.source !== "박람회 주최사") merged.delete(key);
+    }
   }
   return [...merged.values()];
 }
@@ -215,10 +256,22 @@ export async function get_food_fairs(): Promise<FairFeed> {
   if (plan.data?.partial) issues.push("aT 일부 연도 누락");
   if (turkiye.stale || france.stale) issues.push("일부 주최사 일정 갱신 실패");
   if (!configured) issues.push("기업마당 인증키 미설정");
+  else if (events.access_denied) issues.push("기업마당 행사 인증·권한 확인 필요" + (events.data?.length ? " · 이전 행사 표시 중" : ""));
   else if (events.stale) issues.push(events.data ? "기업마당 이전 행사 표시 중" : "기업마당 행사 조회 실패");
+  // 조회 실패 시 쓰는 예비 날짜가 다른 출처에서 갱신한 날짜를 덮지 않도록 마지막에 보완한다.
+  const organizers = [turkiye, france].flatMap((result) => result.data && !result.stale ? [result.data] : []);
+  const fairs = merge_fairs(plan.data?.fairs ?? [], events.data ?? [], organizers);
+  const fallback = [
+    ...(!plan.data ? plan_backup : []),
+    ...(turkiye.stale ? [turkiye.data ?? istanbul] : []),
+    ...(france.stale ? [france.data ?? paris] : []),
+  ];
+  for (const item of fallback) {
+    if (!fairs.some((fair) => same_edition(item, fair))) fairs.push(item);
+  }
   return {
-    fairs: active_fairs(merge_fairs(plan.data?.fairs ?? plan_backup, events.data ?? [], [turkiye.data ?? istanbul, france.data ?? paris]), today),
-    notices: active_notices(notices.items, today),
+    fairs: active_fairs(fairs, today),
+    notices: notices.items,
     schedule_status: issues.join(" · "),
     notice_status: notices.status,
     schedule_checked: plan.checked ?? events.checked,

@@ -122,6 +122,28 @@ test("기업마당 재게시본은 주관처의 갱신된 마감일로 통합하
   assert.deepEqual(merge_notices([biz, at, at, other]), [at, other]);
 });
 
+test("주관처 이전 자료가 기한을 연장한 최신 기업마당 공고를 가리지 않는다", async () => {
+  const at = (await load_at_notices(async () => at_page())).items[0];
+  const old = { ...at, stale: true };
+  const extended = parse_notice({ pblancId: "PBLN_11", pblancNm: at.title, reqstBeginEndDe: "2026-12-14 ~ 2026-12-28" })!;
+  for (const items of [[old, extended], [extended, old]]) {
+    const merged = merge_notices(items);
+    assert.deepEqual(merged, [extended]);
+    assert.deepEqual(active_notices(merged, "2026-12-16"), [extended]);
+  }
+  assert.deepEqual(merge_notices([at, { ...extended, stale: true }]), [at]);
+  assert.deepEqual(merge_notices([extended, at]), [at]);
+  const separate = { ...old, title: "개별 부스 모집", url: old.url + "2" };
+  assert.deepEqual(merge_notices([old, extended, separate]), [extended, separate]);
+});
+
+test("같은 주소의 최신 공고는 이전 자료가 뒤늦게 와도 덮어쓰지 않는다", async () => {
+  const current = (await load_kotra_notices(async () => kotra_page(), today)).items[0];
+  const old = { ...current, stale: true, deadline: "2026-12-14" };
+  assert.deepEqual(merge_notices([current, old]), [current]);
+  assert.deepEqual(merge_notices([old, current]), [current]);
+});
+
 test("홈 API는 기업마당 키가 없어도 다른 세 곳을 조회하고 실패한 출처만 재시도한다", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-14T01:00:00Z") });
   const old_key = process.env.DATA_GO_KR_API_KEY;
