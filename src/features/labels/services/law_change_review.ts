@@ -66,7 +66,16 @@ export function review_targets(country: LabelCountry): ReviewTarget[] {
       else if (!had.basis.includes(c.basis)) had.basis = `${had.basis} · ${c.basis}`;
     }
   }
-  return [...by_id.values()];
+  // 제품별 추가 확인은 문구·수치·담당자 입력을 보내지 않고 분야별 고정 제목과 근거만 검토한다.
+  const fr = country === 'fr';
+  return [...by_id.values(),
+    { id: country+'_nutrition_claims', title:'영양·건강 강조와 표시 기준량',
+      basis:fr?'EU 1924/2006 제5·8·9·10조 · 부속서 · EU 1169/2011 제7·31조 · 부속서 XIV':'싱가포르 식품규정 8A·9·9A·9B · HPB 영양표시 가이드 부록 I' },
+    { id: country+'_food_law', title:'식품명·원산지·사업자 주소·원료 함량과 고형량',
+      basis:fr?'EU 1169/2011 제7·8·9·17·22·26조 · 부속서 VIII · 부속서 IX · EU 2018/775 제2·3조':'싱가포르 식품규정 5(4)(a)·(d)·(e)' },
+    { id: country+'_ingredient_law', title:'알레르기·글루텐 저감·첨가물과 추가 경고',
+      basis:fr?'EU 1169/2011 제21조 · 부속서 II · 부속서 III · EU 1333/2008 제24조 · 부속서 V · EU 828/2014 부속서':'싱가포르 식품규정 5(4)(b)·(c)·(f) · 151A · 250B' },
+  ];
 }
 
 // 근거 문장(예: "EU 1169/2011 제18조 · 부속서 VII Part A · 규칙 1333/2008 부속서 V · 프랑스 소비법 R412-9")에서 법령 번호별로 인용한 조·부속서를 모은다.

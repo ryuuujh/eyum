@@ -16,7 +16,7 @@ const product=()=>map_product(validate_product(JSON.parse(readFileSync(new URL('
 const all_keys=['net_weight','count','unit_quantity','gross','ingredients','allergens','storage','instructions','precaution','production_date','expiry_date','lot','origin','manufacturer','exporter','importer','operator','nutrition'];
 
 // 2026-12-12: 포괄 조항(FR Article 9·SG Regulation 5)만 연결되던 줄은 제품명 줄 [확인] 창 맨 위가 대신한다(줄 팝업 없음).
-const sheet_only={fr:['net_weight','operator'],sg:['net_weight','ingredients','allergens','instructions','origin','importer','operator']};
+const sheet_only={fr:['operator'],sg:['net_weight','ingredients','allergens','instructions','origin','importer','operator']};
 for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k}: 모든 줄 항목명이 줄 연결·제목 포괄 조항·근거 부족 기록 중 정확히 하나, 조항은 해당 국가 보유 조항만`,()=>{
  const rows=generate_draft(product(),c,k).rows.map(r=>r.key).filter(x=>x!=='product_name');
  const own=new Set(clause_catalog[c].map(x=>x.ref));
@@ -41,8 +41,8 @@ test('국가별 연결: 프랑스는 EU 조항(Article), 싱가포르는 Regulat
  assert.deepEqual(clauses_for_row('fr','expiry_date').map(x=>x.ref),['Article 24']);
  assert.ok(clauses_for_row('fr','storage')[0].summary.startsWith('특별한 보관 또는 사용 조건이 필요한 경우 표시하며'));
  assert.deepEqual(clauses_for_row('sg','expiry_date').map(x=>x.ref),['Regulation 10']);
- assert.deepEqual(clauses_for_row('sg','nutrition').map(x=>x.ref),['Regulation 8A']);
- for(const key of all_keys){assert.ok(clauses_for_row('fr',key).every(x=>x.ref.startsWith('Article')));assert.ok(clauses_for_row('sg',key).every(x=>x.ref.startsWith('Regulation')));}
+ assert.deepEqual(clauses_for_row('sg','nutrition').map(x=>x.ref),['Regulation 8A','Regulation 79','Regulation 184C']);
+ for(const key of all_keys){assert.ok(clauses_for_row('fr',key).every(x=>/^(?:Article |R412-|Directive 2011\/91)/.test(x.ref)));assert.ok(clauses_for_row('sg',key).every(x=>x.ref.startsWith('Regulation')));}
 });
 test('사업자 항목을 독립 법정 필수로 가정하지 않음: 제조원·수출자·수입자·책임사업자 줄 팝업 없음, 사업자 언급은 제목 포괄 조항에',()=>{
  for(const c of ['fr','sg'])for(const k of ['manufacturer','exporter','importer','operator'])assert.deepEqual(clauses_for_row(c,k),[]);

@@ -40,7 +40,7 @@ const DGCCRF = source_urls.dgccrf_labelling;
 
 // 확인한 규정 → SSO Part. 목록에 없는 규정은 위치 없이 규정 전체 주소.
 // 250B(글루텐 프리)는 Part IV에서 pr250B- 확인(2026-12-12). 9·9A·9B(금지 표현)는 Part III 본문에 있음 확인(2026-12-12).
-const SSO_PART: Record<string, string> = { '5': 'P1III-', '8A': 'P1III-', '10': 'P1III-', '10A': 'P1III-', '79': 'P1IV-', '151A': 'P1IV-', '184C': 'P1IV-', '250B': 'P1IV-', '9': 'P1III-', '9A': 'P1III-', '9B': 'P1III-' };
+const SSO_PART: Record<string, string> = { '5': 'P1III-', '6': 'P1III-', '7': 'P1III-', '8A': 'P1III-', '10': 'P1III-', '10A': 'P1III-', '79': 'P1IV-', '151A': 'P1IV-', '184C': 'P1IV-', '250B': 'P1IV-', '9': 'P1III-', '9A': 'P1III-', '9B': 'P1III-' };
 
 function sso(reg: string): string {
   const part = SSO_PART[reg];

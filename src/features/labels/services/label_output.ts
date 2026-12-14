@@ -4,6 +4,7 @@ import type { DraftReview } from './draft_review';
 import type { review_nutrition_label } from './nutrition_label';
 import type { regulatory_evidence } from './regulatory_evidence';
 import type { OutputCheckId } from './output_checks';
+import type { CountryAnswers } from './country_review';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 // 실제 출력과 검토용 출력은 동일한 스냅샷을 이용한다. 이 단계에서는 인쇄 승인하지 않는다.
@@ -86,6 +87,8 @@ export type ProductionInput = {
  // 2026-12-10(최유진, 4단계 후속): na_instructions·na_storage = 비어 있는 조건부 항목(조리 방법, 외박스 보관 방법)이 이 제품·포장에 해당 없음 → 라벨에서 줄을 뺀다.
  // 2026-12-10(최유진, 레퍼런스 대조): fr_date_ddm·fr_date_dlc = 담당자가 고른 프랑스 기한 종류(EU 제24조). 고르기 전에는 FR 기한 줄을 만들지 않는다.
  output_checks?: Partial<Record<OutputCheckId, boolean>>;
+ country_answers?: CountryAnswers;
+ country_answers_source?: string; // 저장 시 원자료 중복을 피하고, 복원 시 생산분의 source_signature를 사용한다.
  // 분석자료에서 확인한 완제품 기준량당 총량. 생산분 저장 시 기존 source_signature를 함께 사용한다.
  organic_acid_g?: string;
  organic_acid_source?: string; // 화면 전용. 저장본에서는 생산분의 source_signature로 복원한다.
@@ -140,6 +143,8 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
  const snapshot=structuredClone(input);
+ if (snapshot.country_answers_source !== undefined && snapshot.country_answers_source !== JSON.stringify(product.source)) delete snapshot.country_answers;
+ delete snapshot.country_answers_source;
  if (snapshot.organic_acid_source !== undefined && snapshot.organic_acid_source !== JSON.stringify(product.source)) delete snapshot.organic_acid_g;
  delete snapshot.organic_acid_source;
  const reasons:string[]=[];

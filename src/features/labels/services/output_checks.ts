@@ -20,20 +20,21 @@ export type OutputCheckId = SgClaimId | 'sg_date_standard' | 'compound_ingredien
 export type OutputCheck = { id: OutputCheckId; title: string; label: string; basis: string; required: boolean; group?: string; note?: string; quiet?: boolean };
 // empty_conditional = 지금 비어 있는 조건부 항목 키(conditional_row_keys 중 문구가 없는 줄). 이 줄만 "해당 없음" 확인을 보인다.
 // frozen = 제품 관리 보관 조건이 냉동(FR 급속냉동 표시 확인을 보인다).
-// gluten_free_claim = 제품명(등록 영문·한글명, 미리보기 제품명 줄)에 글루텐 프리 표시(gluten·글루텐·"GF")가 있음 → 글루텐 프리 표시 요건 확인을 보인다.
+// gluten_free_claim = 제품명(등록 영문·한글명, 미리보기 제품명 줄)에 글루텐 프리 표시(sans gluten·글루텐 프리·"GF" 등)가 있음 → 글루텐 프리 표시 요건 확인을 보인다.
 // sg_nip_duty_none = 담당자가 SG 영양정보 패널 "표시 의무 없음"을 골랐음 → 이때만 "영양정보 패널 빼기" 확인을 보인다.
 // storage_conditional = 개별포장 보관 방법이 조건부인지(storage_is_conditional). 외박스는 늘 조건부.
 // sg_lot_empty = SG 로트 번호 칸이 비어 있음 → LOT 줄 [확인]에 "포장에 LOT 식별 표시가 이미 인쇄되어 있음"을 보인다(2026-12-13).
 export type OutputCheckContext = { sg_lot_empty?: boolean; sg_nutrition_held: boolean; empty_conditional?: string[]; frozen?: boolean; gluten_free_claim?: boolean; sg_nip_duty_none?: boolean; sg_nip_duty_yes?: boolean; storage_conditional?: boolean; organic?: boolean };
 // 2026-12-13(담당자 결정): 원재료(하위 원재료 포함)에 유기농 표기(유기농·organic·biologique 또는 유기 표시)가 있으면 유기 인증 확인을 보인다. inorganic·organic acid(유기산)는 유기농 표기가 아니므로 제외.
 type OrganicItem = { name: string; name_en?: string | null; origin?: string | null; is_organic?: boolean; children: OrganicItem[] };
+export const organic_wording = (text: string) => /유기농|\borganic\b(?![\s-]+acids?\b)|\bbio(?:logiques?)?\b/i.test(text);
 export function has_organic(components: { ingredients: OrganicItem[] }[]): boolean {
-  const hit = (i: OrganicItem): boolean => Boolean(i.is_organic) || /유기농|\borganic\b(?!\s+acids?\b)|\bbiologiques?\b/i.test(`${i.name} ${i.name_en ?? ''} ${i.origin ?? ''}`) || i.children.some(hit);
+  const hit = (i: OrganicItem): boolean => Boolean(i.is_organic) || organic_wording(`${i.name} ${i.name_en ?? ''} ${i.origin ?? ''}`) || i.children.some(hit);
   return components.some(c => c.ingredients.some(hit));
 }
 // 2026-12-12(담당자 질문): "GF" 같은 약어도 글루텐 프리 표시로 본다.
 export function gluten_free_claim(names: unknown[]): boolean {
-  return names.some(n => typeof n === 'string' && /gluten|글루텐|\bGF\b/i.test(n));
+  return names.some(n => typeof n === 'string' && /\b(?:gluten[\s‑‐–-]*free|free of gluten|without gluten|sans gluten|no gluten|zero gluten|GF)\b|글루텐[\s-]*(?:프리|무함유|없)|무글루텐/i.test(n));
 }
 type CheckState = Partial<Record<OutputCheckId, boolean>> | undefined;
 // 2026-12-13(담당자 결정, 원문 확인: EU 1169/2011 제25조·부속서 X 2(b), SG 식품규정 10(1)·(3)·Second Schedule 8):
@@ -132,7 +133,8 @@ export function output_checks(country: LabelCountry, pack: LabelPack, ctx: Outpu
       label: '표시 의무 없음: 영양 강조·건강 강조 표시 없음, 식용 유지·특수용도 식품·Nutri-Grade 음료 아님',
       note: '영양 강조 예: "Low fat", "High in fibre", "No added sugar" · 건강 강조 예: "Calcium helps build strong bones" · 특수용도 식품 예: 영유아 식품·체중 조절용 식품 · Nutri-Grade 음료 예: 탄산음료·주스·우유 음료·커피·차 음료 등 포장 음료 · 식용 유지 예: 식용유·마가린' });
     out.push({ id: 'sg_nip_duty_yes', group: 'sg_nip_duty', title: '영양정보 패널 표시 의무', required: true, basis,
-      label: '표시 의무 있음: 위 표시·식품 중 하나라도 해당 · 영양정보 패널 필수(뺄 수 없음)' });
+      label: '표시 의무 있음: 위 표시·식품 중 하나라도 해당 · 이 양식에서는 영양정보 패널을 뺄 수 없음',
+      note: '식품규정 8A(2)와 (4) 확인 · 소금·나트륨·칼륨만 강조하면 일부 항목을 생략할 수 있고, 포장 전체 표면적이 100 cm² 미만이며 정해진 대체 표시가 있으면 예외가 가능합니다. 이 양식은 예외를 자동 적용하지 않습니다.' });
     if (ctx.sg_nip_duty_yes) for (const id of sg_claim_ids) {
       out.push({id, group:'sg_nutrients', title:'추가 표시 영양소 (해당 항목 모두 선택)', required:true, basis, label:sg_claims[id].label});
     }
@@ -184,7 +186,7 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       ].join(' · ')
       : '식품의 실체를 알 수 있는 일반 명칭·설명으로 기재(예: "Rice cake in spicy sauce") · 고유 이름·브랜드만 있으면 설명 추가 기재',
     note: country === 'fr'
-      ? '표기 예: "TOTTEOK – Gâteaux de riz coréens à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz coréens surgelés à la sauce pimentée" · 다른 확인에서 함께 확인: 명칭에 나온 원재료의 함량(%)은 원재료 줄, 명칭의 나라 이름(coréens)과 주원료 원산지는 원산지 줄, "GF"·"sans gluten"은 글루텐 프리 표시 요건, 오인 표현은 금지 표현 확인 · 글자 높이(x-height) 1.2 mm 이상은 출력 때 앱이 측정 · 드문 경우: 냉동했다가 해동해 판매하면 "décongelé", 방사선 조사 식품은 "irradié" 또는 "traité par rayonnements ionisants", 기대 원재료를 다른 것으로 바꿨으면(예: 치즈 대신 식물성 유지 가공품) 제품명 바로 옆에 제품명 글자 높이의 75% 이상으로 표시, 제품 자체가 육류·수산 가공품이면 다른 동물 단백질·"viande reconstituée"·"poisson reconstitué" 표시'
+      ? '표기 예: "TOTTEOK – Gâteaux de riz coréens à la sauce pimentée" · 냉동 제품 예: "Gâteaux de riz coréens surgelés à la sauce pimentée" · 다른 확인에서 함께 확인: 강조한 원재료 함량(%)은 제품명 안·옆 또는 원재료 줄, 명칭의 나라 이름(coréens)과 주원료 원산지는 원산지 줄, "GF"·"sans gluten"은 글루텐 프리 표시 요건, 오인 표현은 금지 표현 확인 · 글자 높이(x-height) 1.2 mm 이상은 출력 때 앱이 측정 · 드문 경우: 냉동했다가 해동해 판매하면 "décongelé", 방사선 조사 식품은 "irradié" 또는 "traité par rayonnements ionisants", 기대 원재료를 다른 것으로 바꿨으면(예: 치즈 대신 식물성 유지 가공품) 제품명 바로 옆에 제품명 글자 높이의 75% 이상으로 표시, 제품 자체가 육류·수산 가공품이면 다른 동물 단백질·"viande reconstituée"·"poisson reconstitué" 표시'
       : '표기 예: "Tteokbokki – Rice cake in spicy sauce" · "Cheese Tteokbokki – Rice cake with cheese in spicy sauce"',
     basis: country === 'fr'
       ? 'EU 1169/2011 제17조 제1·4항 · 제2조 제2항 (n)(o)(p) · 제7조 제1항 (a)(d) · 제13조 제2·5항 · 제15조 · 제22조 제1항 (a) · 부속서 VI Part A'
@@ -223,8 +225,8 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       note: '예: 냉장 생면, 냉장 즉석섭취 식품(김밥·샐러드 등) · 표기 예: "À consommer jusqu’au 12/03/2027. À conserver entre 0 °C et 4 °C."' });
     // QUID: Tang Frères 라벨 "Farine de blé tendre 88,5%"(명칭에 blé tendre), Maggi "Nouilles rissolées 73,3%".
     out.push({ id: 'fr_quid', title: '원재료 함량(%) 표시(QUID)', required: true,
-      label: '제품명에 나오거나 그림·문구로 강조한 원재료(예: 명칭의 "riz")의 함량(%)을 원재료 줄에 기재',
-      note: '표기 예(명칭 "Tteokbokki au fromage"): 원재료 줄에 "fromage 10 %" · 표기 예(포장 그림에서 떡 강조): "gâteaux de riz coréens 65 %"',
+      label: '제품명과 통상 연관되거나 그림·문구로 강조한 원재료 등 표시 대상의 함량(%)을 식품명 안·바로 옆 또는 원재료 목록의 해당 원료에 기재',
+      note: '부속서 VIII 면제·특례 별도 확인. 일반적으로 제조 시 사용량 기준이며 수분 손실·농축·복원 등은 별도 계산 · 표기 예(명칭 "Tteokbokki au fromage"): 원재료 줄에 "fromage 10 %" · 표기 예(포장 그림에서 떡 강조): "gâteaux de riz coréens 65 %"',
       basis: 'EU 1169/2011 제22조 · 부속서 VIII · 집행위 QUID 고시' });
     if (ctx.frozen) out.push({ id: 'fr_quick_frozen', title: '급속냉동(surgelé) 표시', required: true,
       label: '급속냉동 제품: 명칭에 "surgelé" 기재 · 소비자 보관 기간·보관 온도(또는 냉동고 등급) 기재 · "Ne pas recongeler après décongélation" 기재',
@@ -264,29 +266,29 @@ function reference_checks(country: LabelCountry, ctx: OutputCheckContext): Outpu
       '아래 14종에서 나온 원재료는 원재료 줄에 부속서 II 이름과 분명히 연결되게 기재(예: "sauce soja (soja, blé)")',
       '그 이름을 원재료 줄에서 굵게·밑줄로 강조(앱이 강조한 이름이 맞는지 확인)',
       '같은 알레르기 원료에서 나온 원재료가 여럿이면 각각 표시',
-      '14종: 글루텐 함유 곡류(밀·호밀·보리·귀리·스펠트 등)·갑각류·알·어류·땅콩·대두·우유(유당 포함)·견과류 8종·셀러리·겨자·참깨·아황산류(10 mg/kg 초과)·루핀·연체동물',
+      '14종: 글루텐 함유 곡류(밀·호밀·보리·귀리·스펠트 등)·갑각류·알·어류·땅콩·대두·우유(유당 포함)·견과류 8종·셀러리·겨자·참깨·아황산류(섭취 상태에서 총 SO₂ 10 mg/kg 또는 10 mg/L 초과)·루핀·연체동물',
     ].join(' · '),
     note: '부속서 II 제외 예: 밀 원료 포도당 시럽(덱스트로스 포함)·말토덱스트린, 보리 원료 포도당 시럽, 증류주(에틸알코올 포함) 제조용 곡물, 완전 정제 대두유·대두 지방 · 견과류 8종: 아몬드·헤이즐넛·호두·캐슈·피칸·브라질너트·피스타치오·마카다미아',
     basis: 'EU 1169/2011 제21조 제1항 · 부속서 II' });
   // 2026-12-13(담당자 결정 — 회사 전성분표에 유기농 표시 없음): 유기 인증서가 없으면 유기농 표기를 뺀다.
   //  원문 확인: EU 2018/848 제30조 제2항·제5항(관보 원문) — 유기 규정에 맞지 않는 제품·원재료에 유기 용어 금지, 원재료 목록에만 쓰면 유기 원재료 비율 총합 표시.
-  //  싱가포르 식품규정 9(5)(SSO 현행본) — Codex GL 32-1999 6.3절에 맞는 인증 시스템의 유기 인증이 있을 때만 "organic".
+  //  싱가포르 식품규정 9B(5)(SSO 현행본) — Codex GL 32-1999 6.3절에 맞는 인증 시스템의 유기 인증이 있을 때만 "organic".
   if (ctx.organic) out.push({ id: 'organic_terms', title: '유기농 표기', required: true,
     label: country === 'fr'
-      ? '유기농 인증서(EU 유기 규정 2018/848 기준)가 없으면 원재료 줄에서 "biologique"를 뺀다 · 인증서가 있으면 원재료 줄에 유기 원재료 비율 총합을 함께 기재'
-      : '유기농 인증서(Codex 유기 지침 GL 32-1999 6.3절 기준 인증 시스템)가 없으면 원재료 줄에서 "Organic"을 뺀다',
-    basis: country === 'fr' ? 'EU 2018/848 제30조 제2항·제5항' : '싱가포르 식품규정 9(5)' });
+      ? '유기 표시 요건과 인증서를 확인할 수 없으면 "bio"와 "biologique"를 뺀다 · 일반 가공식품의 식품명 표시는 농산 원료 중량 기준 유기농 95% 이상 등 제30조 요건 확인 · 제5항 (b)·(c)에 해당하면 농산 원료 중 유기 원재료 비율 총합을 원재료 줄에 함께 기재'
+      : 'Codex 유기 지침 GL 32-1999 6.3절을 충족하거나 실질적으로 준수해 당국이 인정한 제도의 유기농 인증서가 없으면 "Organic" 등 유기 표기를 뺀다',
+    basis: country === 'fr' ? 'EU 2018/848 제30조 제2항·제5항' : '싱가포르 식품규정 9B(5)' });
   // 2026-12-13(원문 확인: EU 1169/2011 제26조 제3항·제2조 제2항 (q), 시행규칙 2018/775 제2·3조): FR 원산지 줄(Origine : Corée)을 표시하므로
   // 주원료 원산지가 한국과 다르면 주원료 원산지도 밝혀야 한다. 주원료 판단(50% 초과·제품명과 연결)과 실제 원산지는 담당자가 확인한다.
   if (country === 'fr') out.push({ id: 'fr_primary_origin', title: '주원료 원산지 표시', required: true,
     // 2026-12-13(담당자 결정): 주원료 판단과 문구는 담당자가 원산지 줄을 눌러 직접 넣는다(자동으로 붙이지 않음).
-    label: '제품이 한국에서 가공돼 원산지가 한국이어도, 주원료(완제품의 50% 초과 또는 제품명에 나오는 원재료, 예: 떡의 쌀)가 다른 나라 것이면 그 원산지도 함께 기재 · 같은 줄에 같은 크기로 쓰면 크기 요건(원산지 글자 x-height의 75% 이상) 충족',
-    note: '표기 예(원산지 줄): "Corée du Sud. Riz : États-Unis" · "Corée du Sud. Riz : hors UE" · "Corée du Sud. Le riz ne provient pas de Corée du Sud" · 주원료 원산지는 원재료 줄의 등록 원산지(예: Riz (États-Unis))로 확인',
+    label: '표시한 식품 원산지와 주원료 원산지가 다르면 주원료의 원산지 또는 서로 다르다는 문구를 같은 시야에 표시 · 식품 원산지가 문자로 표시되면 주원료 원산지 글자 x-height는 그 75% 이상 및 일반 글자 크기 기준 충족',
+    note: '주원료는 완제품의 50% 초과 또는 소비자가 식품명과 통상 연결하고 대부분 함량 표시가 필요한 원재료 · 표기 예(원산지 줄): "Corée du Sud. Riz : États-Unis" · "Corée du Sud. Riz : hors UE" · "Corée du Sud. Le riz ne provient pas de Corée du Sud" · 주원료 원산지는 원재료 줄의 등록 원산지(예: Riz (États-Unis))로 확인',
     basis: 'EU 1169/2011 제26조 제3항 · 제2조 제2항 (q) · 시행규칙 2018/775 제2·3조' });
   out.push({ id: 'additive_statements', title: '첨가물 추가 표시 문구', required: true,
     label: country === 'fr'
-      ? '감미료: 제품명에 "avec édulcorant(s)" 기재(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐: E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" 기재 · 폴리올 10% 초과: "Une consommation excessive peut avoir des effets laxatifs." 기재 · 보호 가스 포장: "conditionné sous atmosphère protectrice" 기재 · 색소 E110·E104·E122·E129·E102·E124: "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" 기재 · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III 다른 항목: 해당 원문 문구 기재'
-      : '타르트라진: 원재료 줄에 "tartrazine" 또는 "colour (102)"로 기재 · 아스파탐: "Phenylketonurics: Contains phenylalanine" 기재 · 로열젤리: 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS." 기재 · 지정 감미료 음료·과일 통조림: 어린이 섭취 권고 문구 기재',
+      ? '감미료: 제품명에 "avec édulcorant(s)" 기재(당류도 넣었으면 "avec sucre(s) et édulcorant(s)") · 아스파탐: E번호로만 적었으면 "Contient de l’aspartame (source de phénylalanine)", 이름으로 적었으면 "Contient une source de phénylalanine" 기재 · 첨가한 폴리올 10% 초과: "Une consommation excessive peut avoir des effets laxatifs." 기재 · 보호 가스 포장: "conditionné sous atmosphère protectrice" 기재 · 색소 E110·E104·E122·E129·E102·E124: "(색소 이름 또는 E번호): peut avoir des effets indésirables sur l’activité et l’attention chez les enfants" 기재 · 감초(réglisse)·고카페인·식물 스테롤 등 부속서 III 다른 항목: 해당 원문 문구 기재'
+      : '타르트라진: 원재료 줄에 "tartrazine" 또는 "colour (102)" 또는 동등한 표현으로 기재 · 아스파탐: "Phenylketonurics: Contains phenylalanine" 기재 · 로열젤리: 제품명 바로 뒤에 "WARNING — THIS PRODUCT MAY NOT BE SUITABLE FOR ASTHMA AND ALLERGY SUFFERERS." 기재 · 지정 감미료 음료·과일 통조림: 어린이 섭취 권고 문구 기재',
     basis: country === 'fr' ? 'EU 1169/2011 부속서 III · 규칙 1333/2008 부속서 V' : '싱가포르 식품규정 5(4)(c)·(f) · 151A · SFA 라벨 가이드 (C)3·7' });
   // 2026-12-13(담당자 결정): SG 로트 번호를 비웠을 때 입력 화면 체크박스 대신 라벨의 LOT 줄 [확인]에서 생략 조건을 확인한다.
   //  원문(싱가포르 식품규정 5(4)(da), 2026-01-30부터): 제조 공장과 생산 로트를 식별하는 표시(lot identification)가 있어야 한다.

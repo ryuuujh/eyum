@@ -98,6 +98,8 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   const differences: string[] = [];
   const total = empty();
   const per100g = empty();      // 이름은 그대로(기존 호출자) — 값은 "기준량(100g 또는 100mL)당"
+  // 강조 문구 한도에는 합계·표시 반올림 전의 값을 사용한다.
+  const unrounded = empty();
   let weight = 0;
   if (!product.components.length) reasons.push('구성품 없음');
   // 12/4: 같은 이름 구성품은 검토 사유에서 "소스 (1)"처럼 순번으로 구분한다(component_ref.ts).
@@ -128,7 +130,7 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   const held = Array.isArray(ref.heldReasons) ? (ref.heldReasons as string[]).filter(r => !(volume && /실중량이 없어 100g당 계산 보류/.test(r))) : [];
   if (held.length) reasons.push('제품 등록 영양 계산 보류 사유 확인 필요');
   if (!valid(weight) || weight === 0) reasons.push(volume ? '총 부피 확인 필요' : '총 질량 확인 필요');
-  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, basis, ...acid, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const };
+  if (reasons.length) return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, weight_g: null, volume_ml: null, energy_kj_estimate: null, energy_kj_supplied: null, salt_g_reference: null, alcohol_g: null, alcohol_used: [] as string[], energy_unknown: energy_unknown_ingredients(product, alcohol), reasons: [...new Set(reasons)], differences, display_ready: false as const };
   for (const k of keys) {
     let sum = 0;
     let complete = true;
@@ -138,6 +140,7 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
       sum += value * (to_base(c) / 100);
     }
     if (!complete || !valid(sum) || !valid(sum * 100 / weight)) continue;
+    unrounded[k] = sum * 100 / weight;
     total[k] = round(sum,2); per100g[k] = round((total[k] / weight) * 100,2);
     // 제품 관리가 전달한 합계와 대조한다. 100g당 값(per100g)은 제품 관리가 실중량이 있을 때만 계산하므로 부피 기준에서는 합계만 대조한다.
     for (const [scope,value] of (volume ? [['total',total[k]]] : [['total',total[k]],['per100g',per100g[k]]]) as readonly (readonly ['total' | 'per100g', number])[]) {
@@ -156,5 +159,5 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   // 에탄올(기준량당 g). 부피 기준 제품은 밀도 없이 g으로 바꾸지 않으므로 계산하지 않고 원재료를 계속 보류 목록에 둔다.
   const alcohol_on = volume ? {} : alcohol, spirit = alcohol_total_g(product, alcohol_on);
   const alcohol_g = spirit.used.length ? round((spirit.grams / weight) * 100, 4) : null;
-  return { source_signature:JSON.stringify(product.source), total, per100g, basis, ...acid, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
+  return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
 }

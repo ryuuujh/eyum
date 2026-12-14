@@ -64,6 +64,11 @@ export function product_manufacturer_name(product:MappedProduct):string|null {
 }
 // 화면에 보여 줄 생산분 입력값에 제품 관리 값을 덮어쓴다. 제품 관리 값이 미확인이면 비워 두어 보류되게 한다.
 export function with_product_terms(input:ProductionInput,product:MappedProduct):ProductionInput {
+ if (input.country_answers && input.country_answers_source !== JSON.stringify(product.source)) {
+   input={...input};
+   delete input.country_answers;
+   delete input.country_answers_source;
+ }
  // 제품 관리 값이 달라진 저장본에서는 과거 분석 수치를 새 배합에 적용하지 않는다.
  if (input.organic_acid_g !== undefined && input.organic_acid_source !== JSON.stringify(product.source)) {
    input={...input};
@@ -180,6 +185,9 @@ export function refill_expiry(input:ProductionInput,period:unknown):{input:Produ
 // 외박스는 같은 생산분의 개별포장을 담으므로 제조일·기한·로트·현지 사업자·수출자를 그대로 쓴다. 바꾼 포장에서 고쳐 쓰면 그때부터 따로 저장된다.
 export function carry_production(from:ProductionInput,pack:LabelPack):ProductionInput {
  const copy=structuredClone(from);
+ // 국가별 추가 확인에는 1회 제공량·식사 대용 구분·포장 표시의 실제 문구가 포함된다.
+ delete copy.country_answers;
+ delete copy.country_answers_source;
  // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
  delete copy.lot_alternative;
  // 2026-12-10(최유진): 출력 전 확인(복합 원재료 등)도 포장마다 실물이 달라 이어받지 않는다.

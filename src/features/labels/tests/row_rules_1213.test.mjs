@@ -73,6 +73,6 @@ test('FR 원산지 줄은 미리보기에서 직접 고칠 수 있고(SG는 아�
  assert.ok(ws.includes("product_value_keys.includes(k)),...(country_code==='fr'?['origin']:[])]"),'FR만 원산지 줄 편집 허용(2026-12-13: 제조원은 입력 칸에서만)');
  const c=output_checks('fr','unit',{sg_nutrition_held:false}).find(x=>x.id==='fr_primary_origin');
  // 2026-12-13(담당자 결정): "원산지 줄을 눌러 직접 추가"·"… 체크" 같은 진행 안내는 뺐다.
- assert.ok(c.label.includes('원산지가 한국이어도')&&c.label.endsWith('원산지 글자 x-height의 75% 이상) 충족')&&!/직접 추가|체크/.test(c.label));
+ assert.ok(c.label.includes('서로 다르다는 문구')&&c.label.includes('같은 시야')&&c.label.includes('75% 이상')&&c.note.includes('50% 초과')&&!/직접 추가|체크/.test(c.label));
  assert.ok(c.note.includes('"Corée du Sud. Riz : États-Unis"'));
 });

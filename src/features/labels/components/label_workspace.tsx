@@ -9,7 +9,10 @@ import { review_allergens } from '../services/allergen_review';
 import { review_nutrition_label } from '../services/nutrition_label';
 import { summarize_review, attach_review } from '../services/draft_review';
 import { review_nutrition, parse_alcohol_pct } from '../services/nutrition_review';
-import { sg_required_nutrients, sg_claim_problems, sg_nip_duty_yes_only } from '../services/sg_nutrients';
+import { sg_required_nutrients, sg_nip_duty_yes_only } from '../services/sg_nutrients';
+import { country_review } from '../services/country_review';
+import { organic_wording } from '../services/output_checks';
+import { CountryReviewPanel } from './country_review_panel';
 import { print_mark } from '../services/print_mark';
 import { build_output, review_production, lot_omission_problem, apply_production, product_label_area, type ProductionInput } from '../services/label_output';
 import { regulatory_evidence } from '../services/regulatory_evidence';
@@ -290,6 +293,17 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const storage_conditional=country_code?storage_is_conditional(country_code,pack,context?.output_checks,selected?.fields.find(f=>f.key==='product.storage_condition'&&f.status==='confirmed'&&f.usable)?.raw):pack==='outer';
   const empty_conditional=conditional_row_keys(pack,storage_conditional).filter(k=>draft_rows?.some(r=>r.key===k&&!r.text.trim()));
   const conditional_omitted=country_code?omitted_conditional_keys(country_code,pack,draft_rows,context?.output_checks,storage_conditional):[];
+  // 국가별 추가 확인도 출력하는 줄로만 판단한다.
+  // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
+  // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
+  const sg_nip_omitted=country_code==='sg'&&sg_nip_omit(context?.output_checks);   /* 2026-12-12(PR #59 리뷰 ①): "표시 의무 없음"만 골랐을 때 + [빼기] — 있음·없음 동시 선택이면 패널 유지 */
+  // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
+  // 2026-12-12(담당자 결정): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
+  // 2026-12-12: 제조일은 기한 자동 계산용 — 입력해도 라벨(미리보기·출력)에 넣지 않는다.
+  // 2026-12-12: 제조원은 두 나라 모두 선택 표시·입력 칸 없음 → 라벨에서 항상 뺀다(제품 관리에서 미리 채운 이름 포함).
+  // 2026-12-13(담당자 결정): SG는 로트 번호를 비워도 LOT 줄을 라벨에 남겨 두고(자리표시 + [확인]), LOT 줄 [확인]으로 생략 조건을 채웠을 때만 뺀다. FR은 그대로.
+  const hidden_rows=new Set<string>(['production_date',...(context?.lot_enabled===false&&(country_code!=='sg'||!lot_problem)?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
+  const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
   const out_checks=country_code&&context?output_checks(country_code,pack,{
     sg_lot_empty:country_code==='sg'&&!context.lot.value.trim(),
     sg_nutrition_held:Boolean(nutrition?.label_held_reasons.length),
@@ -297,10 +311,11 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     sg_nip_duty_yes:sg_nip_duty_yes_only(context.output_checks),
     empty_conditional,storage_conditional,frozen:selected?.fields.some(f=>f.key==='product.storage_condition'&&f.raw==='냉동'),
     gluten_free_claim:gluten_free_claim([selected?.product_name.en,selected?.product_name.ko,draft_rows?.find(r=>r.key==='product_name')?.text]),
-    organic:selected?has_organic(selected.components):false}):[];
+    organic:Boolean(selected&&has_organic(selected.components))||Boolean(draft_rows?.some(r=>['product_name','ingredients','precaution'].includes(r.key)&&organic_wording(r.text)))}):[];
   const check_problems=output_check_problems(out_checks,context?.output_checks);
-  const claim_problems=country_code==='sg'?sg_claim_problems(context?.output_checks,draft_rows):[];
-  check_problems.push(...claim_problems);
+  const country_result=selected&&country_code&&context&&nutrients&&draft_rows&&!stale
+    ?country_review({country:country_code,pack,product:selected,rows:without_date(draft_rows)!,nutrients,input:context}):null;
+  check_problems.push(...(country_result?.problems??[]));
   const extra_errors=[...(lot_problem?[lot_problem]:[]),...check_problems];
   const input_errors=[...new Set([...production_input_errors(missing,active_review?.groups.find(g=>g.id==='production')?.reasons??[],exporter_entered),...extra_errors])];
   const save_blocked=missing.length>0||input_errors.length>0;
@@ -342,16 +357,6 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     }catch(cause){if(cause instanceof AccountChangedError)return;report(cause instanceof Error?cause.message:'저장 실패');}
   }
   // 12/3 PM: 내보내기. 지금 보이는 라벨 미리보기(출력 모델이 있으면 그 문구)를 그대로 내보낸다.
-  // 12/7(E06 등): 제조일·로트 번호를 입력하지 않기로 했으면 미리보기·PDF에서 그 줄을 뺀다.
-  // 2026-12-10(최유진, 2단계): SG 영양정보 패널은 영양·건강 강조 등이 있을 때만 의무(식품규정 8A·184C). 수치를 낼 수 없고 담당자가 의무 대상 아님을 확인했으면 라벨에서 뺀다.
-  const sg_nip_omitted=country_code==='sg'&&sg_nip_omit(context?.output_checks);   /* 2026-12-12(PR #59 리뷰 ①): "표시 의무 없음"만 골랐을 때 + [빼기] — 있음·없음 동시 선택이면 패널 유지 */
-  // 2026-12-12(담당자 결정): SG 제조원은 선택 표시(비어 있으면 줄 뺌, label_output), 알레르기 별도 줄은 [확인]에서 빼기를 체크하면 뺀다(원재료 줄에 구체 이름 표시가 전제).
-  // 2026-12-12(담당자 결정): 알레르기 별도 줄은 항상 남긴다(빼기 선택 없음).
-  // 2026-12-12: 제조일은 기한 자동 계산용 — 입력해도 라벨(미리보기·출력)에 넣지 않는다.
-  // 2026-12-12: 제조원은 두 나라 모두 선택 표시·입력 칸 없음 → 라벨에서 항상 뺀다(제품 관리에서 미리 채운 이름 포함).
-  // 2026-12-13(담당자 결정): SG는 로트 번호를 비워도 LOT 줄을 라벨에 남겨 두고(자리표시 + [확인]), LOT 줄 [확인]으로 생략 조건을 채웠을 때만 뺀다. FR은 그대로.
-  const hidden_rows=new Set<string>(['production_date',...(context?.lot_enabled===false&&(country_code!=='sg'||!lot_problem)?['lot']:[]),...(sg_nip_omitted?['nutrition']:[]),...conditional_omitted]);
-  const without_date=<T extends {key:string}>(rows:T[]|undefined)=>hidden_rows.size?rows?.filter(r=>!hidden_rows.has(r.key)):rows;
   const export_rows=without_date((output?.draft??live_draft)?.rows);
   // 2026-12-11(최유진): 출력 전 확인을 미리보기 줄([확인] 표시)과 왼쪽 목록으로 나눈다. 미리보기가 저장 당시 화면(stale)이거나 조작이 막혔으면 모두 왼쪽에 둔다.
   const sheet_rows=draft&&!stale?without_date((output?.draft??live_draft??draft).rows):undefined;
@@ -510,9 +515,11 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     set_drafts(old=>({...old,[k]:saved_draft}));set_originals(old=>({...old,[k]:work.saved.original}));set_pinned(old=>({...old,[k]:true}));
     set_loaded_edits(old=>({...old,[k]:Object.fromEntries(saved_draft.rows.filter(r=>r.status==='edited').map(r=>[r.key,r.text]))}));
     const saved_production=work.saved.current.production;
-    const input=saved_production?.input.organic_acid_g!==undefined
-      ? {...saved_production.input,organic_acid_source:saved_production.source_signature}
-      : saved_production?.input;
+    const input=saved_production?{
+      ...saved_production.input,
+      ...(saved_production.input.organic_acid_g!==undefined?{organic_acid_source:saved_production.source_signature}:{}),
+      ...(saved_production.input.country_answers?{country_answers_source:saved_production.source_signature}:{}),
+    }:undefined;
     set_contexts(old=>{const next={...old};if(input)next[k]=input;else delete next[k];return next;});
     const dim=work.saved.current.dimensions;
     // 부착 면적도 저장 당시 값 그대로(제품·수출국·포장별): 저장 때 비어 있었으면 빈칸으로 복원(제품 관리 기본값·다른 값으로 채우지 않음). A·B 분리 면적도 함께 복원.
@@ -859,7 +866,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           :<>{source_conflicts.length>0&&<p role="alert" className={styles.warn}>제품 관리 값 변경 줄에 직접 수정 문구 있음: {source_conflicts.join(', ')}. 새 값과 일치 확인 후 해당 줄 재수정 또는 원본 복원 전까지 저장·출력 불가 · 직접 수정 문구는 자동 변경 안 함</p>}<div id="label_print_source"><LabelSheet key={key??''} rows={without_date((output?.draft??live_draft??draft).rows)!} country_code={country_code} nutrition={nutrition}
             edit={blocked?undefined:{editable:preview_edit_keys,originals:original?Object.fromEntries(original.rows.map(r=>[r.key,r])):undefined,references,on_apply:(k,v)=>apply_preview_edit(k,v,true),on_restore:restore_row_text}}
             checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}/></div></>}
-        {!stale&&claim_problems.map(problem=><p role="alert" key={problem} className={styles.warn}>{problem}</p>)}
+        {country_result&&context&&nutrients&&<CountryReviewPanel review={country_result} disabled={blocked}
+          on_change={country_answers=>change_production({...context,country_answers,country_answers_source:nutrients.source_signature})}/>}
         {country_code&&<div className={styles.sheet_actions}>
           <span role="status" className={styles.muted}>{status_text}</span>
           <button type="button" className={styles.btn_small} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>

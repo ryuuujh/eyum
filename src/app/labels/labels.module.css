@@ -107,6 +107,20 @@
 .edit_popup_actions .btn_fill { min-height: 2rem; padding: .3rem .9rem; }
 .sheet_actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space_2); margin-block: var(--space_3); }
 .sheet_actions [role="status"] { margin-right: auto; font-size: var(--text_label); }
+.country_review { margin-top: var(--space_3); padding: var(--space_3); border: 1px solid var(--color_border); border-radius: var(--radius_control); background: var(--color_surface); font-size: var(--text_label); line-height: 1.55; word-break: keep-all; overflow-wrap: anywhere; }
+.country_review_head { display: flex; justify-content: space-between; gap: var(--space_2); flex-wrap: wrap; }
+.country_review fieldset { border: none; margin: var(--space_2) 0 0; padding: 0; min-width: 0; display: grid; gap: var(--space_2); }
+.country_review fieldset > label { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space_1); }
+.country_review select { font: inherit; color: inherit; padding: 6px; background: var(--color_surface); border: 1px solid var(--color_border); border-radius: var(--radius_control); max-width: 100%; }
+.country_review input[inputmode="decimal"] { width: 9rem; max-width: 100%; }
+.country_errors { margin: 0; padding-inline-start: 1.2rem; color: #a12e21; }
+.country_review a { color: var(--color_primary); text-underline-offset: 2px; text-decoration: underline; }
+.country_item { border-top: 1px solid var(--color_border); padding-top: var(--space_2); }
+.country_item label { display: flex; gap: .5rem; align-items: flex-start; cursor: pointer; }
+.country_item input { flex: none; width: 1rem; height: 1rem; margin: .18rem 0 0; accent-color: var(--color_primary); }
+.country_item a { display: block; margin-left: 1.5rem; font-size: .8rem; }
+.country_comparison { font-variant-numeric: tabular-nums; color: var(--color_muted); }
+@media print { .country_review { display: none; } }
 /* 12/3 PM: 저장 확인 담당자 입력과 [이전 작업] 목록 */
 .reviewer_form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space_2); margin-bottom: var(--space_3); }
 .reviewer_form label { display: grid; gap: var(--space_1); font-size: var(--text_label); font-weight: 600; }

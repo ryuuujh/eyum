@@ -53,12 +53,17 @@ const table: Record<string, Term> = {
   '루핀': t('lupin', 'lupin', 'lupin'), '루핀콩': t('lupin', 'lupin', 'lupin'), 'lupin': t('lupin', 'lupin', 'lupin'),
   // 연체동물: EU 의무, SG는 어류로 묶어 표시 대상(SFA 안내서 Table 2가 (iv) 어류 항목에 연체동물 포함 · 2026-12-13 확인)
   '오징어': t('mollusc', 'calmar', 'squid'), 'squid': t('mollusc', 'calmar', 'squid'),
+  '문어': t('mollusc', 'poulpe', 'octopus'), 'octopus': t('mollusc', 'poulpe', 'octopus'),
+  '조개': t('mollusc', 'mollusques bivalves', 'bivalve molluscs', false),
+  '바지락': t('mollusc', 'palourde japonaise', 'Manila clam'), 'manila clam': t('mollusc', 'palourde japonaise', 'Manila clam'),
+  'clam': t('mollusc', 'palourde', 'clam'), 'clams': t('mollusc', 'palourde', 'clam'),
+  '가리비': t('mollusc', 'pétoncle', 'scallop'), 'scallop': t('mollusc', 'pétoncle', 'scallop'), 'scallops': t('mollusc', 'pétoncle', 'scallop'),
   '굴': t('mollusc', 'huître', 'oyster'), 'oyster': t('mollusc', 'huître', 'oyster'),
   '전복': t('mollusc', 'ormeau', 'abalone'), 'abalone': t('mollusc', 'ormeau', 'abalone'),
   '홍합': t('mollusc', 'moule', 'mussel'), 'mussel': t('mollusc', 'moule', 'mussel'),
   '조개류': t('mollusc', 'mollusques', 'molluscs', false), '연체동물': t('mollusc', 'mollusques', 'molluscs', false), '연체류': t('mollusc', 'mollusques', 'molluscs', false),
   'molluscs': t('mollusc', 'mollusques', 'molluscs', false), 'mollusks': t('mollusc', 'mollusques', 'molluscs', false),
-  // 아황산류(EU·한국 모두 SO2 10 mg/kg 이상일 때 표시 대상)
+  // 총 SO₂ 농도 조건은 ingredient_law에서 별도 확인한다. FR은 10 mg/kg 또는 10 mg/L 초과, SG는 10 mg/kg 이상.
   '아황산류': t('sulphite', 'sulfites', 'sulphite'), '아황산염': t('sulphite', 'sulfites', 'sulphite'), '이산화황': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),
   'sulphite': t('sulphite', 'sulfites', 'sulphite'), 'sulfite': t('sulphite', 'sulfites', 'sulphite'), 'sulphites': t('sulphite', 'sulfites', 'sulphite'), 'sulfites': t('sulphite', 'sulfites', 'sulphite'),
   'sulphur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'), 'sulfur dioxide': t('sulphite', 'anhydride sulfureux', 'sulphur dioxide'),

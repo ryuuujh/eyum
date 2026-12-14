@@ -47,7 +47,7 @@ test('쓰는 곳이 모두 같은 주소를 가리킨다(출처 목록·화면 �
   assert.ok(sg.includes(source_urls.sfa_amendment_briefing) && href('SFA 개정 브리핑') === source_urls.sfa_amendment_briefing);
   assert.equal(regulation_sources.sg, source_urls.sfa_labelling_page);
   assert.ok(clause_catalog.sg.every(c => c.url === source_urls.sg_food_regulations));
-  assert.ok(clause_catalog.fr.every(c => c.url.startsWith(`${eurlex_txt(eu_doc.eu_1169_consolidated)}#art_`)));
+  assert.ok(clause_catalog.fr.every(c => c.law==='Code de la consommation' ? c.url===source_urls.fr_consumer_code_label_section : c.law==='Directive 2011/91/EU' ? c.url===eurlex_txt(eu_doc.eu_2011_91) : c.url.startsWith(`${eurlex_txt(eu_doc.eu_1169_consolidated)}#art_`)));
   assert.deepEqual([...new Set(law_watch_sources.map(s => s.page_url))].sort(), [source_urls.sfa_consultation_page, source_urls.sfa_labelling_page].sort());
   assert.equal(fr_watch_sources.find(s => s.id === 'fr_consumer_code').url, source_urls.fr_consumer_code_label_section);
   assert.equal(fr_watch_sparql_url, eu_sparql_url); assert.equal(fr_watch_cellar_url, eu_cellar_celex_url);

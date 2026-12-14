@@ -17,9 +17,26 @@ const raw=()=>JSON.parse(readFileSync(new URL('./demo_product_response.json',imp
 const p=(r=raw())=>map_product(validate_product(r));
 const ctx=(product=p(),c='fr',k='unit')=>{const original=generate_draft(product,c,k),regulations=review_regulations(product,c,k),nutrition=review_nutrition_label(review_nutrition(product),c,k),evidence=regulatory_evidence(c,regulations),review=summarize_review(product,c,k,{ingredients:review_ingredients(product),allergens:review_allergens(product,c),nutrition,regulations});return {product,original,review,nutrition,evidence,output:(draft=original)=>build_output(product,draft,review,nutrition,evidence)};};
 const now=new Date('2026-12-01T06:00:00Z');
+for(const country of ['fr','sg'])test(country+' 옛 판본 임시저장 복원 시 수정 문구는 유지하고 근거 변경을 식별한다',()=>{
+ const a=ctx(p(),country),old=a.output(edit_draft(a.original,'product_name','Demo label'));
+ old.evidence_revision=old.evidence.revision='legacy-v3f2-20261210-r2';
+ for(const check of old.evidence.checks)for(const source of check.sources)delete source.compared_at;
+ const saved=make_saved_draft(a.original,old,now);
+ const restored=restore_draft(saved,saved.key,a.original.source_signature,evidence_revision);
+ assert.equal(restored.source_changed,false);
+ assert.equal(restored.evidence_changed,true);
+ assert.equal(restored.recheck_required,true);
+ assert.equal(restored.saved.current.draft.rows[0].text,'Demo label');
+ assert.equal(restored.saved.current.evidence.checks[0].sources[0].compared_at,undefined);
+ const updated=a.output(restored.saved.current.draft);
+ assert.equal(updated.evidence_revision,evidence_revision);
+ assert.equal(updated.evidence.checks[0].sources[0].compared_at,'2026-12-14');
+ assert.equal(updated.legal_approval,false);
+ assert.equal(updated.print_ready,false);
+});
 for(const c of ['fr','sg'])for(const k of ['unit','outer'])test(`${c} ${k} 출력 공통 모델 및 승인 금지`,()=>{const a=ctx(p(),c,k),o=a.output();assert.equal(o.draft.country,c);assert.equal(o.draft.pack,k);assert.equal(o.evidence.checks.length,14);assert.equal(o.legal_approval,false);assert.equal(o.print_ready,false);assert.equal(o.dimensions,null);assert.ok(o.nutrition.rows.every(r=>r.value===null));});
-test('프랑스 근거 보존 및 미확인 조항',()=>{const e=ctx().evidence;assert.match(e.checks.find(r=>r.id==='C01').sources[0].url,/#art_21$/);assert.equal(e.checks.find(r=>r.id==='A09').coverage,'unavailable');assert.ok(e.checks.flatMap(r=>r.sources).every(s=>s.latest_verified===false&&s.checked_at===null));});
-test('싱가포르 공식 원문과 버전 보존',()=>{const e=ctx(p(),'sg').evidence;assert.ok(e.checks.every(r=>r.coverage==='partial'));assert.ok(e.checks.flatMap(r=>r.sources).every(s=>s.url.startsWith('https://sso.agc.gov.sg/')&&s.version==='2026-12-10 현행본'/*2026-12-10(2단계): SSO 현행본과 대조*/));});
+test('프랑스 근거 보존 및 미확인 조항',()=>{const e=ctx().evidence;assert.match(e.checks.find(r=>r.id==='C01').sources[0].url,/#art_21$/);assert.equal(e.checks.find(r=>r.id==='A09').coverage,'partial');assert.ok(e.checks.flatMap(r=>r.sources).every(s=>s.latest_verified===false&&s.checked_at===null));});
+test('싱가포르 공식 원문과 버전 보존',()=>{const e=ctx(p(),'sg').evidence;assert.ok(e.checks.every(r=>r.coverage==='partial'));assert.ok(e.checks.flatMap(r=>r.sources).every(s=>s.url.startsWith('https://sso.agc.gov.sg/')&&s.version==='2026-01-30 시행 통합본'));});
 test('규제 근거 국가 불일치 차단',()=>assert.throws(()=>regulatory_evidence('sg',review_regulations(p(),'fr','unit'))));
 test('출력 원자료 및 국가 불일치 차단',()=>{const a=ctx(),b=ctx(p(),'sg');assert.throws(()=>a.output(b.original));assert.throws(()=>build_output(a.product,a.original,a.review,b.nutrition,a.evidence));assert.throws(()=>build_output(a.product,a.original,a.review,a.nutrition,b.evidence));});
 test('출력 원자료 변경 검출',()=>{const a=ctx();a.product.source.name_ko='변경';assert.throws(()=>a.output());});
