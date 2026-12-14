@@ -1,5 +1,6 @@
 // 변경 기록 화면용 (Claude, 12/9): 예전 저장본과 지금 값의 차이만 표로 보여 준다. 서버 · 화면 어디서나 쓰는 순수 함수
 import { LABEL_NUT_NAMES, allergen_checks_of, to_form, tracked_fields, type SaveRows } from './form';
+import { percentage_summary } from './ingredient_percentages';
 import { NUTRIENT_KEYS } from './types';
 import type { LibraryComponent, ProductDetail } from './data';
 
@@ -60,6 +61,9 @@ export function history_diff(then: ProductDetail, now: ProductDetail): HistoryDi
     const nt = nutrition_text(then, id); const nn = nutrition_text(now, id);
     if (nt !== nn) out.push({ group: `구성품 · ${name}`, label: '영양성분 (100g · 100mL당)', then: nt, now: nn });
     const at = allergen_text(then, id); const an = allergen_text(now, id);
+    const prior = percentage_summary(then.ingredients.filter(row => row.component_id === id));
+    const current = percentage_summary(now.ingredients.filter(row => row.component_id === id));
+    if (prior !== current) out.push({ group: `구성품 · ${name}`, label: '원재료 표시 함량', then: prior, now: current });
     if (at !== an) out.push({ group: `구성품 · ${name}`, label: '원재료별 알레르기', then: at, now: an });
     // 12/9 PR #46 5차: 구성품 수량 · 함량만 바꾼 저장도 차이로 보인다 (전에는 0건이라 되돌리기 단추가 사라짐)
     const lt = link_text(then, id); const ln = link_text(now, id);

@@ -45,6 +45,11 @@ for (const country of ['fr','sg']) {
     const step = fr ? 'Ajoutez la poudre et remuez.' : 'Add the powder and mix well.';
     for (const [key,wrong,issue] of [
       ['instructions',t.instructions.replace(fr?'bouillante':'boiling',fr?'froide':'cold'),/끓는 물/],
+      ['instructions',t.instructions.replace(fr?'bouillante':'boiling water',fr?'bouillante et de lait':'boiling water and milk'),/우유/],
+      ['instructions',t.instructions.replace(fr?'chauffez':'heat',fr?'attendez':'wait'),/대기/],
+      ['instructions',t.instructions.replace(fr?'Couvrez et chauffez 3 minutes':'Cover and heat for 3 minutes',
+        fr?'Chauffez 3 minutes puis couvrez':'Heat for 3 minutes and then cover'),/뚜껑/],
+      ['instructions',t.instructions.replace(fr?'Ajoutez':'Add',fr?'Jetez':'Discard'),/분말/],
       ['instructions',t.instructions.replace(fr?'Couvrez':'Cover',fr?'Retirez le couvercle':'Remove the lid'),/뚜껑/],
       ['instructions',t.instructions.replace(fr?'Remettez le couvercle':'Replace the lid',fr?'Sans couvercle':'Without the lid'),/뚜껑/],
       ['instructions',t.instructions.replace(step,''),/분말 투입/],
@@ -68,6 +73,33 @@ for (const country of ['fr','sg']) {
       const other = {...response,problems:[...response.problems,'별도 문제']};
       assert.deepEqual(ai_issues(other,after_edit(loaded,key,t[key]),product),['별도 문제']);
     }
+  });
+
+  test(country+' 전자레인지 조리를 대기나 다른 기기로 바꾸지 않는다',()=>{
+    const src='전자레인지로 2분간 가열하세요.';
+    const field={key:'product.cooking_en',raw:src,usable:true,status:'confirmed'};
+    const inspect=text=>edited_safety_errors(country,'unit',{fields:[field]},[{key:'instructions',text}]).join();
+    assert.equal(inspect(fr?'Faites chauffer au four à micro-ondes pendant 2 minutes.':'Microwave for 2 minutes.'),'');
+    for(const wrong of fr?['Attendez pendant 2 minutes.','Faites chauffer au four traditionnel pendant 2 minutes.']:
+      ['Wait for 2 minutes.','Place in an oven for 2 minutes.'])assert.match(inspect(wrong),/기기/);
+    field.raw='우유를 넣고 섞으세요.';
+    assert.equal(inspect(fr?'Ajoutez le lait et mélangez.':'Add milk and stir.'),'');
+  });
+
+  test(country+' 영어 보관 원문의 상하 방향과 경계 포함 여부를 편집·재개 및 번역 시 확인',()=>{
+    const src='Store at 4 °C or below.';
+    const f={key:'product.storage_text',raw:src,usable:true,status:'confirmed'};
+    const {draft}=sample(country);
+    const test=text=>{
+      const rows=after_edit(draft,'storage',text).rows;
+      const edit=edited_safety_errors(country,'unit',{fields:[f]},rows);
+      const resp=validate_ai_response({country,target_lang:fr?'fr':'en',texts:[{id:'storage',source:src,source_lang:'en'}],components:[]},
+        {texts:[{id:'storage',text,uncertain:false,back_ko:'4도 이하',note:''}],components:[]},'mock');
+      return [edit.join(),resp.problems.join()];
+    };
+    assert.deepEqual(test(fr?'Conserver à 4 °C ou moins.':'Store at or below 4 °C.'),['','']);
+    for(const issue of test(fr?'Conserver à 4 °C ou plus.':'Store at 4 °C or above.'))assert.match(issue,/이상·이하/);
+    for(const issue of test(fr?'Conserver en dessous de 4 °C.':'Store below 4 °C.'))assert.match(issue,/경계값/);
   });
 
   test(country+' 정상적인 어순·직사광선 회피 표현·단계 번호 차이와 실제 수치 변경을 구분한다', () => {

@@ -16,6 +16,9 @@ export function CountryReviewPanel({review,disabled,on_change,on_apply_name}:Pro
   const update=(next:CountryAnswers)=>on_change({facts,beverage,assay:values,packaging_claims,
     packaging_review:packaging.value,nutrition_evidence:proof.value,ingredient_references:sources.values,...next});
   const change=(next:ClaimFacts)=>update({facts:{...facts,...next}});
+  const prep=facts.preparation??{};
+  const adjust=(next:NonNullable<ClaimFacts['preparation']>)=>change({preparation:{...prep,...next}});
+  const input_text=(s:unknown)=>typeof s==='string'?s:'';
   const amount=(key:'serving'|'daily',name:string)=><label>{name} ({unit})
     <input inputMode="decimal" maxLength={16} value={typeof facts[key]==='string'?facts[key]:''}
       onChange={e=>change({[key]:e.target.value})}/>
@@ -96,6 +99,41 @@ export function CountryReviewPanel({review,disabled,on_change,on_apply_name}:Pro
           <option value="excluded">제외 · 적용 예외 근거 확인</option>
         </select>
       </label>}
+      {nutrition.gap&&<div className={styles.country_comparison}>
+        <strong>열량 산식 대조</strong>
+        <p>{nutrition.gap.text}</p>
+        {nutrition.gap.blocked&&<p className={styles.warn}>열량 표시 보류 · 제품 관리의 기준량과 영양자료를 확인하세요.</p>}
+        <small>0과 양수가 다르거나 차이가 20 kcal와 등록값의 12%를 모두 넘으면 보류합니다. 내부 검토 기준이며 법적 허용 오차가 아닙니다. 강조 판정이 바뀌는 차이도 보류합니다.</small>
+        {nutrition.need_document&&<label>열량 차이 근거 (필수)
+          <input type="text" maxLength={160} value={input_text(facts.energy_document)} placeholder="자료 번호와 환산 방식의 차이" onChange={e=>change({energy_document:e.target.value})}/>
+        </label>}
+      </div>}
+      {nutrition.prep.active&&<div className={styles.country_comparison}>
+        <strong>영양 강조 기준량</strong>
+        <p>{country==='fr'?'제조사 지시대로 섭취할 때의 영양값을 비교합니다. 포장 영양표에는 판매 상태 수치를 유지합니다.':'일반 식품은 물을 넣은 중량으로 자동 환산하지 않습니다. 판매 상태 기준을 쓸 수 있는지 해당 강조 조건을 확인하세요.'}</p>
+        <label>조제 상태
+          <select value={input_text(prep.state)} onChange={e=>change({preparation:{state:(e.target.value||undefined) as typeof prep.state}})}>
+            <option value="">적용 상태 선택</option>
+            {country==='fr'?<>
+              {!nutrition.prep.water&&<option value="unchanged">조리해도 중량·영양소 동일</option>}
+              {nutrition.prep.can_scale&&<option value="water">고형식 · 물만 추가해 한 포장 전량 섭취</option>}
+            </>:<option value="sold">판매 상태 기준 적용 확인</option>}
+            <option value="other">그 외 조리·섭취 방법 · 별도 검토</option>
+          </select>
+        </label>
+        {prep.state==='water'&&nutrition.prep.can_scale&&<label>조리 후 한 포장 실측 중량 (g)
+          <input maxLength={16} inputMode="decimal" value={input_text(prep.prepared_g)} onChange={e=>adjust({prepared_g:e.target.value})}/>
+          <small>조리 전 {nutrition.prep.source_g} g · 투입한 물과 판매 중량을 더한 추정치는 사용하지 마세요.</small>
+        </label>}
+        {prep.state&&prep.state!=='other'&&<>
+          <label>제조사 조리 조건
+            <input type="text" maxLength={180} value={input_text(prep.instructions)} onChange={e=>adjust({instructions:e.target.value})}/>
+          </label>
+          <label>강조 기준량 확인 자료
+            <input type="text" maxLength={160} value={input_text(prep.document)} placeholder="실측 기록 또는 적용 기준서 번호" onChange={e=>adjust({document:e.target.value})}/>
+          </label>
+        </>}
+      </div>}
       {nutrition.meal_question&&<label>제품 유형
         <select value={facts.type??''} onChange={e=>change({type:e.target.value==='meal'?'meal':e.target.value==='standard'?'standard':undefined,serving:''})}>
           <option value="">유형 선택</option>

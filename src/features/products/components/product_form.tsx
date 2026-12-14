@@ -5,6 +5,7 @@
 import { createContext, Fragment, useContext, useEffect, useMemo, useState, useTransition, type ReactNode } from 'react';
 import { cx, PageHeader, TabBar, ui } from '@/components/ui';
 import { Modal } from '@/components/ui/modal';
+import { IngredientPercentages } from './ingredient_percentages';
 import { useRouter } from 'next/navigation';
 import { LABEL_ITEMS, LABEL_PACK_LABEL, NUTRIENT_KEYS, type LabelItemKey, type LabelPackLevel, type Nutrition, type ProductComponent } from '@/features/products/types';
 import { allergen_entries, allergen_line, allergen_status, parse_ingredients, split_allergens, type AllergenEntry, change_component_unit, content_amount_warning, export_issues, form_issues, LABEL_NUT_NAMES, new_comp, nutrition_value_issues, start_new_nutrition, status_key, tracked_fields, upgrade_draft_form, type Answer, type CompForm, type FormIssue, type ProductForm as Form } from '@/features/products/form';
@@ -587,6 +588,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   )}
                   <Row label="원재료 (라벨 순서)" full tag={tag('ingredients', c.ingredients)}>
                     <textarea className={cx(ct('ingredients', c.ingredients))} style={{ height: '8rem', minWidth: 0, resize: 'none' }} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n하위 원료는 대괄호: 설탕 [유기농사탕수수당(아르헨티나산)]\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
+                    <IngredientPercentages comp={c} shared={others(c.id).length > 0} onChange={(ingredient_percentages) => set_c(i, { ingredient_percentages })} />
                     <AllergenChecks comp={c} onChange={(allergen_checks) => set_c(i, { allergen_checks })} suggest={suggest_allergens} />
                   </Row>
                   <Row label="동물성 원료" tag={tag('animal_ingredient', c.animal_ingredient)}>

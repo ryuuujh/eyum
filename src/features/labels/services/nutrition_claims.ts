@@ -8,8 +8,15 @@ import { available_carbs, nutrition_energy } from './nutrition_label.ts';
 import { source_urls } from './source_urls.ts';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { display_serving, portion_problem } from './nutrition_reference.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { preparation, type Preparation } from './nutrition_preparation.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { energy_gap } from './nutrition_integrity.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { missing_reference } from './evidence_reference.ts';
 
-export type ClaimFacts = { type?: 'standard'|'meal'; low_energy_type?: 'beverage'|'spread'|'other'; serving?: string; daily?: string };
+export type ClaimFacts = { type?: 'standard'|'meal'; low_energy_type?: 'beverage'|'spread'|'other'; serving?: string; daily?: string;
+  preparation?:Preparation; energy_document?:string };
 export type CountryCheck = { id:string; title:string; label:string; basis:string; url:string; row:string };
 type Review = ReturnType<typeof review_nutrition>;
 type Value = number | null | undefined;
@@ -30,7 +37,39 @@ const sg_9b = source_urls.sg_food_regulations+'?ProvIds=pr9B-';
 
 // EU 1924/2006 부속서 및 SG HPB Guide Appendix I(25~38쪽), 식품규정 9B.
 // 포장 전체·제조공정·최종 조제 상태를 알 수 없는 사항은 직접 확인하도록 남긴다.
-export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[], n:Review, facts:ClaimFacts={}) {
+export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[], n:Review, facts:ClaimFacts={}, original='') {
+  const directions=[original,...rows.filter(r=>r.key==='instructions').map(r=>r.text)].join('\n');
+  const claims=find_claims(claim_parts(rows).direct);
+  const prep=preparation(country,n,facts.preparation,directions,claims.size>0);
+  const source=n.unrounded;
+  const energy=source?nutrition_energy(country,n):null;
+  const gap=energy_gap(source?.kcal,energy?.kcal,n.basis);
+  // 영양표와 분석자료는 판매 상태로 유지한다. 물만 첨가한 고형식의 강조용 사본만 환산한다.
+  const scale=(v:number|null)=>valid(v)?v*prep.factor:v;
+  const data:Review=prep.factor===1||!source?n:{...n,
+    unrounded:Object.fromEntries(Object.entries(source).map(([k,v])=>[k,scale(v)])) as Review['unrounded'],
+    alcohol_g:scale(n.alcohol_g),organic_acid_g:scale(n.organic_acid_g)};
+  const review=assess(country,rows,data,facts);
+  review.errors.push(...prep.errors);
+  review.checks.push(...prep.checks);
+  let need_document=false;
+  if(gap){
+    const other=claims.size?assess(country,rows,data,facts,gap.registered*prep.factor):null;
+    // 등록 열량을 대입했을 때 저열량·단백질 비중 등 수치 판정이 달라지면 작은 차이도 담당자가 임의 해제할 수 없다.
+    const flipped=other&&JSON.stringify(other.decisions)!==JSON.stringify(review.decisions);
+    if(gap.blocked||flipped)review.errors.push(gap.text+(flipped?' 영양 강조 판정이 달라집니다.':'')+' 원자료와 산식을 수정하거나 별도 검토하세요.');
+    else if(!gap.rounded){
+      need_document=true;
+      if(typeof facts.energy_document!=='string'||facts.energy_document.length>160||missing_reference(facts.energy_document))
+        review.errors.push('등록 열량과 환산 열량의 차이를 설명하는 자료와 산식을 입력하세요.');
+      review.checks.push({id:'energy_basis',row:'nutrition',title:'열량 산식 대조',
+        label:gap.text+' 기준량과 산식, 식이섬유·유기산 등의 환산 근거를 대조했습니다.',basis:review.basis,url:review.guide});
+    }
+  }
+  if(prep.errors.length||gap?.blocked||review.errors.some(e=>e.includes('영양 강조 판정이 달라집니다')))review.comparisons=[];
+  return {...review,prep,gap,need_document};
+}
+function assess(country: LabelCountry, rows: readonly ClaimRow[], n:Review, facts:ClaimFacts, registered?:number) {
   const {direct:text,ambiguous}=claim_parts(rows), claims=find_claims(text), sg=country==='sg';
   const has=claims.has.bind(claims);
   const errors:string[]=[], checks:CountryCheck[]=[], comparisons:string[]=[];
@@ -41,7 +80,8 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
   const energy_question=sg&&has('low_energy');
   const daily_question=sg&&(has('source_protein')||has('high_protein')||has('source_energy')||has('high_energy'));
   let serving_question=meal_question&&facts.type==='meal';
-  const result=()=>({errors:[...new Set(errors)],checks,comparisons,meal_question,energy_question,serving_question,daily_question,registered_serving:display_serving(n.serving_size),guide,basis});
+  const decisions:boolean[]=[];
+  const result=()=>({errors:[...new Set(errors)],checks,comparisons,decisions,meal_question,energy_question,serving_question,daily_question,registered_serving:display_serving(n.serving_size),guide,basis});
   // 영양 강조를 하지 않아도 등록한 1회량과 명시적으로 표시한 제공량이 다르면 검토한다.
   if (sg && n.serving_size!=null) {
     const problem=portion_problem('serving',n.serving_size,n.basis==='100mL'?'mL':'g',rows,n);
@@ -76,10 +116,11 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
     return result();
   }
   const v=n.unrounded, liquid=n.basis==='100mL', unit=liquid?'mL':'g', per=liquid?'100 mL':'100 g';
-  const energy_values=nutrition_energy(country,n), kcal=energy_values?.kcal, serving=amount(facts.serving), daily=amount(facts.daily);
+  const energy_values=nutrition_energy(country,n), kcal=registered??energy_values?.kcal, serving=amount(facts.serving), daily=amount(facts.daily);
   const compare=(name:string,value:Value,limit:number,label:string,op:'≤'|'≥'|'<'|'>'='≤')=>{
     if (!valid(value)) {errors.push(name+' 강조를 확인할 수 없습니다. '+label+' 기준 원자료가 필요합니다.');return;}
     const fail=op==='≤'?exceeds(value,limit):op==='≥'?exceeds(limit,value):op==='>'?!exceeds(value,limit):!exceeds(limit,value);
+    decisions.push(!fail);
     const line=name+' '+show(value)+' '+label+' · 기준 '+op+' '+limit+' '+label;
     if(fail)errors.push(line+' · 강조 문구 또는 원자료를 확인하세요.');
     else comparisons.push(line);

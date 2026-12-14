@@ -5,14 +5,14 @@ import { find_term, local_name, group_name, name_variants, specific_terms, type 
 import { target_allergen_groups } from './ai_checks.ts';
 
 type Country = 'fr'|'sg';
-type Mode = 'direct'|'cross'|'negative'|'plain'|'other';
+type Mode = 'direct'|'cross'|'negative'|'plain'|'other'|'not_added';
 type Span = {start:number; end:number};
 type Row = {key:string; text:string};
 const titles:Record<string,string> = {
   packaging_claims:'기존 포장 강조 문구',
   product_name:'식품명', ingredients:'원재료', precaution:'주의 문구', storage:'보관 방법', instructions:'조리 방법', allergens:'알레르기 문구',
 };
-const clean = (s:string) => s.normalize('NFKC').toLowerCase().replace(/[‐‑‒–—−]/gu,'-').replace(/’/gu,"'").trim();
+const clean = (s:string) => s.replace(/[™®]/g,' ').normalize('NFKC').toLowerCase().replace(/[‐‑‒–—−]/gu,'-').replace(/’/gu,"'").trim();
 const negative = /(?<!\p{L})(?:(?:does|do)(?: not|n't) contain|contains? no|free (?:from|of)|without|no|sans|ne contien(?:t|nent) pas|exempte? de|pas de)\s*[:(]?\s*(?:any|traces? (?:of|de|d')|de|d')?$/u;
 const cross = /(?<!\p{L})(?:(?:may|might|could|can) contain|traces? of|peu(?:t|vent) contenir|traces? (?:éventuelles? )?d(?:e|')|facility|facilities|atelier|usine|shared (?:line|equipment)|cross[- ](?:contact|contamination))(?!\p{L})/u;
 const direct = /(?<!\p{L})(?:contains|made with|contient|contiennent)\s*[:(]?\s*(?:du|de|des|d')?$/u;
@@ -52,6 +52,11 @@ function mode_at(text:string,span:Span,ingredient:boolean):Mode {
     return 'negative';
   }
   const prefix = statement_prefix(left);
+  if (/\b(?:not|isn't|pas) (?:no|sans)$/u.test(prefix)) return 'other';
+  if (/\b(?:no added|without added|sans (?:ajout|adjonction) (?:de|d'))$/u.test(prefix)||
+      /\b(?:no|sans)$/u.test(prefix)&&/^(?:added|ajout[ée]s?)\b/u.test(right))return 'not_added';
+  if (/\b(?:aucune?|ne contien(?:t|nent) aucun(?:e)?|ne contient ni)$/u.test(prefix)||
+      /^(?:(?:(?:is|are) )?not (?:present|included|used)|absent(?:e)?|n'est pas pr[ée]sent(?:e)?)\b/u.test(right))return 'negative';
   if (negative.test(prefix)) return 'negative';
   if (direct.test(prefix)) return 'direct';
   if (cross.test(left)) return 'cross';
@@ -94,6 +99,10 @@ const broad:Partial<Record<AllergenGroup,string[]>> = {
 function korean_claims(text:string,country:Country) {
   const absent=new Set<string>(),not_added=new Set<string>();
   const normalized=clean(text);
+  for (const m of normalized.matchAll(/(?<![가-힣])([가-힣]+?)(?:이|가|은|는|을|를)?\s*(불포함|없(?:음|습니다)|(?:함유|포함|첨가|사용|들어\s*있|들어가)(?:하|되(?:어\s*있)?)?지\s*않(?:음|습니다|아|은|는|았|다))/gu)) {
+    const key=local_name(m[1],country);
+    if(key)(/첨가|사용/.test(m[2])?not_added:absent).add(key);
+  }
   for (const m of normalized.matchAll(/(?<![가-힣])([가-힣]+(?:\s*[,·/]\s*[가-힣]+)*)\s*(무\s*첨가|미\s*함유|무\s*함유|불검출|프리|제로|0\s*%|없음)(?!(?:이|가|은|는)?\s*아(?:니|닌|님|닙))/gu)) {
     const names=m[1].split(/[,·/]/u);
     for (const raw of names) {
@@ -107,10 +116,14 @@ function korean_claims(text:string,country:Country) {
   }
   return {absent,not_added};
 }
+function allergen_free(text:string) {
+  const t=clean(text).replace(/\b(?:not|pas)\s+(?:allergens?[- ]free|sans allerg[èe]nes?)\b/g,'');
+  return /\b(?:allergens?[- ]free|free (?:of|from) (?:all )?allergens?|no allergens?|sans allerg[èe]nes?)\b|(?:알레르기\s*(?:유발\s*)?(?:물질|성분)|알레르겐)\s*(?:없음|미함유|프리)(?!\s*아(?:니|닌|님|닙))/u.test(t);
+}
 export function allergen_statement_errors(summary:Pick<AllergenSummary,'direct'|'cross'>, country:Country, rows:readonly Row[]):string[] {
   const errors = new Set<string>();
   const visible = rows.filter(r=>Object.hasOwn(titles,r.key) && r.text.trim())
-    .map(r=>({...r,ko:korean_claims(r.text,country)}));
+    .map(r=>({...r,ko:korean_claims(r.text,country),all_free:allergen_free(r.text)}));
   const inspected=new Set<string>();
   function inspect(name:string, group:AllergenGroup, present:boolean|null) {
     if(inspected.has(name))return;
@@ -120,13 +133,13 @@ export function allergen_statement_errors(summary:Pick<AllergenSummary,'direct'|
     for(const r of visible){
       const ingredient = r.key==='ingredients';
       const modes = new Set([...terms].flatMap(term=>spans(r.text,term).map(hit=>mode_at(r.text,hit,ingredient))));
-      const absent = r.ko.absent.has(name) || modes.has('negative') || broad[group]?.some(term=>spans(r.text,term).some(hit=>mode_at(r.text,hit,ingredient)==='negative'));
+      const absent = r.all_free || r.ko.absent.has(name) || modes.has('negative') || broad[group]?.some(term=>spans(r.text,term).some(hit=>mode_at(r.text,hit,ingredient)==='negative'));
       if(present===null){
         if(absent)negative_row=titles[r.key];
         if(modes.has('direct') || modes.has('cross'))positive_row=titles[r.key];
         continue;
       }
-      if (present && r.ko.not_added.has(name))
+      if (present && (r.ko.not_added.has(name)||modes.has('not_added')))
         errors.add(titles[r.key]+'의 알레르기 표시 모순 · '+name+' 직접 함유와 무첨가 문구를 대조하세요.');
       if(ingredient && present && modes.has('direct') && !absent) continue;
       if(ingredient && present && modes.size && [...modes].every(m=>m==='other')){

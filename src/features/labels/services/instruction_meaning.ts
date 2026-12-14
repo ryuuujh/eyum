@@ -31,6 +31,34 @@ function lid_steps(s: string) {
   return steps.join('/');
 }
 
+const microwave = /전자\s*레인지|전자\s*렌지|\bmicrowave(?:d|s)?\b(?![- ]safe)|\bmicro[- ‐‑]?ondes?\b/;
+const conventional = /오븐|\boven\b|\bfour (?:traditionnel|classique|conventionnel|prechauffe)\b|\bau four\b/;
+const heating = /가열|데우|데워|돌리|돌려|\b(?:heat|reheat|cook|microwave|(?:re)?chauffe[zr]|cuire|cuisson)\b/;
+const waiting = /기다|뜸을? 들|방치|\b(?:wait|leave to stand|let (?:it )?(?:sit|stand|rest)|attende[zr]|attendre|laisse[zr] reposer|patiente[zr])\b/;
+const discarded = /버리|버려|폐기|\b(?:discard|throw away|throw out|dispose of|jete[zr]|jette[zr]|eliminez|eliminer)\b/;
+const added_ingredients:[string,RegExp][]=[
+  ['우유',/우유|유제품|분유|\b(?:milk|lait|dairy)\b/],
+  ['달걀',/계란|달걀|난황|난백|\b(?:eggs?|oeufs?|œufs?)\b/],
+  ['대두',/대두|두유|간장|\b(?:soy|soya|soybeans?|soja)\b/],
+  ['땅콩',/땅콩|\b(?:peanuts?|arachides?|cacahuetes?)\b/],
+  ['밀',/밀가루|소맥|\b(?:wheat|ble)\b/],
+  ['버터',/버터|\b(?:butter|beurre)\b/],
+  ['치즈',/치즈|\b(?:cheese|fromage)\b/],
+];
+// 전자레인지 자체를 뜻하는 말과 가열 동작을 한 단계로 묶는다. 같은 단계의
+// "chauffez au micro-ondes", "microwave oven", "heat covered"는 중복 동작이 아니다.
+function actions(text:string) {
+  const clean=text.replace(/\bmicrowave oven\b/g,'microwave').replace(/\bfour (?:a |au )?micro[- ‐‑]?ondes?\b/g,'micro-ondes')
+    .replace(/\bmicrowave[- ]safe\b/g,'');
+  const heat=new RegExp(heating.source+'|'+microwave.source);
+  const actions:string[]=[];
+  const event=new RegExp('('+waiting.source+')|('+heat.source+')|'+lid_action.source,'g');
+  for(const m of clean.matchAll(event)){
+    const act=m[1]?'wait':m[2]?'heat':m[3]?'open':'close';
+    if(act!==actions.at(-1))actions.push(act);
+  }
+  return {steps:actions.join('/'),oven:conventional.test(clean),heat:heat.test(clean),wait:waiting.test(clean)};
+}
 function cooking_problems(source: string, target: string) {
   const errors: string[] = [];
   if (boiling.test(source) && !boiling.test(target)) errors.push('끓는 물 사용 지시 누락 또는 변경');
@@ -38,6 +66,16 @@ function cooking_problems(source: string, target: string) {
   if (hot.test(source) && !hot.test(target) && !boiling.test(target)) errors.push('뜨거운 물 사용 지시 누락 또는 변경');
   const lids = lid_steps(source);
   if (lids && lids !== lid_steps(target)) errors.push('뚜껑을 덮거나 여는 지시의 순서·횟수 변경');
+  const a=actions(source), b=actions(target);
+  if(a.heat&&!b.heat || a.wait!==b.wait || a.heat&&a.wait&&a.steps!==b.steps)
+    errors.push('가열·대기 동작 누락 또는 순서 변경');
+  // 동작과 출력이 보존된 "chauffer à 700 W" 형태의 축약은 유지한다.
+  const generic_watts=heating.test(target)&&/\d\s*(?:w|watts?)\b/.test(target)&&!/\b(?:stove|hob|pan|poele|casserole|plaque)\b/.test(target);
+  if(microwave.test(source)&&!microwave.test(target)&&!generic_watts||a.oven!==b.oven)
+    errors.push('전자레인지·오븐 조리 기기 변경');
+  if(lids&&a.heat&&a.steps!==b.steps)errors.push('뚜껑 조작과 가열 시점 대조 필요');
+  for(const [name,term] of added_ingredients)if(!term.test(source)&&term.test(target))
+    errors.push('원문에 없는 조리 원료 추가 · '+name);
 
   // 문장이나 목록을 합쳐도 시간 지시 사이에서 일어나는 분말 투입과 혼합은 유지되어야 한다.
   const from = source.split(duration), to = target.split(duration);
@@ -45,7 +83,8 @@ function cooking_problems(source: string, target: string) {
   if (from.length === to.length) {
     for (const [i, step] of from.entries()) {
       const part = from.length > 1 ? (i === 0 ? '첫 시간 표시 전 ' : i + '번째 시간 표시 후 ') : '';
-      if (add_powder(step) && !add_powder(to[i]))
+      if (add_powder(step) && (!add_powder(to[i]) || to[i].split(/[.;!\n]/).some(s=>powder.test(s)&&discarded.test(s)&&
+        !/\b(?:packet|sachet|wrapper|bag|emballage)\b/.test(s))))
         errors.push(part + '분말 투입 단계 누락 또는 순서 변경');
       if (mix.test(step) && !mix.test(to[i])) errors.push(part + '섞는 단계 누락 또는 순서 변경');
     }

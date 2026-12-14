@@ -1,5 +1,7 @@
 import type { review_nutrition } from './nutrition_review';
 import type { SgNutrient } from './sg_nutrients';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { energy_gap, composition_errors } from './nutrition_integrity.ts';
 
 const valid = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 // 검토용 표시 정밀도: 소수 경계에서 이진 부동소수점 오차를 완화한다.
@@ -60,6 +62,7 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   // 이전 검토 자료 중 unrounded가 없는 형식만 기존 기준량을 사용한다. 개별 결측값은 채우지 않는다.
   const fr = country === 'fr', v = result.unrounded ?? result.per100g;
   const reasons = [...result.reasons];
+  reasons.push(...composition_errors(v,result.basis==='100g'));
   if (result.differences.length) reasons.push('API 전달값과 독립 재계산값 확인 필요');
   const fiber = v.fiber_g;
   // 식이섬유를 뺀 탄수화물(두 나라 공통 정의)
@@ -84,9 +87,15 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   const ok = (x: number | null): x is number => usable && valid(x);
   const show = (key: string, x: number | null, unit = 'g') => !ok(x) ? null : fr ? eu_format(key, x) : `${fmt(x, unit === 'mg' ? 0 : 1)} ${unit}`;
   const e = usable ? nutrition_energy(country, result) : null;
+  const gap=energy_gap(v.kcal,e?.kcal,result.basis);
+  if(gap?.blocked){
+    reasons.push(gap.text);
+    label_held_reasons.push(gap.text);
+  }
   // SG는 HPB 가이드 그림 1에 따라 kcal 뒤 괄호에 kJ를 쓴다.
   const energy_value = !e ? null : fr ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : `${fmt(e.kcal, 0)} kcal (${fmt(e.kj, 0)} kJ)`;
-  const energy: NutritionRow = { key: 'energy', name: fr ? 'Énergie' : 'Energy', ko: '열량', value: energy_value };
+  // 큰 차이가 있는 두 수치는 검토 화면에만 나란히 표시한다. 라벨·검토 파일에는 잘못된 열량이 남지 않게 한다.
+  const energy: NutritionRow = { key: 'energy', name: fr ? 'Énergie' : 'Energy', ko: '열량', value: gap?.blocked ? null : energy_value };
   const rows: NutritionRow[] = fr
     ? [energy, { key: 'fat_g', name: 'Matières grasses', ko: '지방', value: show('fat_g', v.fat_g) }, { key: 'sat_fat_g', name: 'dont acides gras saturés', ko: '포화지방', value: show('sat_fat_g', v.sat_fat_g), sub: true },
        { key: 'carb_g', name: 'Glucides', ko: '탄수화물(식이섬유 제외)', value: show('carb_g', carb_net) }, { key: 'sugar_g', name: 'dont sucres', ko: '당류', value: show('sugar_g', v.sugar_g), sub: true },

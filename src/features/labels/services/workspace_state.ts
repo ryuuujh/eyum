@@ -1,6 +1,8 @@
 import type { LabelDraft, LabelCountry, LabelPack } from './label_generator';
 import type { ProductionInput, Entry, Party, LocalParty } from './label_output';
 import type { MappedProduct } from '../adapters/product_api';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { recheck_country_inputs } from './source_refresh.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -76,11 +78,7 @@ export function with_product_terms(input:ProductionInput,product:MappedProduct):
    delete input.output_checks;
    delete input.check_context;
  }
- if (input.country_answers && input.country_answers_source !== JSON.stringify(product.source)) {
-   input={...input};
-   delete input.country_answers;
-   delete input.country_answers_source;
- }
+ if(input.country_answers)input=recheck_country_inputs(input,JSON.stringify(product.source));
  // 제품 관리 값이 달라진 저장본에서는 과거 분석 수치를 새 배합에 적용하지 않는다.
  if (input.organic_acid_g !== undefined && input.organic_acid_source !== JSON.stringify(product.source)) {
    input={...input};
@@ -237,6 +235,8 @@ export function carry_production(from:ProductionInput,pack:LabelPack):Production
  const copy=structuredClone(without_expiry_override(from));
  // 국가별 추가 확인에는 1회 제공량·식사 대용 구분·포장 표시의 실제 문구가 포함된다.
  delete copy.country_answers;
+ delete copy.source_recheck;
+ delete copy.previous_source_notes;
  delete copy.country_answers_source;
  // 12/10(검토 4): 제품의 생산분·날짜는 이어받아도 "제품 포장에 LOT 식별 표시가 인쇄되어 있음" 확인은 포장마다 실물이 달라 이어받지 않는다(새 포장에서 새로 확인).
  delete copy.lot_alternative;
@@ -299,5 +299,5 @@ export function edit_review(draft:LabelDraft) {
 // 생산분 식별자가 달라지면 이전 생산분의 확인값을 재사용하지 않는다.
 export function change_batch(input:ProductionInput,batch_id:string):ProductionInput {
  return batch_id===input.batch_id?input:{...without_expiry_override(input),batch_id,manufactured_at:empty_entry(),expiry_at:empty_entry(),expiry_manual:false,lot:empty_entry(),date_type:null,
-   country_answers:undefined,country_answers_source:undefined};
+   country_answers:undefined,country_answers_source:undefined,source_recheck:undefined,previous_source_notes:undefined};
 }

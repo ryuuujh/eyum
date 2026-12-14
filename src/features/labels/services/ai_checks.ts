@@ -30,7 +30,11 @@ function source_direction(s: string): 'down' | 'up' | null {
   return down && !up ? 'down' : up && !down ? 'up' : null;
 }
 function target_direction(s: string): 'down' | 'up' | null {
-  const t = s.replace(/(?:below zero|en dessous de zéro|au-dessous de zéro|sous zéro)/gi, ' ');
+  const t = s.replace(/(?:below zero|en dessous de zéro|au-dessous de zéro|sous zéro)/gi, ' ')
+    .replace(/\b(?:no|not) (?:more|higher|warmer) than\b|\bnot above\b|<=?|=</gi,' at most ')
+    .replace(/\b(?:no|not) (?:less|lower|colder) than\b|\bnot below\b|>=?/gi,' at least ')
+    .replace(/\b(?:less|lower|colder) than\b|moins de /gi,' below ')
+    .replace(/\b(?:more|higher|warmer) than\b|plus de /gi,' above ');
   const down = /\b(?:or below|or less|or lower|and below|below|under|at most|maximum|max\.|not (?:more|higher|warmer) than|not (?:exceed|above))\b|ou moins|ou inférieure?|inférieure?|au plus|maximum|max\.|en dessous|au-dessous|≤/i.test(t);
   const up = /\b(?:or above|or higher|or more|and above|above|over|at least|minimum|not (?:less|lower|colder) than)\b|ou plus|ou supérieure?|supérieure?|au moins|minimum|au-dessus|≥/i.test(t);
   return down && !up ? 'down' : up && !down ? 'up' : null;
@@ -39,10 +43,12 @@ function target_direction(s: string): 'down' | 'up' | null {
 // 원문: 이하·이상 = 경계값 포함, 미만·초과 = 경계값 제외. 번역문: or below·or less·at most·≤·ou moins·au plus·inférieure ou égale 등 = 포함,
 // below·under·less than·above·over·more than·<·>·en dessous de·au-dessous de·inférieure à·moins de 등 = 제외.
 // 원문이 모두 포함(또는 모두 제외)인데 번역문에 반대 쪽 표현이 있으면 확인 필요로 둔다. 원문에 두 종류가 섞여 있으면 판정하지 않는다.
-const inclusive_target = /\b(?:or below|or less|or lower|and below|or above|or more|or higher|and above|at most|at least|no (?:more|less|higher|lower|warmer|colder) than|not (?:more|less|higher|lower|warmer|colder) than|not (?:exceeding|exceed|above|below))\b|\bmaximum\b|\bminimum\b|\bmax\.?(?=\s|$)|\bmin\.?(?=\s|$)|≤|≥|=<|>=|ou moins|ou plus|ou inférieure?s?|ou supérieure?s?|au plus|au moins|au maximum|au minimum|inférieure?s? ou égale?s?|supérieure?s? ou égale?s?|ne dépassant pas|sans dépasser/gi;
+const inclusive_target = /\b(?:or below|or less|or lower|and below|or above|or more|or higher|and above|at most|at least|no (?:more|less|higher|lower|warmer|colder) than|not (?:more|less|higher|lower|warmer|colder) than|not (?:exceeding|exceed|above|below))\b|\bmaximum\b|\bminimum\b|\bmax\.?(?=\s|$)|\bmin\.?(?=\s|$)|≤|≥|=<|<=|>=|ou moins|ou plus|ou inférieure?s?|ou supérieure?s?|au plus|au moins|au maximum|au minimum|inférieure?s? ou égale?s?|supérieure?s? ou égale?s?|ne dépassant pas|sans dépasser/gi;
 const exclusive_target = /\b(?:below|under|less than|lower than|colder than|above|over|more than|higher than|warmer than)\b|[<>]|en dessous de|au-dessous de|au-dessus de|inférieure?s? à|supérieure?s? à|moins de|plus de/gi;
 export function boundary_problems(source: string, target: string): string[] {
-  const si = (source.match(/이하|이상/g) ?? []).length, se = (source.match(/미만|초과/g) ?? []).length;
+  const original=source.replace(/(?:below zero|en dessous de zéro|au-dessous de zéro|sous zéro)/gi,' ');
+  const si = (source.match(/이하|이상/g) ?? []).length + (original.match(inclusive_target)??[]).length;
+  const se = (source.match(/미만|초과/g) ?? []).length + (original.replace(inclusive_target,' ').match(exclusive_target)??[]).length;
   if (!si === !se) return [];
   // 영하를 뜻하는 below zero 등은 경계가 아니라 부호다. 포함 표현을 먼저 지워야 "inférieure ou égale"의 "inférieure"가 제외로 세지지 않는다.
   const t = target.replace(/(?:below zero|en dessous de zéro|au-dessous de zéro|sous zéro)/gi, ' ');
@@ -56,7 +62,7 @@ export function temperature_problems(source: string, target: string): string[] {
   if (temp_marker.test(source) || temp_marker.test(target)) {
     if (JSON.stringify(negative_numbers(source)) !== JSON.stringify(negative_numbers(target))) out.push('온도 부호 변경(영하·영상)');
     if (is_fahrenheit(source) !== is_fahrenheit(target)) out.push('온도 단위 변경');
-    const sd = source_direction(source), td = target_direction(target);
+    const sd = source_direction(source) ?? target_direction(source), td = target_direction(target);
     if (sd !== td) out.push(sd && td ? '이상·이하 의미 변경' : sd ? '이상·이하 의미 누락' : '원문에 없는 이상·이하 추가');
     else if (sd) out.push(...boundary_problems(source, target));
   }
@@ -125,7 +131,8 @@ function numbers_of(text: string): number[] {
 }
 // 번역문에 원문에 없던 보관 조건이 생기면 항상 문제. 조건 낱말이 있으면 낱말-온도-이상·이하 짝이 원문과 같은지 대조한다(냉장 2°C·냉동 −18°C가 바뀐 경우, 이하↔이상이 바뀐 경우).
 export function storage_condition_problems(source: string, target: string): string[] {
-  const src = new Set(conditions_of(source, condition_source).map(c => c.cond));
+  const table = /[가-힣]/.test(source) ? condition_source : condition_target;
+  const src = new Set(conditions_of(source, table).map(c => c.cond));
   if (!src.size) return [];
   const tgt = new Set(conditions_of(target, condition_target).map(c => c.cond));
   const extra = [...tgt].filter(c => !src.has(c)), missing = [...src].filter(c => !tgt.has(c));
@@ -137,7 +144,7 @@ export function storage_condition_problems(source: string, target: string): stri
     if (!tolerated) return ['보관 조건(냉동·냉장·실온) 낱말이 번역문에서 빠졌거나 바뀜(조건이 둘 이상이거나 온도만으로 조건을 알 수 없음)'];
   }
   if (!tgt.size) return [];
-  return condition_pairs(source, condition_source).join('|') === condition_pairs(target, condition_target).join('|') ? [] : ['냉장·냉동 등 보관 조건과 온도(이상·이하 포함)의 대응이 원문과 다름'];
+  return condition_pairs(source, table).join('|') === condition_pairs(target, condition_target).join('|') ? [] : ['냉장·냉동 등 보관 조건과 온도(이상·이하 포함)의 대응이 원문과 다름'];
 }
 
 // ───── R: 원문에 없는 부정 의미 추가 ─────

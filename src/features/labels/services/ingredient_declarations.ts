@@ -51,6 +51,7 @@ function references(product:MappedProduct,country:LabelCountry){
   function visit(list:Ingredient[]){
     list.forEach(item=>{
       const aliases=ingredient_names(item.name,country);
+      aliases.push(item.name);
       if(item.name_en&&country==='sg')aliases.push(item.name_en);
       for(const name of new Set(aliases.map(fold)))if(name)items.push({item,name});
       visit(item.children??[]);
@@ -92,27 +93,29 @@ function name_quantities(line:string,registered:Item[],multi:boolean):Message[]{
 export function ingredient_declarations(country:LabelCountry,product:MappedProduct,rows:readonly Row[]){
   const errors:string[]=[],reviews:{row:string;label:string}[]=[];
   const text=(key:string)=>rows.find(r=>r.key===key)?.text??'';
-  const origin=text('origin'),name=text('product_name');
-  if(!origin&&!name)return {errors,reviews};
+  const origin=text('origin'),name=text('product_name'),packaging=text('packaging_claims');
+  if(!origin&&!name&&!packaging)return {errors,reviews};
   const place=typeof product.manufacturing_country==='string'?product.manufacturing_country.trim():'';
   const made=country_code_exact(place)??(/^[A-Z]{2}$/.test(place)?place:null);
-  const registered=origin||/[%％]/.test(name)?references(product,country):[];
+  const registered=packaging
+    ?references(product,country).concat(references(product,country==='fr'?'sg':'fr')).filter((r,i,a)=>a.findIndex(x=>x.name===r.name&&x.item===r.item)===i)
+    :origin||/[%％]/.test(name)?references(product,country):[];
   const reported=new Set<string>();
-  for(const [row,value] of [['origin',origin],['product_name',name]]){
+  for(const [row,value] of [['origin',origin],['product_name',name],['packaging_claims',packaging]]){
     for(const part of value.normalize('NFKC').split(/[\n;]|[,.](?!\d)/)){
-      const line=fold(part);
+      const line=fold(part).replace(/^(?:제조국|제조지|제조 국가)\s*[:：]?\s*/,'made in ');
       if(!line)continue;
       const manufacture=line.match(/\b(?:made in|manufactured in|produced in|(?:fabrique|produit) (?:en|au|aux))\s+(.+)$/);
       const location=manufacture&&country_code_exact(manufacture[1]);
       if(location&&made&&location!==made)
         errors.push('표시한 제조국('+part.trim()+')이 제품 관리 제조국('+product.manufacturing_country+')과 다릅니다.');
-      if(row==='product_name'&&line.includes('%')){
+      if(row!=='origin'&&line.includes('%')){
         for(const m of name_quantities(line,registered,product.components.length>1)){
-          if(m.error)errors.push('식품명 · '+m.error);
+          if(m.error)errors.push((row==='product_name'?'식품명':'기존 포장')+' · '+m.error);
           if(m.review)reviews.push({row,label:m.review});
         }
       }
-      if(row!=='origin')continue;
+      if(row==='product_name')continue;
       const body=line.replace(/^(?:(?:country of )?origin of (?:the )?|origine (?:du |de (?:la )?|de l'|des )|le |la |les |l')/,'');
       const key=registered.find(({name})=>body.startsWith(name)&&/^(?:\s*[:(]| (?:from|origin|de|en provenance de|provient de|d'origine)\b)/.test(body.slice(name.length)));
       if(!key){

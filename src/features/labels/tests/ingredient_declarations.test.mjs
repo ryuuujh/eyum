@@ -103,4 +103,23 @@ for(const country of ['sg','fr']){
     assert.match(reopened.errors.join(),/함량/);
     assert.match(reopened.errors.join(),/원산지 줄/);
   });
+  test(country+' 기존 포장과 수기 잔존 문구도 함량·제조국·원료 원산지를 비교한다',()=>{
+    const p=input();
+    const inspect=(registered,manual='',hidden=false)=>{
+      p.source.claims=registered;
+      const input={country_answers:{packaging_claims:manual,packaging_review:{registered_removed:hidden,reference:'가상 시안'} }};
+      const x={country,pack:'unit',product:p,rows:[{key:'ingredients',text:line()}],input,
+        nutrients:{basis:'100g',unrounded:{},reasons:[],differences:[]}};
+      for(const c of country_review(x).checks)input.country_answers=confirm_country_check(country_review(x),c.id,true);
+      return country_review(JSON.parse(JSON.stringify(x))).errors.join();
+    };
+    for(const [tag,issue] of [['Rice 95%',/함량/],['쌀 95%',/함량/],['150 % de riz',/함량/],['Rice: Japan',/원산지/],['Riz : Japon',/원산지/],
+      ['Made in France',/제조국/],['Fabriqué en France',/제조국/]]){
+      assert.match(inspect(tag),issue,tag);
+      assert.match(inspect('',tag),issue,tag);
+      assert.equal(inspect(tag,'',true),'');
+      assert.match(inspect(tag,tag,true),issue);
+    }
+    assert.equal(inspect(rice+' 72%',rice+': '+thai),'');
+  });
 }

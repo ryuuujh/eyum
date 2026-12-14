@@ -31,6 +31,8 @@ import { nutrition_evidence, reference_rounding_checks, type NutritionEvidence }
 // @ts-expect-error -- Node 직접 실행용 확장자
 import { packaging_evidence, type PackagingReview } from './packaging_evidence.ts';
 // @ts-expect-error -- Node 직접 실행용 확장자
+import { composition_errors } from './nutrition_integrity.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
 import { ingredient_sources, type IngredientReferences } from './ingredient_sources.ts';
 
 export type CountryAnswers = {
@@ -58,7 +60,8 @@ export function country_review({country, pack, product, rows, nutrients, input, 
   const packaging=packaging_evidence(country,product,rows,packaging_claims,saved?.packaging_review);
   const statements=packaging.statements;
   const proof=nutrition_evidence(saved?.nutrition_evidence);
-  const nutrition=nutrition_claims(country,statements,nutrients,facts);
+  const cooking=product.source.fields?.find(f=>f.key==='product.cooking_en'&&f.usable&&f.status==='confirmed')?.raw;
+  const nutrition=nutrition_claims(country,statements,nutrients,facts,typeof cooking==='string'?cooking:'');
   const food=food_law(country,product,rows,pack);
   const description=food_description(country,product,rows.find(r=>r.key==='product_name')?.text);
   const ingredients=ingredient_law(country,product,statements);
@@ -83,15 +86,17 @@ export function country_review({country, pack, product, rows, nutrients, input, 
   if(packaging.visible.trim())conflicts.push(...allergen_statement_errors(summary,country==='fr'?'sg':'fr',
     [{key:'packaging_claims',text:packaging.visible}]));
   const errors=[...new Set([...safety,...description.errors,...sources.errors,...translation.errors,...(nutrients.reference_errors??[]),...assay.errors,...sg,
+    ...composition_errors(nutrients.unrounded??{},nutrients.basis==='100g'),
     ...packaging.errors,...nutrition.errors,...food.errors,...ingredients.errors,...conflicts,...conditions.errors])];
   // 각 저장본의 원자료는 with_product_terms에서 비교한다. DB JSON 키 순서와 무관하게 배열로 기록한다.
   const choices=Object.entries(input.output_checks??{}).filter(([id,on])=>on===true&&/^(?:sg_(?:date_|nip_|claim_)|fr_date_)/.test(id))
     .map(([id])=>id).sort();
-  const production_scope=assay.signature.length||conditions.manual_date||proof.signature.some(Boolean)||packaging.needs_reference
+  const production_scope=assay.signature.length||conditions.manual_date||proof.signature.some(Boolean)||packaging.needs_reference||nutrition.prep.active||nutrition.need_document
     ?[input.batch_id,input.lot?.value,input.manufactured_at?.value,input.expiry_at?.value]:null;
   const scope=JSON.stringify([evidence_revision,country,pack,product.source.item_id,
     rows.filter(r=>!['production_date','expiry_date','lot'].includes(r.key)).map(r=>[r.key,r.title,r.text]),
     facts.type,facts.low_energy_type,facts.serving,facts.daily,nutrients.basis,nutrition.comparisons,
+    nutrition.prep.signature,facts.energy_document,nutrition.gap?.registered,nutrition.gap?.calculated,
     choices,conditions.beverage,assay.signature,production_scope,packaging_claims,sources.signature,packaging.signature,proof.signature,
     nutrients.reference_rows?.map(r=>[r.key,r.basis,r.printed,r.calculated,r.selected]),
     checks.map(c=>[c.id,c.label,c.basis])]);

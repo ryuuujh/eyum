@@ -9,6 +9,7 @@ const same_quantity_and_unit = (a: unknown, b: unknown) =>
 const describe = (value: unknown) => value == null || value === '' ? '빈칸' : String(value).slice(0, 120);
 const field_labels = new Map([...COMPONENT_FIELDS, ...PRODUCT_FIELDS, ...EXPORT_FIELDS].map(({ key, label }) => [key, label]));
 const extra_labels: Record<string, string> = {
+  ingredient_percentages: '원재료 표시 함량',
   amount: '구성품 양', quantity: '개수', material: '재질', separable: '분리 여부',
   kcal: '열량', sodium_mg: '나트륨', carb_g: '탄수화물', sugar_g: '당류', fat_g: '지방',
   sat_fat_g: '포화지방', trans_fat_g: '트랜스지방', cholesterol_mg: '콜레스테롤', protein_g: '단백질', fiber_g: '식이섬유',

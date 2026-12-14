@@ -24,6 +24,14 @@ export function row_source_changed(saved_original: DraftRow, fresh: DraftRow): b
   return source_of(saved_original) !== fresh.text || fill_of(saved_original) !== fill_of(fresh);
 }
 
+// 다른 줄의 원문과 서명은 그대로 유지해야 아직 해결하지 않은 충돌을 다음 렌더에서도 찾을 수 있다.
+export function accept_source_row(stored:LabelDraft, review:SourceReview, key:string):LabelDraft {
+  if(stored.key!==review.original.key)return stored;
+  const next=review.original.rows.find(row=>row.key===key);
+  if(!next)return stored;
+  return {...stored,rows:stored.rows.map(row=>row.key===key?next:row)};
+}
+
 // saved_original: 저장 당시 자동 초안 / saved_current: 저장본(직접 수정 포함) / fresh_pure: 지금 원자료로 채운 초안(번역 결과 없음) / fresh_auto: 지금의 자동 초안(번역 결과 포함)
 // loaded_edits: 저장본을 연 순간 "직접 고친 줄"의 문구(줄 키 → 문구). 이 문구에서 바뀌지 않았으면 아직 다시 확인하지 않은 줄이다. 기준이 없으면(저장본이 아니라 이번 화면에서 고친 초안) 보수적으로 모두 다시 확인할 줄로 본다.
 export function reconcile_source(

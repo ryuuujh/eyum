@@ -10,6 +10,8 @@ import { organic_wording, gluten_free_claim } from './output_checks.ts';
 import { allergen_term } from './allergen_terms.ts';
 // @ts-expect-error -- Node 직접 실행용 확장자
 import { missing_reference } from './evidence_reference.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { ingredient_declarations } from './ingredient_declarations.ts';
 
 export type PackagingReview = { registered_removed?: boolean; reference?: string };
 type Rows = readonly {key:string; text:string; title?:string}[];
@@ -26,7 +28,7 @@ function animal_sources(items: Ingredient[]): string[] {
   });
 }
 
-const clean = (s:string)=>s.normalize('NFKC').replace(/[\u00ad\u200b\ufeff]/g,'').toLowerCase();
+const clean = (s:string)=>s.replace(/[™®]/g,' ').normalize('NFKC').replace(/[\u00ad\u200b\ufeff]/g,'').toLowerCase();
 const vegan_wording = (s:string) => /(?<!\p{L})v[ée]g(?:ane?|[ée]talien(?:ne)?)s?(?!\p{L})|비건/u.test(
   s.replace(/\b(?:non|not|pas)[\s-]+v[ée]g(?:ane?|[ée]talien(?:ne)?)s?\b|비건(?: ?제품)?(?:이|은)? ?아(?:니|님|닌|닙)/gu,''));
 const organic_label = (s:string) => organic_wording(s.replace(/\b(?:non|not|pas)[\s-]+(?:organic|bio(?:logiques?)?)\b|유기농(?: ?제품)?(?:이|은)? ?아(?:니|님|닌|닙)/gu,''));
@@ -46,6 +48,11 @@ export function packaging_evidence(country:LabelCountry, product:MappedProduct, 
   const basis=fr?'EU 1169/2011 제7·36조':'싱가포르 식품규정 9';
   const url=fr?eurlex_html(eu_doc.eu_1169_consolidated)+'#art_7':source_urls.sg_food_regulations+'?ProvIds=pr9-';
   const check=(id:string,title:string,label:string)=>checks.push({id,title,label,basis,url,row:'product_name'});
+  if(visible){
+    const declarations=ingredient_declarations(country,product,[{key:'packaging_claims',text:visible}]);
+    errors.push(...declarations.errors);
+    declarations.reviews.forEach((r,i)=>check('packaging_origin_'+i,'기존 포장 원산지·함량 대조',r.label));
+  }
   if (registered_removed) check('registered_removed','기존 표시 삭제·가림',
     '실제 수출 포장에서 등록된 문구와 로고를 제거하거나 가렸으며 필수 표시를 가리지 않았습니다. 남는 문구는 모두 다시 입력했습니다.');
   const front=statements.filter(r=>r.key==='product_name'||r.key==='packaging_claims').map(r=>clean(r.text));
@@ -75,7 +82,8 @@ export function packaging_evidence(country:LabelCountry, product:MappedProduct, 
       :'유기농 표현에 해당하는 인증서와 적용 대상, 유효기간 및 해당 인증제도의 인정 요건을 대조했습니다.',
     basis:fr?'EU 2018/848 제30·32조':'싱가포르 식품규정 9B(5)',
     url:fr?eurlex_html(eu_doc.eu_2018_848_consolidated)+'#art_30':source_urls.sg_food_regulations+'?ProvIds=pr9B-'});
-  const absence=free_from.test(clean(visible))||gluten_free_claim([visible]);
+  const absence=free_from.test(clean(visible))||gluten_free_claim([visible])||
+    /\b(?:aucune?|not present|not contain|ne contient pas)\b|불포함|(?:함유|포함|첨가|사용|들어\s*있|들어가)(?:하|되)?지\s*않|유발\s*물질\s*없음/iu.test(visible);
   if (absence) check('absence_source','포장 미함유·무첨가 등 표시 근거',
     '각 표시가 미함유와 무첨가 중 어느 주장인지 구분했습니다. 해당 원료, 교차접촉·시험 자료와 표시 조건을 대조하고 인증 로고는 사용 근거를 확인했습니다.');
   const needs_reference=registered_removed||vegan||organic||absence;

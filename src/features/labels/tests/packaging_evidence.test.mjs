@@ -122,6 +122,23 @@ for(const country of ['sg','fr']){
       if(country==='sg')assert.match(r.errors.join(),/강조 문구와 영양정보 선택 불일치/,claim);
     }
   });
+  test(country+' 직접 함유와 다국어 포장 부정·무첨가 표현은 근거를 입력해도 모순을 보류',()=>{
+    const src=product(null);
+    for(const t of ['대두를 함유하지 않습니다','대두가 들어있지 않습니다','대두 불포함','대두가 없습니다','Soy is not present',
+      'Ne contient aucun soja','Aucun soja','No added soy','Sans ajout de soja','Allergen free','Sans allergènes',
+      '대두가 함유되어 있지 않습니다','Soy not included','Soy-free™']){
+      const r=confirm_all(review(country,src,t,{reference:'검토표 7'}));
+      assert.match(r.errors.join(),/알레르기 표시 모순/,t);
+    }
+    for(const t of ['대두를 함유하고 있습니다','Soy is present','Contient du soja','Not soy free','Not allergen free']){
+      assert.doesNotMatch(country_review(review(country,src,t)).errors.join(),/알레르기 표시 모순/,t);
+    }
+  });
+  test(country+' 상표 기호가 비건·유기농 문구를 가리지 않는다',()=>{
+    assert.match(country_review(review(country,product('VEGAN™','있음'))).errors.join(),/비건.*충돌/);
+    assert.ok(country_review(review(country,product('ORGANIC™'))).checks.some(c=>c.id==='organic_source'));
+    assert.equal(packaging_evidence(country,product('NON-VEGAN™','있음'),[],'').needs_reference,false);
+  });
   test(country+' 남아 있는 유기농 표현은 인증 근거와 대조하고 유기산은 제외한다',()=>{
     const x=review(country,product(null),'Organic');
     assert.match(country_review(x).errors.join(),/대조 근거/);
@@ -136,6 +153,10 @@ for(const country of ['sg','fr']){
 }
 
 test('포장 여러 줄에 조리법·영양 강조가 함께 있어도 강조 조건을 각각 검사한다',()=>{
+  for(const [term,id] of [['저당','low_sugar'],['고단백','high_protein'],['고단백질','high_protein']]){
+    assert.ok(find_claims(claim_parts(packing(term)).direct).has(id));
+    assert.equal(find_claims(claim_parts(packing(term+' 제품이 아닙니다')).direct).has(id),false);
+  }
   for(const claim of ['LOW·CAL','LOW • CAL','Mix with hot water\nLOW CAL','Mix with hot water\nLOW\nCAL','Servir avec du lait\nLOW CAL']){
     const r=claim_parts(packing(claim));
     assert.ok(find_claims(r.direct).has('low_energy'),claim);

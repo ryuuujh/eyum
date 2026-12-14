@@ -41,6 +41,12 @@
 
 ### 2026-12-14 대조 이력
 
+r5에서는 조리 방법, 미함유 문구와 기존 포장까지 원문 대조 범위를 넓혔다. [SFA 표시 가이드 36쪽](https://www.sfa.gov.sg/docs/default-source/food-manufacturing-and-storage/a-guide-to-food-labelling-and-advertisements.pdf#page=36)은 잘못된 취급으로 안전성이나 적합성이 손상되는 경우의 필수 지시와 선택적인 조리 안내를 구분한다. [EU 1169/2011 제22조·부속서 VIII](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A02011R1169-20250401#page=17)의 원료 함량 표시 적용 여부와 예외는 실제 식품명, 포장과 함께 확인한다. 새 입력값은 이미 표시된 원료의 함량과 분모다. 공유 구성품은 다른 완제품에도 연결될 수 있어 제품마다 동일한 기준이 적용되는지 확인한다.
+
+영양 강조는 [EU 1924/2006 제5조 제3항](https://eur-lex.europa.eu/eli/reg/2006/1924/oj/eng/pdf#page=7)과 [집행위 영양 강조 조건](https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en)을 따른다. 프랑스에서는 제조사 지시대로 섭취할 고형식에 물만 더하고 영양소 손실 없이 한 포장을 모두 섭취하는 경우에 한해 조리 후 실측 중량으로 강조 판단용 수치를 환산한다. 그 밖의 조제 방식은 별도 확인한다. 판매 상태의 영양표는 유지한다. 싱가포르 일반 식품의 강조 판단은 판매 상태 자료를 쓰며, 개별 제품의 조제 후 표시 조건은 [HPB 안내서 3.2절](https://isomer-user-content.by.gov.sg/484/52300722-8fa4-41aa-a3b3-4bed2258b59c/a-guide-to-nutrition-labelling-for-food-products-%28aug24%29-%283%29.pdf#page=5)과 제품별 요건을 대조한다.
+
+등록 열량과 영양소 환산값의 차이가 같은 100 g 또는 100 mL 기준에서 20 kcal와 등록값의 12%를 모두 넘으면 원자료 검토를 위해 보류한다. 이 수치는 제품 관리와 맞춘 내부 검토 기준이며 법정 허용 오차로 사용할 수 없다. 0과 양수의 모순, 강조 판정 역전은 크기와 무관하게 재검토한다. 입력한 증빙의 진위와 최종 표시의 적합성은 담당자가 확인한다.
+
 초기 대조판 r1에서 두 나라의 필수 표시와 강조 조건을 연결했다. r2에서 아래 표의 항목을 추가 대조했다. 버전은 앱의 판정 기준을 가리킨다. 원문 개정 여부와 담당자의 법령 검토는 따로 확인한다.
 
 r4에서는 조리·보관 동작, 구성품명, 원료별 표시 함량·기준과 원산지를 등록 정보와 비교한다. 동의어와 문맥을 모두 판별하지 못하므로 담당자가 원문과 최종 번역을 함께 검토한다. 기존 포장에 남는 비건·미함유 문구는 원료와 공급자 자료에 대조하고 유기농 표시의 법적 조건은 [EU 2018/848 제30·32조](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32018R0848)와 [싱가포르 식품규정 제9B조](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr9B-)에서 확인한다. 문구를 가리는 경우에도 변경 판본과 필수 표시의 가시성을 별도 확인한다.

@@ -48,9 +48,11 @@ export function claim_text(rows: readonly ClaimRow[]) {
 const low_energy_en=/\b(?:(?:low|light|lite)(?: in)? (?:energy|k?cal(?:orie)?s?)|lowk?cal(?:orie)?s?|lo cal)\b/;
 const low_energy_fr=/\b(?:(?:faible|bas|basse) (?:valeur|apport|teneur) (?:energetique|calorique)|(?:faible(?: teneur)?|pauvre) en (?:calories?|energie)|(?:peu de|basses?) calories?|(?:peu |hypo)caloriques?)\b/;
 const low_energy_ko=/(?<![가-힣])(?:초?저|낮은) ?(?:열량|칼로리)|(?:열량이?|칼로리가?) ?낮(?:은|다|아요|습니다)/;
+const low_sugar_ko=/(?<![가-힣])(?:저 ?당(?:류)?(?!권|자|잡|상)|당류?가? ?낮(?:은|다|아요|습니다))/;
+const high_protein_ko=/(?<![가-힣])(?:고 ?단백(?:질)?|단백질(?:이)? ?(?:풍부|가득))/;
 const patterns = {
   free_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) sugars?(?! added)|sugars? ?free|free (?:of|from) sugars?|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?sucres?(?! ajoute))\b|(?<![가-힣])(?:무 ?설탕|무 ?당류|(?:설탕|당류) ?(?:제로|무 ?함유)|제로 ?(?:설탕|슈가|당류))(?! ?첨가)/,
-  low_sugar: /\b(?:(?:low|lite|light)(?: in)? sugars?|(?:faible teneur|pauvre) en sucres?)\b/,
+  low_sugar: new RegExp(low_sugar_ko.source+'|'+/\b(?:(?:low|lite|light)(?: in)? sugars?|(?:faible(?: teneur)?|pauvre) en sucres?)\b/.source),
   added_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) (?:added sugars?|sugars? added)|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?(?:sucres? ajoutes?|ajout de sucres?))\b|(?<![가-힣])(?:무 ?가당|(?:설탕|당류) ?무 ?첨가|무 ?(?:설탕|당류) ?첨가)/,
   unsweetened: /\bunsweetened\b/,
   free_sodium: /\b(?:(?:no|zero) (?:sodium|salt)(?! added)|(?:sodium|salt) free|free of (?:salt|sodium)|sans (?:sel|sodium)(?! ajoute))\b/,
@@ -66,7 +68,7 @@ const patterns = {
   added_trans: /\b(?:(?:no|without) added trans fats?|no trans fats? added)\b/,
   free_fat: /\b(?:(?:no|zero|free of) fats?|(?<!saturated )(?<!trans )fat free|sans (?:matieres? grasses?|graisses?)(?! sature)|0 ?% (?:de )?(?:matieres? grasses?|mg))\b/,
   low_fat: /\b(?:(?:low|light|lite)(?: in)? fat|(?:faible teneur|pauvre) en (?:matieres? grasses?|graisses?)(?! sature))\b/,
-  high_protein: /\b(?:(?:high(?: in)?|rich in|(?:good|excellent) source of) protein|riche en proteines?|hyperproteine)\b/,
+  high_protein: new RegExp(high_protein_ko.source+'|'+/\b(?:(?:high(?: in)?|rich in|(?:good|excellent) source of) protein|riche en proteines?|hyperproteine)\b/.source),
   source_protein: /\b(?:(?:source of|contains) protein|source de proteines?)\b/,
   low_energy: new RegExp([low_energy_en,low_energy_fr,low_energy_ko].map(p=>p.source).join('|')),
   free_energy: /\b(?:(?:calorie|energy) free|(?:no|zero|sans) (?:k?cal(?:orie)?s?|energy)|sans apport energetique|(?<![.,])0(?:[.,]0+)? ?k?cal(?:orie)?s?)\b|(?<![가-힣])(?:무|제로) ?(?:열량|칼로리)/,
@@ -86,7 +88,7 @@ export type Claim = keyof typeof patterns;
 const claim_start=Object.values(patterns).map(p=>p.source).join('|');
 const context_start=new RegExp(
   '\\b(?:serve with(?:out)?|add to|mix with|prepare with(?:out)?|servir avec|servir sans|ajouter|melanger avec|ne contient pas)\\b'+
-  '|(?:'+low_energy_ko.source+')(?: ?(?:식품|제품))?(?:이|가|은|는)? ?아(?:니|닌|닙|님|닐)'+
+  '|(?:'+[low_energy_ko,low_sugar_ko,high_protein_ko].map(p=>p.source).join('|')+')(?: ?(?:식품|제품))?(?:이|가|은|는)? ?아(?:니|닌|닙|님|닐)'+
   '|(?:무 ?(?:가당|설탕|당류|열량|칼로리)|(?:설탕|당류) ?(?:제로|무 ?(?:함유|첨가)))(?: ?(?:식품|제품))?(?:이|가|은|는)? ?아(?:니|닌|닙|님|닐)'+
   '|\\b(?:not|isn t|aren t|n est pas|pas) (?:a |an |un |une )?(?=(?:'+claim_start+'))'
 );

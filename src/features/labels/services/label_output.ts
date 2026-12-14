@@ -12,6 +12,8 @@ import { is_iso_country } from './country_codes.ts';
 import { party_field_problem } from './production_safety.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { expiry_discrepancy } from './workspace_state.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { recheck_country_inputs } from './source_refresh.ts';
 // 실제 출력과 검토용 출력은 동일한 스냅샷을 이용한다. 이 단계에서는 인쇄 승인하지 않는다.
 export type OutputModel = {
   schema_version: 1; draft: LabelDraft; review: DraftReview;
@@ -99,6 +101,8 @@ export type ProductionInput = {
  output_checks?: Partial<Record<OutputCheckId, boolean>>;
  check_context?: CheckContext; // 화면 전용. 복원할 때 저장 당시 원자료·문구에서 만든다.
  country_answers?: CountryAnswers;
+ source_recheck?: boolean; // 제품 변경 전 수기로 입력한 표시와 근거가 남아 있는 상태
+ previous_source_notes?: string[]; // 계산에 쓰지 않는 이전 조제 조건·분석값
  country_answers_source?: string; // 저장 시 원자료 중복을 피하고, 복원 시 생산분의 source_signature를 사용한다.
  // 분석자료에서 확인한 완제품 기준량당 총량. 생산분 저장 시 기존 source_signature를 함께 사용한다.
  organic_acid_g?: string;
@@ -153,7 +157,7 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
 }
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
- const snapshot=structuredClone(input);
+ const snapshot=structuredClone(input.country_answers_source===undefined?input:recheck_country_inputs(input,JSON.stringify(product.source)));
  if(snapshot.expiry_override_source!==undefined&&snapshot.expiry_override_source!==JSON.stringify(product.source)){
   delete snapshot.expiry_override;
   snapshot.expiry_at={value:'',confirmed:false};
@@ -162,7 +166,6 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  delete snapshot.expiry_override_source;
  if(snapshot.check_context && snapshot.check_context.source!==JSON.stringify(product.source)) delete snapshot.output_checks;
  delete snapshot.check_context;
- if (snapshot.country_answers_source !== undefined && snapshot.country_answers_source !== JSON.stringify(product.source)) delete snapshot.country_answers;
  delete snapshot.country_answers_source;
  if (snapshot.organic_acid_source !== undefined && snapshot.organic_acid_source !== JSON.stringify(product.source)) delete snapshot.organic_acid_g;
  delete snapshot.organic_acid_source;

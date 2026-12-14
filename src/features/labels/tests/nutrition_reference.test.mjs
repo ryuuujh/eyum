@@ -40,6 +40,68 @@ function product({amount=100, unit='g', sugar_g=.4, servings=1, serving_desc=nul
 
 const response=options=>to_shared(product(options),{for:'라벨'});
 const review=data=>review_nutrition(map_product(validate_product(data)));
+
+// 등록 kcal·포장·시험성적서가 같더라도 실제 라벨 산식과 거리가 큰 경우를 재현한다.
+function verify_energy(country,kcal=80,override={},instructions='',facts={},name=''){
+  const detail=product({values:{kcal}});
+  Object.assign(detail.components[0].nutrition,{kcal,carb_g:20,protein_g:0,fat_g:0,...override});
+  const p=map_product(validate_product(to_shared(detail,{for:'라벨'})));
+  const n=review_nutrition(p);
+  const rows=[{key:'product_name',text:name||'Sample'}];
+  if(instructions)rows.push({key:'instructions',text:instructions});
+  const data={country,product:p,pack:'unit',rows,nutrients:n,input:{
+    output_checks:{sg_nip_duty_yes:true,sg_claim_basic:true},
+    country_answers:{assay:{kcal:String(kcal)},facts:{low_energy_type:'other',...facts}}}};
+  const initial=country_review(data);
+  for(const c of initial.checks)data.input.country_answers=confirm_country_check(country_review(data),c.id,true);
+  return {initial,data,final:country_review(JSON.parse(JSON.stringify(data))),panel:review_nutrition_label(n,country,'unit')};
+}
+for(const c of ['sg','fr']){
+  test(c+' 표시·성적서가 같아도 잘못된 열량과 물리적으로 모순된 영양소는 보류',()=>{
+    const bad=verify_energy(c,250,{carb_g:4,protein_g:2,fat_g:1},'',{energy_document:'가상 근거'},'Low cal');
+    assert.equal(bad.panel.display_ready,false);
+    assert.equal(bad.panel.rows[0].value,null);
+    assert.match(bad.panel.label_held_reasons.join(),/250.*33/);
+    assert.match(bad.final.errors.join(),/250.*33/);
+    assert.deepEqual(bad.final.nutrition.comparisons,[]);
+    assert.match(verify_energy(c,0).final.errors.join(),/등록 열량/);
+    assert.match(verify_energy(c,80,{carb_g:95,protein_g:13,fat_g:2}).final.errors.join(),/110 g/);
+    assert.match(verify_energy(c,80,{fat_g:2,sat_fat_g:1.9,trans_fat_g:1.9}).final.errors.join(),/포화지방·트랜스지방/);
+  });
+  test(c+' 같은 표시 반올림에도 강조 판정이 바뀌면 차단하고 작은 산식 차이는 자료 대조',()=>{
+    const limit=c==='fr'?40:50;
+    assert.match(verify_energy(c,limit+0.1,{carb_g:limit/4},'',{},'LOW CAL').final.errors.join(),/판정이 달라/);
+    assert.deepEqual(verify_energy(c,80.3).final.problems,[]);
+    assert.match(verify_energy(c,83).final.errors.join(),/산식을 입력/);
+    const ok=verify_energy(c,83,{},'',{energy_document:'산식 대조서 A'});
+    assert.deepEqual(ok.final.problems,[]);
+    ok.data.input.country_answers.facts.energy_document='산식 대조서 B';
+    assert.deepEqual(country_review(ok.data).checked,[]);
+  });
+}
+test('조리 후 물만 추가한 고형식의 강조값은 실측과 근거가 있어야 변하며 영양표는 판매 상태 유지',()=>{
+  const directions='Mélanger avec 150 ml d’eau.';
+  const water={state:'water',prepared_g:'250',instructions:directions,document:'가상 실측서 B'};
+  const check=(preparation,c='fr',text=directions)=>verify_energy(c,80,{},text,{preparation},'Low cal');
+  for(const p of [undefined,{...water,prepared_g:'90'},{...water,prepared_g:''},{...water,document:'미확인'},{...water,instructions:''},{...water,state:'unchanged'}]){
+    const r=check(p).final;
+    assert.ok(r.nutrition.prep.errors.length);
+    assert.deepEqual(r.nutrition.comparisons,[]);
+  }
+  const ok=check(water);
+  const excessive=check({...water,prepared_g:'2500'}).final;
+  assert.match(excessive.nutrition.prep.errors.join(),/용기 무게/);
+  assert.deepEqual(excessive.nutrition.comparisons,[]);
+  assert.deepEqual(ok.final.problems,[]);
+  assert.match(ok.final.nutrition.comparisons.join(),/32 kcal.*136 kJ/);
+  assert.match(ok.panel.rows[0].value,/340 kJ.*80 kcal/);
+  ok.data.input.country_answers.facts.preparation.prepared_g='240';
+  assert.deepEqual(country_review(ok.data).checked,[]);
+  assert.ok(check(water,'fr',directions+' Égoutter.').final.nutrition.prep.errors.length);
+  assert.ok(check(water,'fr',directions+' Ajouter du lait.').final.nutrition.prep.errors.length);
+  assert.ok(check(water,'sg').final.nutrition.prep.errors.length);
+  assert.match(check({...water,state:'sold'},'sg').final.errors.join(),/80 kcal.*50 kcal/);
+});
 const claim=(n,name,facts,instructions='')=>nutrition_claims('sg',[
   {key:'product_name',text:name},{key:'instructions',text:instructions},
 ],n,facts);
@@ -125,7 +187,9 @@ test('표시 문구의 제공량·권장섭취량과 수기 입력을 대조하�
     assert.ok(!r.comparisons.some(c=>c.includes('g/일')));
   }
   assert.deepEqual(claim(n,'High in protein',{daily:'100'},'Recommended daily intake: 100 g.').errors,[]);
-  assert.deepEqual(claim(n,'Sugar-free',meal,'Serving size: 25 g. Mix with 100 mL of water.').errors,[]);
+  const prep='Serving size: 25 g. Mix with 100 mL of water.';
+  assert.match(claim(n,'Sugar-free',meal,prep).errors.join(),/조제 상태/);
+  assert.deepEqual(claim(n,'Sugar-free',{...meal,preparation:{state:'sold',instructions:prep,document:'가상 판매 기준서'}},prep).errors,[]);
 });
 
 test('포장당 횟수와 1회 제공량을 대조하고 비정형 원문은 외부로 넘기지 않는다',()=>{

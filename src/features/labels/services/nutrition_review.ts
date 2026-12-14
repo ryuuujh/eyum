@@ -3,6 +3,8 @@ import type { MappedProduct } from '../adapters/product_api';
 import { component_refs } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { nutrition_reference, type NutritionEvidence, type ReferenceRow } from './nutrition_reference.ts';
+// @ts-expect-error -- Node 직접 실행용 확장자
+import { composition_errors } from './nutrition_integrity.ts';
 
 const keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
 type Nutrient = typeof keys[number];
@@ -163,6 +165,10 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   const alcohol_on = volume ? {} : alcohol, spirit = alcohol_total_g(product, alcohol_on);
   const alcohol_g = spirit.used.length ? round((spirit.grams / weight) * 100, 4) : null;
   const reference=nutrition_reference(product.source,total,unrounded,weight,volume?'mL':'g',evidence);
+  for(const [i,c] of product.components.entries()){
+    if(c.nutrition)for(const error of composition_errors(c.nutrition.values,mass))
+      reference.reference_errors.push(labels[i].label+' · '+error);
+  }
   reasons.push(...reference.reference_errors);
   return { source_signature:JSON.stringify(product.source), total, per100g, unrounded, basis, ...acid, ...reference, weight_g: volume ? null : weight, volume_ml: volume ? weight : null, energy_kj_estimate, energy_kj_supplied, salt_g_reference, alcohol_g, alcohol_used: spirit.used, energy_unknown: energy_unknown_ingredients(product, alcohol_on), reasons, differences, display_ready: false as const };
 }

@@ -60,7 +60,7 @@ function changes(source:string, target:string, warning:boolean) {
   const numbers=(s:string)=>[...s.normalize('NFKC').matchAll(/\d+(?:[.,]\d+)?/g)]
     .map(m=>Number(m[0].replace(',','.'))).sort((a,b)=>a-b).join('|');
   if (!problems.length && numbers(source)!==numbers(target)) problems.push('숫자 변경');
-  if (/[가-힣]/.test(source)) problems.push(...temperature_problems(source,target));
+  problems.push(...temperature_problems(source,target));
   problems.push(...safety_word_problems(source,target,warning));
   if (has_source_negation(source) && !has_target_negation(target)) problems.push('금지·부정 표현 누락');
   else problems.push(...negation_clause_problems(source,target));

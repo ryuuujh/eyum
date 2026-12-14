@@ -6,6 +6,7 @@ import type { PackagingPart, ProductDetail } from './data';
 import { COMPONENT_FIELDS, COMPOSITE_FIELDS, EXPORT_FIELDS, PRODUCT_FIELDS, is_rice_cake, type FieldDef } from './fields';
 import { extra_nutrient_valid, nutrient_label, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
 import { normalize_hs6 } from './hs_format';
+import { percentage_problems, stored_percentages, with_percentages, type PercentageInputs } from './ingredient_percentages';
 
 // 12/13 채채: 영어로 저장된 추가 성분명도 화면에서는 한국어로 (아는 이름만, 저장하면 한국어로 남음)
 // 영어 · 한국어 이름으로 같은 성분이 두 줄이고 수치 · 단위 · 기준 · 출처까지 같으면 한 줄로 보인다.
@@ -240,6 +241,7 @@ export type CompForm = {
   nutrition_replaced?: boolean;
   library_revision?: string;
   ingredients: string;                          // 한 줄에 원료 하나: 이름(원산지) · INS 330 · 산도조절제
+  ingredient_percentages?: PercentageInputs;
   allergen_checks?: Record<string, AllergenEntry>;   // 원재료 줄마다 알레르기 (12/9 라벨 요청). key: allergen_key(상위 원료 이름, 원료 이름)
   nutrition: Record<keyof Nutrition, string>;
 };
@@ -643,6 +645,7 @@ export function to_form(d: ProductDetail | null): ProductForm {
         animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
         unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
         ingredients: ingredients_text((d?.ingredients ?? []).filter((i) => i.component_id === c.id)),
+        ingredient_percentages: stored_percentages((d?.ingredients ?? []).filter(i => i.component_id === c.id)),
         allergen_checks: allergen_checks_of((d?.ingredients ?? []).filter((i) => i.component_id === c.id), d?.statuses ?? []),
         nutrition: pc.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(pc.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
       };
@@ -742,6 +745,10 @@ export function form_issues(f: ProductForm): FormIssue[] {
     const issue = (field: string, message: string) => e.push({ message, tab: 'comps', field, component_id: c.id });
     if (!c.name.trim()) issue('name', `구성품 ${i + 1}의 이름 입력`);
     const label = c.name || `구성품 ${i + 1}`;
+    if (c.ingredient_percentages && Object.keys(c.ingredient_percentages).length) {
+      for (const problem of percentage_problems(parse_ingredients(c.ingredients, c.id, []), c.ingredient_percentages))
+        issue('ingredients', label + ' · ' + problem);
+    }
     const extras = c.extra_nutrition ?? [];
     if (extras.length > 50 || extras.some((row) => !extra_nutrient_valid(row))
       || new Set(extras.map(({ name }) => nutrient_name_key(name))).size !== extras.length) {
@@ -855,7 +862,8 @@ export function to_rows(f: ProductForm, before: ProductDetail | null, today = ne
   const allergen_rows: SaveRows['statuses'] = [];
   const ingredients = f.comps.flatMap((c) => {
     const prev = base?.ingredients.filter((i) => i.component_id === c.id) ?? [];
-    const list = prev.length && c.ingredients.trim() === ingredients_text(prev).trim() ? prev : parse_ingredients(c.ingredients, c.id, prev);
+    const parsed = prev.length && c.ingredients.trim() === ingredients_text(prev).trim() ? prev : parse_ingredients(c.ingredients, c.id, prev);
+    const list = with_percentages(parsed, c.ingredient_percentages ?? stored_percentages(prev));
     // 12/9 라벨 요청: 원재료 줄마다 알레르기 + 확인 상태. 원재료 행은 저장마다 지웠다 다시 넣어(상태 줄도 같이 지워짐) 줄마다 상태를 다시 보낸다.
     // 입력칸이 없는 줄(자료에서 새로 읽은 줄 등)은 같은 자리 · 같은 이름의 저장된 원재료 값을 이어받는다
     const stored = base ? allergen_checks_of(prev, base.statuses) : {};
@@ -977,6 +985,7 @@ export function comp_from_library(l: { component: Component; nutrition: Nutritio
     animal_ingredient_detail: s(c.animal_ingredient_detail), steamed: c.steamed ?? '미확인', cross_contact: s(c.cross_contact),
     unit_weight_g: s(c.unit_weight_g), nutrition_source: s(c.nutrition_source), stored_nutrition_basis: c.nutrition_basis,
     ingredients: ingredients_text(l.ingredients),
+    ingredient_percentages: stored_percentages(l.ingredients),
     allergen_checks: allergen_checks_of(l.ingredients, l.statuses ?? []),
     nutrition: l.nutrition ? (Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, s(l.nutrition![k])])) as CompForm['nutrition']) : empty_nut(),
   };
