@@ -12,7 +12,11 @@ export const IMAGE_PAGE_COVERAGE = 0.15;
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { check_masks, find_leftovers, restore_masks, sanitize, sanitize_table } from '@/lib/sanitize';
-import { extra_nutrient_valid, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
+import { extra_nutrient_valid, nutrient_label, nutrient_name_key, type ExtraNutrient } from './extra_nutrition';
+import { ko_original_of } from './ko_text';
+
+const KO_ORIGINAL_KEY: Record<string, 'cooking' | 'caution'> = { cooking_en: 'cooking', caution_en: 'caution' };
+const same_text = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 import { normalize_hs6 } from './hs_format';
 import { similar_name, strip_unclear } from './word_check';
 import { docx_text } from '@/features/certificates/coa_extract_server';
@@ -80,12 +84,14 @@ const SYSTEM = `너는 식품 수출 서류 담당자를 돕는다. 제조사 �
 - 제품 하나가 여러 구성품으로 되어 있으면(예: 떡 100 g × 2, 소스 25 g) 구성품마다 양을 "100 g × 2"처럼 적는다.
 - mentioned_products에는 완제품 이름만 적는다. 완제품 안에 든 떡 · 파우더 · 소스 같은 구성품 이름은 넣지 않는다.`;
 
-export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean }[];
+export type Catalog = { id: string; key: string; scope: string; label: string; current: string | null; internal?: boolean; hidden?: boolean; original?: string | null }[];
 
 export function catalog_for(d: ProductDetail, scope?: FormTab[]): Catalog {
   // 단가 같은 내부 칸도 묻되, 지금 값은 AI에 보여 주지 않는다. AI는 가린 표시([금액1])만 적을 수 있다
   const items = build_detail_view(d).info.flatMap((s) => s.items);
-  const list: Omit<Catalog[number], 'id'>[] = items.map((t) => ({ key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai }));
+  const list: Omit<Catalog[number], 'id'>[] = items.map((t) => ({ key: t.key, scope: t.scope, label: t.def.label, current: t.value, internal: t.def.internal, hidden: t.def.hide_from_ai,
+    // 12/13: 한국어로 바꿔 저장한 조리방법 · 주의 문구는 영어 원문도 같이 둔다 (같은 영어 자료를 다시 읽어도 '바뀜'으로 보지 않게)
+    ...(KO_ORIGINAL_KEY[t.key.split(':')[2]] && t.key.startsWith('product:') ? { original: ko_original_of(d.product, KO_ORIGINAL_KEY[t.key.split(':')[2]]) } : {}) }));
   // 12/1: 제품명 · 구성품 양 · 영양성분 숫자도 묻는다 (새 등록을 자료 올리기부터 시작할 수 있게)
   const pname = d.product.name_ko && d.product.name_ko !== '새 제품' ? d.product.name_ko : null;
   list.unshift({ key: `product:${d.product.id}:name_ko`, scope: pname ?? '제품', label: '제품명 (한글)', current: pname });
@@ -355,7 +361,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
     const amount = token && c.key.endsWith(':unit_price') ? masks[token]?.trim() : undefined;
     const original_price = amount && /^\s*(?:USD|EUR|KRW|SGD|US\$|[$€₩])?\s*\d[\d,.]*\s*(?:USD|EUR|KRW|SGD|원|달러|유로)?\s*$/i.test(amount)
       ? amount : undefined;
-    if (!v || (v === c.current && !keep_same_value(c.key) && !original_price) || out.some((x) => x.key === c.key)) continue;
+    if (!v || ((v === c.current || (!!c.original && same_text(v, c.original))) && !keep_same_value(c.key) && !original_price) || out.some((x) => x.key === c.key)) continue;
     // 단가만 확인 화면에서 실제 자료 값과 비교할 수 있도록 원본 금액 토큰의 값만 남긴다.
     const ev = original_price ? `자료 원문 단가: ${original_price}` : f.evidence;
     out.push({ key: c.key, scope: c.scope, label: c.label, current: c.current, value: v, answer: '', evidence: ev.slice(0, 80), restored: val.restored.length > 0 || undefined });
@@ -397,7 +403,7 @@ export function to_changes(r: ExtractResult, catalog: Catalog, masks: Record<str
           || numbers[0][2].toLowerCase().replace(/^(?:μg|mcg)$/, 'µg') !== row.unit) continue;
         const key = `component:${id}:additional_nutrition.${nutrient_name_key(row.name)}`;
         if (out.some((item) => item.key === key)) continue;
-        out.push({ key, scope, label: `${row.name} (추가 영양성분)`, current: null, value: `${row.value} ${row.unit} (${row.basis}당)`,
+        out.push({ key, scope, label: `${nutrient_label(row.name)} (추가 영양성분)`, current: null, value: `${row.value} ${row.unit} (${row.basis}당)`,
           evidence: evidence.slice(0, 140), answer: '', extra_nutrient: row });
       }
       for (const change of out.filter((item) => /^component:[^:]+:nutrition\./.test(item.key))) {

@@ -110,7 +110,9 @@ test('규칙 3: 한국어 뜻은 지금 원문에서 만든 것만 (원문이 �
     assert.equal(needs_ko_fill(p), true, now);
   }
   // 원문이 한국어면 번역 없이 그대로 (AI 표시 없음), 비어 있으면 없음
-  assert.deepEqual(ko_text_of({ cooking_en: '물을 붓고 끓임', caution_en: null, ko_texts: saved }, 'cooking'), { from: '물을 붓고 끓임', text: '물을 붓고 끓임', ai: false });
+  // 12/13: 본래 칸이 번역한 한국어와 같으면 저장된 줄을 그대로 둔다 (from = 영어 원문 보관). 다른 한국어면 그 글이 원문
+  assert.equal(ko_text_of({ cooking_en: '물을 붓고 끓임', caution_en: null, ko_texts: saved }, 'cooking')?.text, '물을 붓고 끓임');
+  assert.deepEqual(ko_text_of({ cooking_en: '물을 붓고 3분 끓임', caution_en: null, ko_texts: saved }, 'cooking'), { from: '물을 붓고 3분 끓임', text: '물을 붓고 3분 끓임', ai: false });
   assert.equal(ko_text_of({ cooking_en: '', caution_en: null, ko_texts: saved }, 'cooking'), null);
   assert.equal(ko_text_of({ cooking_en: null, caution_en: 'Keep frozen', ko_texts: saved }, 'caution'), null);
 });

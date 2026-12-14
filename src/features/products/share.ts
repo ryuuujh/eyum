@@ -8,7 +8,7 @@ import { build_detail_view } from './view';
 import { calc_nutrition, type NutritionResult } from './nutrition';
 import { COMPONENT_FIELDS, EXPORT_FIELDS, is_rice_cake, type UseTab } from './fields';
 import { FOOD_DOC_KEYS, type DocKey } from './doc_keys';
-import { ko_text_of } from './ko_text';
+import { ko_original_of, ko_text_of } from './ko_text';
 
 export type SharedField = {
   key: string;                 // 'product.name_en' · 'component.<구성품 ID>.ingredients' · 'export.hs6' (구성품 칸 key는 이름이 아니라 구성품 ID. 같은 이름 구성품을 구별하려고 12/4부터 ID 사용)
@@ -98,12 +98,17 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
       const scope: SharedField['scope'] = entity === 'component' ? 'component' : export_keys.has(field) ? 'export' : 'product';
       let value = t.value;
       if (external && comp && field === 'manufacturer_name' && comp.manufacturer_public !== true) value = null;
+      // 12/13: 제품 관리는 한국어로 저장하지만 다른 탭에는 전과 같이 원문(영어면 영어)을 value로, 한국어를 value_ko로 준다
+      const ko_key = scope === 'product' && value != null ? KO_FIELD_KEY[field] : undefined;
+      const original = ko_key ? ko_original_of(d.product, ko_key) : null;
+      const raw = original != null && original !== value ? original : t.raw;
+      if (original != null) value = original;
       const reason = (t.row?.wait_reason ?? null) as WaitReason | null;
       fields.push({
         key: comp ? `component.${id}.${field}` : `${scope}.${field}`,
         scope, ...(comp ? { component_id: id } : {}), component: comp?.name ?? null, field, doc_key: comp ? null : FOOD_DOC_KEYS[field] ?? null, label: t.def.label, value,
         ...(scope === 'product' && field in KO_FIELD_KEY ? { value_ko: value == null ? null : ko_text_of(d.product, KO_FIELD_KEY[field])?.text ?? null } : {}),
-        raw: value == null ? null : t.raw,
+        raw: value == null ? null : raw,
         status: t.status, status_label: STATUS_LABEL[t.status],
         usable: t.status === 'confirmed' || t.status === 'not_applicable',
         wait_reason: reason, wait_label: reason ? WAIT_REASON_LABEL[reason] : null,
