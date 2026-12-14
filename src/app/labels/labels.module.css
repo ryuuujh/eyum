@@ -697,3 +697,8 @@ button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { b
   .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a), .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > .btn_fill { grid-row: 2; position: sticky; top: 50px; z-index: 7; margin-bottom: 12px; }
   .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-row: 3; }
 }
+
+/* 12/14 37차: 휴대폰 폭에서 [내보내기] 메뉴가 화면 왼쪽 밖으로 나가던 것 → 단추 왼쪽에 맞춰 엶 */
+@media (max-width: 800px) {
+  .menu_wrap > .menu { right: auto; left: 0; }
+}

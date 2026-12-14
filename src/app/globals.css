@@ -1321,3 +1321,9 @@ h1, h2, p {
 .title_tip[data-above] { transform: translate(-50%, -100%); }
 @keyframes title_tip_in { from { opacity: 0; } to { opacity: 1; } }
 @media print { .title_tip { display: none; } }
+
+/* 12/14 37차: 상자 안 설명 풍선(role=tooltip)은 마우스를 올린 동안 원래 자리 대신 화면 맨 위 층 풍선(.title_tip)으로 띄움 — 스크롤 상자에 잘리거나 옆 카드 뒤로 숨지 않게 */
+[data-tip-lifted] > [role="tooltip"]:not(.title_tip) { display: none !important; }
+.title_tip[data-list] { display: grid; gap: 4px; white-space: normal; }
+.title_tip[data-list] > span { position: relative; padding-left: 10px; }
+.title_tip[data-list] > span::before { content: ""; position: absolute; left: 0; top: .7em; width: 4px; height: 4px; border-radius: 50%; background: #9aa19d; }

@@ -137,20 +137,29 @@ function Basis({ text }: { text: string }) {
 // 2026-12-12(담당자 요청):
 // 예시·추가 설명(note)은 접어 두고, 설명 마지막 줄 끝 [+]를 누르면 아래에 펼친다(다시 누르면 [−]로 접힘). 체크 상자 라벨 안이라 눌러도 체크는 바뀌지 않는다.
 // 12/14 30차(채채: '검토용'에 마우스를 1초 올려야 이유가 보임 → 눌러서 바로 보기). 이유 목록을 작은 창으로, 바깥 클릭·Esc로 닫힘
+// 12/14 37차(채채: 창이 다른 상자 뒤로 숨음): 미리보기 카드가 스크롤 상자라 창이 카드 밖으로 못 나가 잘렸음 → 단추 자리를 재서 화면 기준(fixed)으로 띄우고, 스크롤하면 닫는다.
 function ReviewTag({ reasons }: { reasons: string[] }) {
-  const [open, set_open] = useState(false);
+  const [open, set_open] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
-    const down = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) set_open(false); };
-    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') set_open(false); };
+    const down = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) set_open(null); };
+    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') set_open(null); };
+    const scroll = () => set_open(null);
     document.addEventListener('mousedown', down);
     document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+    window.addEventListener('scroll', scroll, true);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); window.removeEventListener('scroll', scroll, true); };
   }, [open]);
+  const toggle = (event: MouseEvent<HTMLButtonElement>) => {
+    if (open) { set_open(null); return; }
+    const r = event.currentTarget.getBoundingClientRect();
+    const up = r.bottom + 240 > window.innerHeight && r.top > 240;   // 화면 아래쪽이면 위로 연다
+    set_open({ ...(up ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }), right: Math.min(Math.max(8, window.innerWidth - r.right), Math.max(8, window.innerWidth - 8 - Math.min(340, window.innerWidth - 16))) });   // 창(최대 340px)이 화면 왼쪽 밖으로 나가지 않게
+  };
   return <span ref={ref} className={styles.review_tag_wrap}>
-    <button type="button" className={styles.sheet_review_tag} lang="ko" aria-expanded={open} aria-label="검토용 표시 이유 보기" onClick={() => set_open(v => !v)}>검토용</button>
-    {open && <span role="dialog" aria-label="검토용 표시 이유" lang="ko" className={styles.review_tag_pop}>
+    <button type="button" className={styles.sheet_review_tag} lang="ko" aria-expanded={Boolean(open)} aria-label="검토용 표시 이유 보기" onClick={toggle}>검토용</button>
+    {open && <span role="dialog" aria-label="검토용 표시 이유" lang="ko" className={styles.review_tag_pop} style={{ position: 'fixed', top: open.top ?? 'auto', bottom: open.bottom ?? 'auto', right: open.right, left: 'auto', maxWidth: 'min(340px, calc(100vw - 16px))' }}>
       <strong>검토용으로 표시된 이유</strong>
       {reasons.length ? <span className={styles.review_tag_list}>{reasons.map(r => <span key={r}>{r}</span>)}</span> : <span>국가별 기준 검증 전</span>}
     </span>}
