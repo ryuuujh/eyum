@@ -39,9 +39,22 @@
 - `gluten_free_claim`은 [EU 828/2014 부속서](https://eur-lex.europa.eu/eli/reg_impl/2014/828/oj) 또는 SG 250B를 확인한다. 판매 상태의 20 mg/kg 이하 조건 외에 곡류 가공과 귀리 오염 방지 등 개별 요건을 검토한다.
 - `fr_quick_frozen`은 [89/108/EEC 제8조](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A31989L0108)와 부속서 VI를 확인한다. 냉동 보관 정보만으로 급속냉동 공정을 확정하지 않는다.
 
+### 2026-12-14 대조 이력
+
+초기 대조판 r1에서 두 나라의 필수 표시와 강조 조건을 연결했다. r2에서 아래 항목을 추가 대조했다. r1과 r2는 앱의 판정 기준 버전이다. 원문 개정 여부와 담당자의 법령 검토는 따로 확인한다.
+
+| 적용 범위 | 원문과 검토 방식 |
+| --- | --- |
+| 양국 무첨가 | [EU 1924/2006의 강조 조건](https://food.ec.europa.eu/food-safety/labelling-and-nutrition/nutrition-and-health-claims/nutrition-claims_en)과 [HPB 부록 I](https://www.hpb.gov.sg/docs/default-source/pdf/a-guide-to-nutrition-labelling-for-food-products-june-2024.pdf?sfvrsn=94443e91_2#page=30)에 따라 첨가 당류·소금과 등록된 하위 원료도 비교한다. SG의 무가당은 감미료·당알코올을 추가 검토한다. 다른 식품의 감미 목적, 공정과 자연 유래 당류 안내는 담당자가 검토한다. |
+| FR 해동 판매·보관 | [EU 1169/2011 부속서 VI A 2항](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A02011R1169-20250401#page=43)에서 해동 판매의 명칭과 제외 조건을 확인한다. [제24·25조](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=CELEX%3A02011R1169-20250401#page=18)와 부속서 X에 따라 보관 방법과 기한의 근거를 대조한다. 냉장 여부만으로 기한 종류를 정하지 않는다. |
+| SG 기한·식용 유지 | [식품규정 10](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr10-)과 [제2부속표](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=Sc2-)에 해당하는 냉장 가공품 등에서 일반 기한 크기를 선택하면 검토한다. [79(2)](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr79-)의 대상은 완제품 식용 유지다. 원료에 기름이 있다는 이유만으로 적용하지 않는다. |
+| SG 포장 음료 | [184A](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr184A-)의 정의·제외, 184B의 적용 대상과 [184C](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr184C-)의 영양표, [184D](https://sso.agc.gov.sg/SL/SFA1973-RG1?ProvIds=pr184D-)의 표시 조건을 구분한다. 대상 음료는 당류·포화지방을 요구하는 보수적인 양식을 사용하며 조제 기준, 등급과 앞면 표시는 담당자가 확인한다. |
+
+화면에서 선택하는 추가 검토와 원문 링크는 출력 대상에서 제외한다. 제조일이나 기간이 없어 기한을 계산하지 못한 경우, 시험성적서를 직접 입력한 경우의 생산분별 재확인은 앱의 운영 기준이다. 입력한 분석값과 계산값의 차이 자체를 법 위반으로 판정하지 않는다.
+
 ### 검토 화면과 변경 검토 범위
 
-근거 요약은 FR 21건, SG 9건이다. 한 조항을 여러 항목에 사용할 수 있다. 출력 전 선택지는 조건부 확인을 합쳐 FR 15개, SG 27개다. 법령 변경 검토에는 [영양·건강 강조](nutrition_claims.md), [식품명·원산지와 사업자](food_law.md), [알레르기·글루텐 저감과 첨가물](ingredient_law.md)의 고정 제목과 근거를 세 묶음으로 더해 FR 18개, SG 30개를 연결한다. 새 확인란의 제품별 수치나 개인 입력은 법령 변경 검토에 보내지 않는다. 이 개수는 감시 중인 원문 수나 법령 충족률을 뜻하지 않는다.
+근거 요약은 FR 21건, SG 11건이다. 한 조항을 여러 항목에 사용할 수 있다. 출력 전 선택지는 조건부 확인을 합쳐 FR 15개, SG 27개다. 법령 변경 검토에는 [영양·건강 강조](nutrition_claims.md), [식품명·원산지와 사업자](food_law.md), [알레르기·글루텐 저감과 첨가물](ingredient_law.md), 제품 유형·보관 조건의 고정 제목과 근거를 더해 FR 19개, SG 31개를 연결한다. 제품별 수치나 개인 입력은 법령 변경 검토에 보내지 않는다. 이 개수는 감시 중인 원문 수나 법령 충족률을 뜻하지 않는다.
 
 ### 남은 확인
 

@@ -8,7 +8,7 @@ import type { LabelCountry } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { eu_doc, eurlex_all, eurlex_txt, source_urls } from './source_urls.ts';
 
-export const rules_baseline = { id: 'labels-rules-20261214', date: '2026-12-14' } as const;
+export const rules_baseline = { id: 'labels-rules-20261214-r2', date: '2026-12-14' } as const;
 export const law_confirm_valid_days = 30;
 // 2026-12-12(최유진, 담당자 지적): FR 출처를 SG(법령 1 + SFA 가이드·브리핑 + HPB)처럼
 // 핵심 묶음(core)과 조건부(conditional)로 나눴다(feature_spec §101).

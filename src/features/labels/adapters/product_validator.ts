@@ -4,7 +4,9 @@ export type FieldStatus = 'confirmed' | 'needs_check' | 'missing' | 'on_hold' | 
 export type SharedField = JsonObject & { key: string; scope: 'product' | 'component' | 'export'; component: string | null; component_id?: string; field: string; label: string; value: string | null; raw: unknown; status: FieldStatus; usable: boolean };
 export type Ingredient = JsonObject & { name: string; name_en: string | null; origin: string | null; allergens: string[]; children: Ingredient[]; labeled_pct: number | null; pct_basis: string | null; allergen_status?: unknown; is_additive: boolean; is_organic: boolean; additive_function: string | null; ins_no: string | null };
 export type Component = JsonObject & { id?: string; name: string; amount: number; unit: 'g' | 'kg' | 'mL' | 'L'; quantity: number; ingredients: Ingredient[]; nutrition: (JsonObject & { basis: '100g' | '100mL'; values: Record<string, number | null>; source: string | null }) | null };
-export type ProductResponse = JsonObject & { item_type: 'food'; item_id: string; code: string; name_ko: string; for: '라벨'; external: boolean; fields: SharedField[]; components: Component[]; summary: JsonObject; nutrition: JsonObject; nutrition_items: JsonObject[]; packs: JsonObject & { unit: JsonObject; outer: JsonObject; pallet: JsonObject }; label_texts: JsonObject[] };
+export type ProductResponse = JsonObject & { item_type: 'food'; item_id: string; code: string; name_ko: string; for: '라벨'; external: boolean; fields: SharedField[]; components: Component[]; summary: JsonObject; nutrition: JsonObject;
+  servings_per_pack?: number | null; serving_measure?: { value:number; unit:'g'|'mL' };
+  nutrition_items: JsonObject[]; packs: JsonObject & { unit: JsonObject; outer: JsonObject; pallet: JsonObject }; label_texts: JsonObject[] };
 const states = new Set(['confirmed', 'needs_check', 'missing', 'on_hold', 'not_applicable']);
 export const nutrient_keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
 function fail(path: string): never { throw new Error(`제품 API 데이터 확인 필요: ${path}`); }
@@ -28,6 +30,11 @@ function ingredients(v: unknown,path:string,depth=0) {
 }
 export function validate_product(input: unknown): ProductResponse {
   const p=object(input,'응답'); if(p.item_type!=='food'||p.for!=='라벨')fail('제품 종류 또는 라벨 조회 구분');
+  if (p.servings_per_pack != null) number(p.servings_per_pack,'servings_per_pack');
+  if (p.serving_measure!==undefined) {
+    const measure=object(p.serving_measure,'serving_measure');
+    if(number(measure.value,'serving_measure.value')<=0 || (measure.unit!=='g'&&measure.unit!=='mL'))fail('serving_measure');
+  }
   for(const k of ['item_id','code','name_ko'])text(p[k],k); boolean(p.external,'external');
   const keys=new Set<string>(); const counts={total:0,usable:0,needs_check:0,missing:0};
   for(const x of array(p.fields,'fields')) { const f=object(x,'field'); const k=text(f.key,'field.key'); if(keys.has(k))fail('중복 필드 '+k); keys.add(k);

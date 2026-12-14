@@ -71,6 +71,8 @@ export function review_targets(country: LabelCountry): ReviewTarget[] {
   return [...by_id.values(),
     { id: country+'_nutrition_claims', title:'영양·건강 강조와 표시 기준량',
       basis:fr?'EU 1924/2006 제5·8·9·10조 · 부속서 · EU 1169/2011 제7·31조 · 부속서 XIV':'싱가포르 식품규정 8A·9·9A·9B · HPB 영양표시 가이드 부록 I' },
+    { id: country+'_product_conditions', title:'제품 유형·보관 조건과 적용 예외',
+      basis:fr?'EU 1169/2011 제17·24·25조 · 부속서 VI·X':'싱가포르 식품규정 10·79·184A~D · 제2·16부속표' },
     { id: country+'_food_law', title:'식품명·원산지·사업자 주소·원료 함량과 고형량',
       basis:fr?'EU 1169/2011 제7·8·9·17·22·26조 · 부속서 VIII · 부속서 IX · EU 2018/775 제2·3조':'싱가포르 식품규정 5(4)(a)·(d)·(e)' },
     { id: country+'_ingredient_law', title:'알레르기·글루텐 저감·첨가물과 추가 경고',

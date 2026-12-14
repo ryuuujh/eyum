@@ -8,7 +8,7 @@ import { label_review_result } from '../services/review_display.ts';
 const product = (names, cross=null) => ({
   source:{item_id:'demo'},components:[{
     name:'가상 소스',ingredients_confirmed:true,
-    ingredients:names.map(name=>({name,allergens:[name],allergen_status:'confirmed',children:[]})),
+    ingredients:names.map(name=>typeof name==='string'?{name,allergens:[name],allergen_status:'confirmed',children:[]}:name),
     cross_contact:{raw:cross,usable:true,status:cross?'confirmed':'not_applicable'}
   }],
 });
@@ -65,8 +65,9 @@ test('혼입 등록 성분을 미함유·직접 함유로 단정한 문구도 �
   for(const text of ['Milk-free','Contains milk']) blocked(review('sg',['새우'],[row(text,'precaution')],'우유'));
   blocked(review('fr',['새우'],[row('Sans crabe')],'게'));
   clear(review('sg',['새우'],[row('Contains shrimp. May contain crab.','precaution')],'게'));
-  clear(review('sg',['새우'],[row('Prawn powder, rice','ingredients')],'게'));
-  clear(review('sg',['대두'],[row('Soy milk, sugar','ingredients')],'우유'));
+  const ingredient=(name,...allergens)=>({name,children:[],allergens,allergen_status:allergens.length?'confirmed':'not_applicable'});
+  clear(review('sg',[ingredient('새우분말','새우'),ingredient('쌀')],[row('Prawn powder, rice','ingredients')],'게'));
+  clear(review('sg',[ingredient('두유','대두'),ingredient('설탕')],[row('Soy milk, sugar','ingredients')],'우유'));
 });
 
 test('SG 원재료에서 미함유·혼입 가능·다른 식품의 우유 명칭은 직접 함유의 근거가 될 수 없다',()=>{

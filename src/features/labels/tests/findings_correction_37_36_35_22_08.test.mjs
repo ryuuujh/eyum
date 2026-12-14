@@ -45,7 +45,7 @@ test('37 SG: 제품 관리에 등록된 영문 원재료명(ingredients[].name_e
  assert.equal(r.status,'candidate');assert.ok(r.reason.includes('등록 영문 원재료명 7개 사용(법정 표시명 확인 필요)'),'영문명이 있어도 법정 표시명 검증으로 보지 않음');
  assert.ok(r.text.indexOf('Rice flour')<r.text.indexOf('Millet flour')&&r.text.indexOf('Millet flour')<r.text.indexOf('Dried green onion'),'순서 보존');
  // AI 결과의 검증 대상(back_ko·checks)은 그대로 남는다
- assert.ok(r.ai&&r.ai.checks===3&&r.ai.model==='mock');
+ assert.ok(r.ai&&r.ai.checks===4&&r.ai.model==='mock');
 });
 test('37 일부 원재료에만 영문명이 있으면 있는 것만 쓰고 나머지는 AI 번역을 그대로 쓴다(전체가 영어로 완성됐다고 보지 않음)',()=>{
  const p=sample(r=>{r.components[0].ingredients[1].name_en=null;r.components[2].ingredients[1].name_en='';});

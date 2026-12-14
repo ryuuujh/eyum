@@ -18,6 +18,7 @@ const dependencies:Partial<Record<OutputCheckId,string[]>> = {
   additive_statements:['product_name','ingredients','precaution'],
   fr_allergen_emphasis:['ingredients','allergens'], sg_allergen_list:['ingredients','allergens'],
   fr_quick_frozen:['product_name','storage'], sg_drained_weight:['product_name','net_weight'],
+  sg_date_mark:['storage','product_name'], sg_date_standard:['storage','product_name'],
 };
 
 function keys_for(id:OutputCheckId) {
@@ -66,6 +67,6 @@ export function invalidate_edit(input:ProductionInput,key:string):ProductionInpu
   const state={...input.output_checks};
   for(const id of Object.keys(state) as OutputCheckId[])if(keys_for(id).includes(key))delete state[id];
   const next={...input,output_checks:state};
-  if (next.country_answers) next.country_answers={facts:next.country_answers.facts};
+  if (next.country_answers) next.country_answers={...next.country_answers,scope:undefined,checked:undefined};
   return next;
 }

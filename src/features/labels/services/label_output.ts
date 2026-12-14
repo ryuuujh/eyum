@@ -10,6 +10,8 @@ import type { CheckContext } from './check_context';
 import { is_iso_country } from './country_codes.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { party_field_problem } from './production_safety.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { expiry_discrepancy } from './workspace_state.ts';
 // 실제 출력과 검토용 출력은 동일한 스냅샷을 이용한다. 이 단계에서는 인쇄 승인하지 않는다.
 export type OutputModel = {
   schema_version: 1; draft: LabelDraft; review: DraftReview;
@@ -58,7 +60,10 @@ export function build_output(product: MappedProduct, draft: LabelDraft, review: 
    Object.assign(check,update);
    for(const group of output_review.groups)group.reasons=group.reasons.map(r=>r===before?`${check.topic}: ${check.reason} (${check.reference})`:r);
   }
-  output_review.groups.push({id:'production',title:'생산분·책임사업자',rows:['production_date','expiry_date','lot','manufacturer','exporter','importer','operator'],reasons:[...reasons,'실제 표시 의무·현지어는 별도 검토 필요']});
+  // 과거 저장본의 직접 수정 줄도 생산분 입력과 일치해야 최종 저장·부착용 출력이 가능하다.
+  const conflicts=draft.rows.filter(row=>(row.key==='expiry_date'||row.key==='lot')&&row.text!==values[row.key])
+   .map(row=>(row.key==='expiry_date'?'기한':'로트 번호')+' 문구가 생산분 입력과 다릅니다. 제품 정보로 다시 채우고 해당 값을 확인하세요.');
+  output_review.groups.push({id:'production',title:'생산분·책임사업자',rows:['production_date','expiry_date','lot','manufacturer','exporter','importer','operator'],reasons:[...reasons,...conflicts,'실제 표시 의무·현지어는 별도 검토 필요']});
  }
  const evidence_revision=evidence.revision;
  if (!evidence_revision.trim()) throw new Error('근거 버전 누락');
@@ -81,6 +86,8 @@ export type ProductionInput = {
  expiry_at: Entry;
  // 12/7: 기한 수동 정정. true면 자동 계산(제조일 + 기간 − 1일) 대신 직접 입력한 기한을 쓴다. 없거나 false면 제품 관리 기간으로 자동 계산(기본). 기간을 못 읽거나 제조일을 입력하지 않으면 어차피 직접 입력이다.
  expiry_manual?: boolean; date_type: 'best_before'|'use_by'|'other'|null;
+ expiry_override?: {reason:string;confirmation?:string};
+ expiry_override_source?: string; // 화면 전용. 저장본은 생산분의 source_signature로 복원한다.
  lot: Entry;
  // 12/7: 로트 번호 표시 여부. 없거나 true면 입력·표시(기본), false면 입력하지 않고 라벨에도 넣지 않는다(국가·품목별 표시 의무 확인은 별도).
  lot_enabled?: boolean;
@@ -147,6 +154,12 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
  const snapshot=structuredClone(input);
+ if(snapshot.expiry_override_source!==undefined&&snapshot.expiry_override_source!==JSON.stringify(product.source)){
+  delete snapshot.expiry_override;
+  snapshot.expiry_at={value:'',confirmed:false};
+  snapshot.expiry_manual=false;
+ }
+ delete snapshot.expiry_override_source;
  if(snapshot.check_context && snapshot.check_context.source!==JSON.stringify(product.source)) delete snapshot.output_checks;
  delete snapshot.check_context;
  if (snapshot.country_answers_source !== undefined && snapshot.country_answers_source !== JSON.stringify(product.source)) delete snapshot.country_answers;
@@ -163,9 +176,14 @@ export function review_production(product:MappedProduct, country:LabelCountry, p
  const expected=product.date_type==='소비기한'?'use_by':product.date_type==='품질유지기한'?'best_before':null;
  const type_matches=!expected||expected===snapshot.date_type;
  // 2026-12-12(담당자 결정): FR(EU 1169/2011 제9조)·SG(식품규정 5(4)) 모두 제조일은 표시 의무가 아니다.
- // 제조일은 기한 자동 계산(workspace_state.with_auto_expiry)과 날짜 순서 검사(order_ok → 기한 줄)에만 쓰고, 라벨 값·검토 사유는 만들지 않는다.
+ // 제조일은 자동 계산·날짜 순서·기한 정정 대조에 쓰되 완성 라벨에는 표시하지 않는다.
  values.production_date='';
- // 기간에서 날짜를 계산하거나 미확정 기한 유형을 추정하지 않는다.
+ // 직접 입력값을 미리보기에서 바꾸지 않고, 불일치는 최종 저장·부착용 출력 차단 사유로 전달한다.
+ if(date_on && snapshot.manufactured_at.value.trim() && !valid_date(m))reasons.push('제조일의 날짜와 확인 상태를 확인하세요.');
+ const difference=expiry_discrepancy(snapshot,product.date_period);
+ if(difference&&!difference.confirmed){
+  reasons.push(`기한 계산값 ${difference.expected}과 입력값 ${difference.actual}이 다릅니다. 계산값을 적용하거나 정정 사유를 적고 기한을 재확인하세요.`);
+ }
  const format=(v:string)=>v.split('-').reverse().join('/');
  // 2026-12-10(최유진, 2단계): SG는 식품규정 10(2)의 문구 그대로 "USE BY (일·월·년)"/"BEST BEFORE (일·월·년)"(대문자, 콜론 없음). 날짜는 일/월/년 숫자(10(7)(b): 일이 먼저면 월을 숫자로 쓸 수 있음).
  // FR은 부속서 X "À consommer de préférence avant le …"(일 포함)·"À consommer jusqu’au …".

@@ -404,16 +404,18 @@ export type OriginResult = { name_text: string; origin_text: string | null };
 // source_name: 요청한 원재료명, source_origin: 제품 관리 등록 원산지(없으면 null). 완제품 제조국·법적 원산지와는 비교하지 않는다.
 export function origin_problems(source_name: string, source_origin: string | null, res: OriginResult): string[] {
   const out: string[] = [];
+  // 프랑스어 국가명 Chili와 영어 고춧가루(chili powder)는 다르다. 원산지 칸은 그대로 검사한다.
+  const name = /고춧가루|고추/.test(source_name) ? res.name_text.replace(/\bchili(?=\s+(?:powder|pepper)\b)/gi,'') : res.name_text;
   const registered = source_origin?.trim() || null;
   const written = res.origin_text?.trim() || null;
   if (!registered) {
     if (written) out.push(`등록되지 않은 원산지 추가(${written})`);
-    else if ([...countries_in(res.name_text)].some(c => !countries_in(source_name).has(c))) out.push('원재료명에 등록되지 않은 원산지 추가');
+    else if ([...countries_in(name)].some(c => !countries_in(source_name).has(c))) out.push('원재료명에 등록되지 않은 원산지 추가');
     return out;
   }
   const want = countries_in(registered), got = written ? countries_in(written, true) : new Set<string>();
   // 원재료명 안에 등록과 다른 나라를 끼워 넣은 경우(원산지 칸과 별개로 검사)
-  if (want.size && [...countries_in(res.name_text)].some(c => !want.has(c) && !countries_in(source_name).has(c))) out.push('원재료명에 등록과 다른 원산지 삽입');
+  if (want.size && [...countries_in(name)].some(c => !want.has(c) && !countries_in(source_name).has(c))) out.push('원재료명에 등록과 다른 원산지 삽입');
   if (!written) { out.push(`등록 원산지 누락(${registered})`); return out; }
   if (!want.size) { if (fold(registered) !== fold(written)) out.push(`등록 원산지(${registered})를 확인할 수 없어 번역 일치 여부 확인 필요`); return out; }
   if (!got.size) { out.push(`원산지 표기(${written})를 등록 원산지(${registered})와 대조할 수 없음`); return out; }
@@ -553,4 +555,11 @@ export function country_code_exact(text: string): string | null {
   if (!f) return null;
   const codes = new Set(country_aliases.filter(a => a.name === f).map(a => a.code));
   return codes.size === 1 ? [...codes][0] : null;
+}
+
+// 원재료 줄의 괄호에 나라 이름과 추가 성분이 함께 쓰이면 원산지 주석으로 통째로 지우지 않는다.
+export function ingredient_origin_note(text:string): boolean {
+  return text.replace(/^(?:country of origin|origine?|produit de|product of)\b\s*:?\s*/i,'')
+    .split(/\s*(?:[,/;]|\band\b|\bet\b)\s*/i)
+    .every(part=>country_code_exact(part)!==null || demonym_aliases.some(a=>a.name===fold(part)));
 }

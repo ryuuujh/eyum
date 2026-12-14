@@ -120,6 +120,14 @@
 .country_item input { flex: none; width: 1rem; height: 1rem; margin: .18rem 0 0; accent-color: var(--color_primary); }
 .country_item a { display: block; margin-left: 1.5rem; font-size: .8rem; }
 .country_comparison { font-variant-numeric: tabular-nums; color: var(--color_muted); }
+.country_sources { margin-top: var(--space_1); color: var(--color_muted); }
+.country_sources summary { color: var(--color_primary); cursor: pointer; font-weight: 600; }
+.country_sources p { margin: var(--space_2) 0; }
+.country_sources a { display: inline-block; margin: 0 var(--space_3) var(--space_1) 0; }
+.assay_grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space_2) var(--space_4); }
+.assay_grid label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space_1); }
+.assay_grid small { display: block; font-variant-numeric: tabular-nums; }
+.assay_grid input[inputmode="decimal"] { width: 6rem; }
 @media print { .country_review { display: none; } }
 /* 12/3 PM: 저장 확인 담당자 입력과 [이전 작업] 목록 */
 .reviewer_form { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-end; gap: var(--space_2); margin-bottom: var(--space_3); }

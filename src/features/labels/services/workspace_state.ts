@@ -6,7 +6,7 @@ import { is_iso_country } from './country_codes.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { shared_checks } from './output_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
-import { party_field_problem } from './production_safety.ts';
+import { party_field_problem, valid_expiry_reason } from './production_safety.ts';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
 // 12/6 개발 묶음 A(E12·E13): 새로 추가하는 사업자의 소재국 기본값. 수입자·책임사업자는 수출국(FR·SG), 수출자는 한국(KR).
@@ -66,6 +66,11 @@ export function product_manufacturer_name(product:MappedProduct):string|null {
 }
 // 화면에 보여 줄 생산분 입력값에 제품 관리 값을 덮어쓴다. 제품 관리 값이 미확인이면 비워 두어 보류되게 한다.
 export function with_product_terms(input:ProductionInput,product:MappedProduct):ProductionInput {
+ if (input.expiry_override && input.expiry_override_source !== JSON.stringify(product.source)) {
+   input=without_expiry_override(input);
+   // 변경된 기간을 계산할 수 없을 때도 전 제품 자료로 정정한 날짜를 그대로 쓰지 않는다.
+   input={...input,expiry_manual:false,expiry_at:empty_entry()};
+ }
  if (input.check_context && input.check_context.source !== JSON.stringify(product.source)) {
    input={...input};
    delete input.output_checks;
@@ -126,7 +131,33 @@ export function auto_expiry(manufactured:string,period:unknown):string|null {
   end=new Date(Date.UTC(ty,tm,Math.min(d,last)));
  }
  end.setUTCDate(end.getUTCDate()-1);
- return end.toISOString().slice(0,10);
+ return end.getUTCFullYear()>9999 ? null : end.toISOString().slice(0,10);
+}
+
+// 표시 기한과 계산값을 독립적으로 비교한다. 저장본의 expiry_manual 플래그는 근거로 쓰지 않는다.
+// 제품 원자료는 저장 시 production.source_signature 한 곳에만 남기고 불러올 때 다시 연결한다.
+function expiry_basis(input:ProductionInput,period:unknown) {
+ return JSON.stringify([input.product_id,input.batch_id,input.export_id,input.country,input.pack,
+  input.manufactured_enabled!==false,input.manufactured_at.value,input.expiry_at.value,period,
+  input.lot.value,input.date_type,input.output_checks?.fr_date_ddm===true,input.output_checks?.fr_date_dlc===true]);
+}
+export function expiry_discrepancy(input:ProductionInput,period:unknown) {
+ const actual=input.expiry_at.value.trim();
+ const made=input.manufactured_at.value.trim();
+ if(input.manufactured_enabled===false||!input.manufactured_at.confirmed||!input.expiry_at.confirmed||!valid_iso_date(actual)||actual<made)return null;
+ const expected=auto_expiry(made,period);
+ if(!expected||expected===actual)return null;
+ const reason=typeof input.expiry_override?.reason==='string'?input.expiry_override.reason:'';
+ const confirmation=valid_expiry_reason(reason)?JSON.stringify([expiry_basis(input,period),expected,reason]):null;
+ const confirmed=confirmation!==null&&input.expiry_override?.confirmation===confirmation;
+ return {expected,actual,reason,confirmation,confirmed};
+}
+function without_expiry_override(input:ProductionInput):ProductionInput {
+ if(!input.expiry_override&&input.expiry_override_source===undefined)return input;
+ const next={...input};
+ delete next.expiry_override;
+ delete next.expiry_override_source;
+ return next;
 }
 // 12/4: 저장본의 부착 면적을 입력칸 값으로 되돌린다. 저장 때 비어 있었으면(dimensions 없음) 빈칸 그대로 — 기본값으로 채우지 않는다.
 // saved_input(저장 당시 입력칸 값)이 있으면 그대로(빈칸 포함). 예전 저장본처럼 없으면 출력 치수로만 복원하고, 그것도 없으면 빈칸.
@@ -160,6 +191,18 @@ export function with_auto_expiry(input:ProductionInput,period:unknown):Productio
 // 사용자가 제조일을 바꾼 순간에만 기한을 맞춘다: 기간을 읽을 수 있으면 새 제조일 + 기간 − 1일로 다시 계산하고,
 // 읽을 수 없으면(1.5년·범위·복합·미등록 등) 이전 기한을 그대로 확정하지 않고 비운 뒤 직접 입력을 안내한다. 제조일 외 입력(로트·사업자 등)만 바뀌면 기한은 건드리지 않는다.
 export function expiry_on_date_change(prev:ProductionInput,next:ProductionInput,period:unknown,loaded:boolean):{input:ProductionInput;note:string|null} {
+ if(next.expiry_override&&expiry_basis(prev,period)!==expiry_basis(next,period))next=without_expiry_override(next);
+ // 유효한 제조일을 고치거나 지우면 이전 생산분의 직접 정정 날짜를 승계하지 않는다.
+ // 저장본을 열기만 한 경우에는 원래 값을 보여 주고 검토 단계에서 차이를 확인한다.
+ if(prev.manufactured_enabled!==false&&prev.manufactured_at.value&&prev.manufactured_at.value!==next.manufactured_at.value&&
+    (next.manufactured_enabled!==false||!next.manufactured_at.value.trim())){
+  if(!next.manufactured_at.value.trim()||!parse_period(period)){
+   return {input:{...next,expiry_manual:false,expiry_at:empty_entry()},note:'제조일 변경 · 기한 직접 입력 필요'};
+  }
+  if(next.expiry_manual===true){
+   return {input:with_auto_expiry({...next,expiry_manual:false},period),note:'제조일 변경 · 기한 재계산'};
+  }
+ }
  // 12/8(발견 사항 24): 제조일 체크를 끈 뒤 다시 켠 순간(명시적 조작)에만 기한을 자동 계산으로 되돌린다. 저장본(loaded)이어도 이 조작에는 적용하고, 단순히 열거나 다른 입력을 바꿀 때는 건드리지 않는다.
  //  - 제조일이 유효하고 제품 관리 기간을 읽을 수 있으면: 수동 정정 체크를 끄고 기존 공식(제조일 + 기간 − 1일)으로 계산한 기한을 쓴다.
  //  - 근거가 없으면(기간 없음·해석 불가·제조일 비어 있음·무효): 날짜를 만들지 않고 직접 입력한 기한·제조일 값을 그대로 둔다(직접 입력 상태 유지, 안내만).
@@ -191,7 +234,7 @@ export function refill_expiry(input:ProductionInput,period:unknown):{input:Produ
 // 12/3 PM 결정: 같은 제품·수출국에서 포장(개별포장↔외박스)을 바꾸면, 바꾼 포장에 아직 입력이 없을 때 다른 포장의 생산분 입력을 이어받는다.
 // 외박스는 같은 생산분의 개별포장을 담으므로 제조일·기한·로트·현지 사업자·수출자를 그대로 쓴다. 바꾼 포장에서 고쳐 쓰면 그때부터 따로 저장된다.
 export function carry_production(from:ProductionInput,pack:LabelPack):ProductionInput {
- const copy=structuredClone(from);
+ const copy=structuredClone(without_expiry_override(from));
  // 국가별 추가 확인에는 1회 제공량·식사 대용 구분·포장 표시의 실제 문구가 포함된다.
  delete copy.country_answers;
  delete copy.country_answers_source;
@@ -255,5 +298,6 @@ export function edit_review(draft:LabelDraft) {
 
 // 생산분 식별자가 달라지면 이전 생산분의 확인값을 재사용하지 않는다.
 export function change_batch(input:ProductionInput,batch_id:string):ProductionInput {
- return batch_id===input.batch_id?input:{...input,batch_id,manufactured_at:empty_entry(),expiry_at:empty_entry(),lot:empty_entry(),date_type:null};
+ return batch_id===input.batch_id?input:{...without_expiry_override(input),batch_id,manufactured_at:empty_entry(),expiry_at:empty_entry(),expiry_manual:false,lot:empty_entry(),date_type:null,
+   country_answers:undefined,country_answers_source:undefined};
 }

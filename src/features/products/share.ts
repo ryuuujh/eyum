@@ -49,6 +49,8 @@ export type SharedProduct = {
   components: { id?: string; name: string; amount: number; unit: string; quantity: number; ingredients: SharedIngredient[];
     nutrition: { basis: '100g' | '100mL'; values: Partial<Record<keyof Nutrition, number | null>>; source: string | null } | null }[];
   nutrition: NutritionResult;  // 계산값: 구성품 원본 × 양을 더한 값 (소수 둘째 자리 · kJ 정수까지만 정리, 국가별 반올림 전). 100g당은 실중량을 모르면 null = 보류
+  servings_per_pack?: number | null; // 내부 라벨 조회에서 perServing 계산에 실제로 사용한 분모
+  serving_measure?: { value:number; unit:'g'|'mL' }; // 내부 대조용. 1회 제공량의 자유 문구는 전달하지 않는다.
   nutrition_items: { key: keyof Nutrition; label_ko: string; label_en: string; unit: string }[];   // 영양성분 항목명 · 단위 (원본과 계산값이 같은 키를 씀)
   packs: SharedPacks;          // 개별포장 · 외박스 숫자 모음 (CI · PL · 라벨 계산용)
   label_texts: SharedLabelText[];   // 기존 라벨 문구 (원문 그대로). external=1이면 주소가 있는 항목(제조원 · 수출자 · 수입자)은 뺌
@@ -77,6 +79,19 @@ function tree(list: Ingredient[], statuses: FieldStatus[], parent: string | null
 }
 
 const KO_FIELD_KEY: Record<string, 'cooking' | 'caution'> = { cooking_en: 'cooking', caution_en: 'caution' };
+
+// '1컵(110g)' 등 명백한 단일 수량만 추출한다. 개수만 있거나 조제 조건·범위가 적힌 문구는 추정하지 않는다.
+function label_serving(product: ProductDetail['product']) {
+  const servings_per_pack=product.servings_per_pack;
+  const count=servings_per_pack==null?{}:{servings_per_pack};
+  const text=product.serving_desc?.normalize('NFKC').toLowerCase().trim()??'';
+  const amount=text.replace(/^(?:1\s*(?:회(?:\s*제공량|분량|분)?|인분|컵|봉|팩|포|개)|serving\s*size)\s*[:=]?\s*/,'');
+  const pair=(amount.startsWith('(')&&amount.endsWith(')')?amount.slice(1,-1):amount).trim().match(/^(\d+(?:\.\d+)?|\.\d+)\s*(kg|g|ml|l)$/);
+  if(!pair) return count;
+  const value=Number(pair[1]) * (['kg','l'].includes(pair[2])?1000:1);
+  const unit:'mL'|'g'=['ml','l'].includes(pair[2])?'mL':'g';
+  return value>0 && Number.isFinite(value)?{...count,serving_measure:{value,unit}}:count;
+}
 
 export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external?: boolean } = {}): SharedProduct {
   const tab = opt.for ?? null;
@@ -149,6 +164,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
       nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] != null && pc.nutrition![k]! >= 0 ? pc.nutrition![k] : null])), source: pc.component.nutrition_source } : null,
     })),
     nutrition: calc_nutrition(d.components, d.product.servings_per_pack),
+    ...(tab === '라벨' && !external ? label_serving(d.product) : {}),
     nutrition_items: NUTRITION_ITEMS,
     packs: packs_of(d),
     label_texts: d.labelTexts

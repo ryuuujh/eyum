@@ -14,7 +14,7 @@ import { component_refs, component_order } from './component_ref.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, korean_name, group_name, needs_specific_name, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
-import { ingredient_substitution, ingredient_corrected } from './ingredient_translation.ts';
+import { ingredient_substitution, corrected_ingredients } from './ingredient_translation.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
 import { direct_ingredient_spans } from './allergen_statements.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
@@ -210,7 +210,7 @@ export function validate_ai_response(req: AiRequest, raw: unknown, model: string
       // 12/9 규칙: 등록 원산지가 국산(한국산)이고 AI가 같은 나라로 썼으면 라벨에는 나라 이름(Korea/Corée)으로 통일한다.
       const fixed_origin = !op.length && r.origin_text ? canonical_origin(i.origin, req.country) : null;
       if (!r.name_text.trim()) complete = false;
-      const issue = `원재료 ${i.path} ${i.name}: ${p.join(', ')}`;
+      const issue = `구성품 ${c.name} (${components.length+1}) 원재료 ${i.path} ${i.name}: ${p.join(', ')}`;
       if (p.length) problems.push(issue);
       // 잘못 번역된 원료에서 AI가 추정한 분류를 알레르기 줄에 합치지 않는다. 제품 관리 등록값은 그대로 보존한다.
       ingredients.push({ path: i.path, source: src, name_text: r.name_text.trim(), origin_text: fixed_origin ?? (r.origin_text?.trim() || null), back_ko: r.back_ko.trim(), groups: changed ? [] : [...new Set(r.allergens.map(a => a.group))], uncertain: r.uncertain || p.length > 0, conflict: p.length > 0, note: p.join(', '),
@@ -575,7 +575,7 @@ export function apply_ai_result(product: MappedProduct, draft: LabelDraft, ai: A
         source_fill: { field: 'components.ingredients', language: 'ko', translate: true }, ai: { source_text: korean, source_lang: 'ko', back_ko: '', model: ai.model, uncertain: true, note: bad.join(' · ') } };
       return { ...row, text: built.text, emphasis: built.emphasis, parts: built.parts, parts_for: built.text, back: undefined, meaning: row.ai || row.source_fill?.language === 'ko' ? korean : null, status: uncertain ? 'pending' : 'candidate',
         reason: uncertain ? 'AI 원재료 번역 일부 불확실 · 확인 필요' : `${base_reason}${draft.country === 'fr' ? ' · 알레르기 원재료 굵게(AI 후보 포함)' : ''}${built.registered_en ? ` · 등록 영문 원재료명 ${built.registered_en}개 사용(법정 표시명 확인 필요)` : ''}`,
-        source_fill: { field: 'components.ingredients', language: 'ko', translate: uncertain }, ai: { source_text: korean, source_lang: 'ko', back_ko: component_order(product.components).map(i => ai.components.find(x => x.ref === component_refs(product.components)[i].ref)).filter((c): c is NonNullable<typeof c> => Boolean(c)).map(c => `${c.name_back_ko}: ${c.ingredients.map(i => i.back_ko).join(', ')}`).join(' / '), model: ai.model, uncertain, note: '', checks: 3 } };
+        source_fill: { field: 'components.ingredients', language: 'ko', translate: uncertain }, ai: { source_text: korean, source_lang: 'ko', back_ko: component_order(product.components).map(i => ai.components.find(x => x.ref === component_refs(product.components)[i].ref)).filter((c): c is NonNullable<typeof c> => Boolean(c)).map(c => `${c.name_back_ko}: ${c.ingredients.map(i => i.back_ko).join(', ')}`).join(' / '), model: ai.model, uncertain, note: '', checks: 4 } };
     }
     if (row.key === 'allergens') {
       const text = build_allergen_line(draft.country, summary);
@@ -608,13 +608,10 @@ export function ai_should_request(o: { has_work: boolean; disabled: boolean; pin
 }
 // 실패·불확실을 화면 조치 필요로 넘길 문장.
 // 12/10(6): 교차접촉 번역 문제는 알레르기 확인 필요(allergen_summary 이슈)가 같은 원인으로 이미 보여 주므로 AI 번역 확인 필요에서는 뺀다(같은 문제를 두 번 세지 않음). 저장 차단은 알레르기 줄 보류로 그대로 유지된다.
-export function ai_issues(ai: AiResult | null, draft?: LabelDraft): string[] {
+export function ai_issues(ai: AiResult | null, draft?: LabelDraft, product?: MappedProduct|null): string[] {
   if (!ai) return [];
   const edited = draft && draft.country===ai.country && draft.rows.find(r=>r.key==='ingredients' && r.status==='edited');
-  const resolved = new Set<string>();
-  if (edited) for (const c of ai.components) for (const {correction} of c.ingredients) {
-    if (correction && ingredient_corrected(correction.source,edited.text,ai.country)) resolved.add(correction.issue);
-  }
+  const resolved = edited ? corrected_ingredients(ai,edited.text,product) : new Set<string>();
   return ai.problems.filter(p=>!/교차접촉/.test(p) && !resolved.has(p));
 }
 
@@ -636,7 +633,8 @@ export function saved_ai_issues(draft: LabelDraft): string[] {
       if (p.length) out.push(`${row.label_ko}: 저장본 AI 번역이 현재 검증을 통과하지 못함 · ${p.join(', ')}`);
     } else if ((row.key === 'ingredients' || row.key === 'allergens') && !row.ai.checks && row.text.trim() !== row.ai.source_text.trim()) {
       out.push(`${row.label_ko}: 저장본 AI 결과는 원산지·교차접촉 대조 도입 전 기준 · 원문과 대조해 확인 필요`);
-    } else if (row.key === 'ingredients' && row.ai.checks !== 3 && row.text.trim() !== row.ai.source_text.trim()) {
+    // 3판은 표시명을 현 기준으로 대조하고 역번역은 국가별 확인란에서 직접 대조한다.
+    } else if (row.key === 'ingredients' && row.ai.checks !== 3 && row.ai.checks !== 4 && row.text.trim() !== row.ai.source_text.trim()) {
       out.push(`${row.label_ko}: 복합 원료명과 역번역 확인 도입 전 저장본 · 원자료와 대조해 직접 수정하거나 새 값으로 다시 채우세요.`);
     }
   }

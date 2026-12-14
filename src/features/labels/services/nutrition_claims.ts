@@ -6,6 +6,8 @@ import { claim_parts, find_claims, type ClaimRow } from './claim_terms.ts';
 import { available_carbs, nutrition_energy } from './nutrition_label.ts';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { source_urls } from './source_urls.ts';
+// @ts-expect-error -- Node 직접 실행에 필요한 확장자
+import { display_serving, portion_problem } from './nutrition_reference.ts';
 
 export type ClaimFacts = { type?: 'standard'|'meal'; low_energy_type?: 'beverage'|'spread'|'other'; serving?: string; daily?: string };
 export type CountryCheck = { id:string; title:string; label:string; basis:string; url:string; row:string };
@@ -38,7 +40,12 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
   const energy_question=sg&&has('low_energy')&&!has('free_energy');
   const daily_question=sg&&(has('source_protein')||has('high_protein')||has('source_energy')||has('high_energy'));
   let serving_question=meal_question&&facts.type==='meal';
-  const result=()=>({errors:[...new Set(errors)],checks,comparisons,meal_question,energy_question,serving_question,daily_question,guide,basis});
+  const result=()=>({errors:[...new Set(errors)],checks,comparisons,meal_question,energy_question,serving_question,daily_question,registered_serving:display_serving(n.serving_size),guide,basis});
+  // 영양 강조를 하지 않아도 등록한 1회량과 명시적으로 표시한 제공량이 다르면 검토한다.
+  if (sg && n.serving_size!=null) {
+    const problem=portion_problem('serving',n.serving_size,n.basis==='100mL'?'mL':'g',rows,n);
+    if(problem)errors.push(problem);
+  }
   if(find_claims(ambiguous).size)check('claim_context','표시 대상 구분','원재료·조리 예시·부정 표현을 대조했습니다. 완제품 강조에 해당하면 문구를 명확히 분리해 다시 검토하세요.');
   if (!claims.size) return result();
   if (has('disease')) errors.push('질병의 예방·치료를 직접 주장하는 문구를 삭제하거나 허용된 표현으로 수정하세요. '+(sg?'(식품규정 9)':'(EU 1169/2011 제7조)'));
@@ -80,7 +87,9 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
   const portion=(name:string,value:Value,limit:number,op:'≤'|'≥'='≤',measure='g')=>{
     serving_question=true;
     if (!serving) {errors.push(name+' 강조의 1회 제공량('+unit+')을 입력하세요.');return;}
-    compare(name,valid(value)?value*serving/100:null,limit,measure+'/1회',op);
+    const problem=portion_problem('serving',serving,unit,rows,n);
+    if(problem){errors.push(problem);return;}
+    compare(name,valid(value)?value*(n.serving_size??serving)/100:null,limit,measure+'/1회',op);
   };
   const free=(name:string,value:Value,limit:number)=>{
     if (meal_question&&facts.type==='meal') portion(name,value,0.5);
@@ -164,7 +173,9 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
     check('high_energy','고열량 강조 유형','스포츠 보충 목적의 특수 조제 식품 또는 영양 요건을 갖춘 식사대용식으로 허용되는 제품임을 확인했습니다.');
   }
   if(daily_question){
+    const problem=daily&&portion_problem('daily',daily,unit,rows,n);
     if(!daily)errors.push('제품에 표시하는 1일 권장 섭취량('+unit+')을 확인하세요.');
+    else if(problem)errors.push(problem);
     else {
       if(has('source_energy')||has('high_energy'))compare('열량',valid(kcal)?kcal*daily/100:null,300,'kcal/일','≥');
       if(has('high_protein')||has('source_protein'))compare('단백질',valid(v.protein_g)?v.protein_g*daily/100:null,10,'g/일','≥');

@@ -4,8 +4,17 @@ import type { review_regulations } from './regulatory_review';
 import { eu_doc, eurlex_txt, source_urls } from './source_urls.ts';
 
 // 대조한 판본과 항목별 범위는 ../legal_review.md에 기록한다. 원문 대조일은 담당자의 최신성 확인일과 구분한다.
-export const evidence_revision = 'labels-evidence-20261214-r1';
-const comparison = { compared_at: '2026-12-14', checked_at: null, latest_verified: false } as const;
+// 대조 범위나 판정 기준 변경 시 최신 항목을 맨 앞에 추가한다. 법령 공포·시행일과 앱 대조일은 별개다.
+export const evidence_history = [
+  { revision:'labels-evidence-20261214-r2', compared_at:'2026-12-14',
+    fr:'무첨가 배합, 해동 판매, 냉장 식품의 기한과 보관 조건',
+    sg:'무첨가·무가당 배합, 기한 글자 크기, 식용 유지와 포장 음료의 영양표 조건' },
+  { revision:'labels-evidence-20261214-r1', compared_at:'2026-12-14',
+    fr:'필수 표시, 첨가물과 알레르기, 영양 강조 조건',
+    sg:'필수 표시, 첨가물과 과민반응 성분, 영양 강조 조건' },
+] as const;
+export const evidence_revision = evidence_history[0].revision;
+const comparison = { compared_at: evidence_history[0].compared_at, checked_at: null, latest_verified: false } as const;
 const eu = (article: number, summary_ko: string) => ({
   ...comparison, ref: 'Article ' + article, summary_ko, law: 'Regulation (EU) No 1169/2011',
   url: eurlex_txt(eu_doc.eu_1169_consolidated) + '#art_' + article, version: '2025-04-01', institution: 'EUR-Lex (유럽연합)',
@@ -28,7 +37,7 @@ export const clause_catalog = {
     eu(15, '판매 회원국 소비자가 쉽게 이해하는 언어로 표시한다. 회원국은 EU 공식 언어를 지정할 수 있다.'),
     fr('R412-7', '프랑스에서 판매하는 식품에는 프랑스어로 표시한다. 다른 언어를 함께 표시할 수 있다.'),
     eu(16, '최대 면 10 cm² 미만은 식품명·알레르기·순내용량·기한 등을 남기고 원재료 목록은 다른 방식 또는 요청 시 제공한다. 부속서 V의 최대 면 25 cm² 미만 등 영양표 면제는 별도 의무가 있는지 함께 확인한다.'),
-    eu(17, '법정 명칭, 없으면 통상 명칭, 그마저 없으면 실제 성질을 설명하는 명칭을 쓴다. 상표만으로 대신할 수 없다. 부속서 VI의 상태·처리 표시를 확인한다.'),
+    eu(17, '법정 명칭, 없으면 통상 명칭, 그마저 없으면 실제 성질을 설명하는 명칭을 쓴다. 상표만으로 대신할 수 없다. 냉동 후 해동 상태로 판매할 때는 부속서 VI A 2항의 해동 표시 및 제외 조건을 확인한다.'),
     eu(18, '원재료 목록에는 적절한 제목을 붙이고 제조 시 투입중량 내림차순으로 원재료를 표시한다. 첨가물의 기능명과 명칭 또는 E번호, 복합 원재료와 예외는 부속서 VII에 따른다.'),
     eu(21, '부속서 II 지정 성분은 원재료 목록에서 명칭을 명확히 밝히고 다른 원재료와 구분되도록 강조한다. 목록이 없으면 contains에 해당하는 표현을 사용한다. 식품명에 명확히 드러나는 경우 등 예외를 확인한다.'),
     eu(22, '식품명에 등장하거나 문자·그림으로 강조되거나 식품의 특성을 구별하는 데 필수적인 원재료는 함량 표시 대상이 될 수 있다. 부속서 VIII의 예외와 계산 방식을 확인한다.'),
@@ -53,7 +62,9 @@ export const clause_catalog = {
     sg('9B', '에너지·단백질 공급원 주장, 조리 예시, 순수 및 유기농 문구에는 별도 조건이 있다. 유기농 표기는 제5항의 검사·인증 체계에 따른 인증이 필요하다.'),
     sg('10', '제2부속표 지정 식품의 기한 표시 글자는 원칙적으로 3 mm 이상이다. 일·월·년 순서면 숫자 월과 4자리 또는 뒤 2자리 연도를 쓸 수 있다. 보관 조건에 따라 유효성이 달라지면 보관법도 표시한다. 품목별 생략·특례를 확인한다.'),
     sg('79', '판매용으로 미리 포장한 식용 유지의 영양표에는 기본 4종과 트랜스지방 및 강조한 영양소를 표시한다.'),
+    sg('184A', '음료 형태와 희석·조제 방식 및 적용 제외를 검토한다. 알코올 함량과 특수용도 식품의 조건을 확인하고 제184B조의 등급 적용 대상을 구분한다.'),
     sg('184C', '제184B조 적용 포장 음료의 영양표에는 기본 4종과 총당류·포화지방 등이 필요하다. 탄수화물이나 지방이 없는 경우의 예외와 희석·재구성 음료 조건을 따로 확인한다.'),
+    sg('184D', '대상 포장 음료는 C·D 등급일 때 포장 앞면에 등급 표시가 필요하다. 묶음 포장과 낱개 판매 여부에 따른 조건을 대조한다.'),
   ],
 } as const;
 
@@ -64,7 +75,7 @@ const mapping: Record<string, [string[],string[]]> = {
  C01:[['Article 21'],['Regulation 5']], A06:[['Article 8','Article 9'],['Regulation 5']],
  A08:[['Article 26'],['Regulation 5']], A09:[['R412-3~6','Directive 2011/91/EU Art. 2–5'],['Regulation 5','Regulation 6']],
  A10:[['Article 24'],['Regulation 10']], A11:[['Article 9','Article 25','Article 27'],['Regulation 5','Regulation 10']],
- E01:[['Article 9','Article 16','Article 30','Article 31','Article 32'],['Regulation 8A','Regulation 79','Regulation 184C']],
+ E01:[['Article 9','Article 16','Article 30','Article 31','Article 32'],['Regulation 8A','Regulation 79','Regulation 184A','Regulation 184C','Regulation 184D']],
  G02:[['Article 13','Article 16'],['Regulation 5','Regulation 6','Regulation 10']],
  G04:[['Article 8','Article 16'],['Regulation 6','Regulation 7']], H01:[['Article 7'],['Regulation 9','Regulation 9B']],
 };

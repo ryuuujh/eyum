@@ -31,6 +31,12 @@ export function expiry_review(country: LabelCountry, expiry?: PrintedExpiry, tod
 
 const placeholder = /^(?:[-–—?._…*/\s]+|n[./\s-]*a\.?|t[.\s]*b[.\s]*[dac]\.?|nil|null|none|unknown|not (?:applicable|available|known|provided)|to be (?:confirmed|determined|announced)|pending|address|à confirmer|[àa] (?:renseigner|déterminer)|non renseigné[e]?|inconnu[e]?|미정|미입력|미확인|없음|해당\s*없음|확인\s*필요|추후\s*(?:입력|확인))$/iu;
 
+export function valid_expiry_reason(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 240) return false;
+  const text = value.normalize('NFKC').replace(/\p{Cf}/gu, '').trim();
+  return /\p{L}/u.test(text) && !placeholder.test(text);
+}
+
 export function party_field_problem(key:'name'|'address', value:string, country?:LabelCountry): string | null {
   const raw = value.normalize('NFKC').replace(/[\u200b-\u200d\ufeff]/g,'').trim();
   const address = key==='address';

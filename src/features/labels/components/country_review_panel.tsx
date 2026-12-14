@@ -1,13 +1,19 @@
 import { confirm_country_check, type CountryAnswers, type CountryReview } from '../services/country_review';
 import type { ClaimFacts } from '../services/nutrition_claims';
+import { evidence_history } from '../services/regulatory_evidence';
+import { eu_doc, eurlex_html, source_urls } from '../services/source_urls';
 import styles from '../../../app/labels/labels.module.css';
 
 type Props = {review:CountryReview; disabled:boolean; on_change:(answers:CountryAnswers)=>void};
 
 export function CountryReviewPanel({review,disabled,on_change}:Props) {
   const {nutrition,errors,checks,checked,problems,facts,unit}=review;
-  if (!problems.length && !checks.length && !nutrition.comparisons.length) return null;
-  const change=(next:ClaimFacts)=>on_change({facts:{...facts,...next}});
+  const {assay,beverage,beverage_question,basis,country}=review;
+  const entered=assay.fields.filter(f=>f.entered);
+  const values=Object.fromEntries(entered.map(f=>[f.key,f.text]));
+  // 수치·적용 조건을 편집하면 이전 확인 결과는 재사용하지 않는다.
+  const update=(next:CountryAnswers)=>on_change({facts,beverage,assay:values,...next});
+  const change=(next:ClaimFacts)=>update({facts:{...facts,...next}});
   const amount=(key:'serving'|'daily',name:string)=><label>{name} ({unit})
     <input inputMode="decimal" maxLength={16} value={typeof facts[key]==='string'?facts[key]:''}
       onChange={e=>change({[key]:e.target.value})}/>
@@ -17,11 +23,30 @@ export function CountryReviewPanel({review,disabled,on_change}:Props) {
     <div className={styles.country_review_head}>
       <strong>{review.country==='sg'?'싱가포르':'프랑스'} 표시 확인</strong>
       <span className={problems.length?styles.warn:styles.muted} role="status">
-        {problems.length?`저장 전 확인 ${problems.length}건`:'추가 확인 완료'}
+        {problems.length?`저장 전 확인 ${problems.length}건`:checks.length?'추가 확인 완료':'추가 확인 항목 없음'}
       </span>
     </div>
+    <details className={styles.country_sources}>
+      <summary>검토 기준과 변경 이력 · 원문 일부 대조 {evidence_history[0].compared_at}</summary>
+      <p>사전검토용입니다. 최종 출력 전 판매 시점의 개정 사항과 실제 포장에 적용되는 조건을 확인하세요.</p>
+      {country==='sg'?<>
+        <a href={source_urls.sg_food_regulations} target="_blank" rel="noreferrer">식품규정 5·8A·10·79·184A~D 및 제2부속표 ↗</a>
+        <a href={source_urls.hpb_nutrition_labelling} target="_blank" rel="noreferrer">HPB 영양 강조 조건 ↗</a>
+      </>:<>
+        <a href={eurlex_html(eu_doc.eu_1169_consolidated)} target="_blank" rel="noreferrer">EU 1169/2011 제17~25조 및 부속서 VI·X ↗</a>
+        <a href={source_urls.ec_nutrition_claims} target="_blank" rel="noreferrer">EU 영양 강조 조건 ↗</a>
+      </>}
+      {evidence_history.map(entry=><div key={entry.revision}>{entry.compared_at} · {entry.revision.split('-').at(-1)} · {entry[country]}</div>)}
+    </details>
     <fieldset disabled={disabled}>
       <legend className={styles.visually_hidden}>제품별 적용 조건</legend>
+      {beverage_question&&<label>포장 음료 Nutri-Grade 적용
+        <select value={beverage??''} onChange={e=>update({beverage:e.target.value==='covered'?'covered':e.target.value==='excluded'?'excluded':undefined})}>
+          <option value="">적용 여부 선택</option>
+          <option value="covered">대상 · 영양정보와 등급 확인</option>
+          <option value="excluded">제외 · 적용 예외 근거 확인</option>
+        </select>
+      </label>}
       {nutrition.meal_question&&<label>제품 유형
         <select value={facts.type??''} onChange={e=>change({type:e.target.value==='meal'?'meal':e.target.value==='standard'?'standard':undefined,serving:''})}>
           <option value="">유형 선택</option>
@@ -38,7 +63,20 @@ export function CountryReviewPanel({review,disabled,on_change}:Props) {
         </select>
       </label>}
       {nutrition.serving_question&&amount('serving','1회 제공량')}
+      {nutrition.serving_question&&nutrition.registered_serving!=null&&
+        <span className={styles.muted}>제품 관리의 1회 제공량 {nutrition.registered_serving} {unit}</span>}
       {nutrition.daily_question&&amount('daily','표시된 1일 섭취량')}
+      {(basis!=='mixed'||entered.length>0)&&<details className={styles.country_sources}>
+        <summary>시험성적서 수치 대조 · {entered.length?entered.length+'개 입력':'선택 사항'}</summary>
+        <p>같은 생산분·조제 상태의 {basis==='mixed'?'기준량 확인 필요':'100 '+unit+'당'} 분석값만 입력하세요. 입력한 값은 작업에 저장됩니다. 빈칸은 대조하지 않으며 0은 실제 분석값으로 처리합니다.</p>
+        <div className={styles.assay_grid}>
+          {assay.fields.map(f=><label key={f.key}>
+            <span>{f.label} ({f.unit})<small>계산값 {f.computed??'자료 없음'}</small></span>
+            <input inputMode="decimal" maxLength={24} value={f.text} placeholder="미입력"
+              aria-label={'시험성적서 '+f.label+' ('+f.unit+')'} onChange={e=>update({assay:{...values,[f.key]:e.target.value}})}/>
+          </label>)}
+        </div>
+      </details>}
       {errors.length>0&&<ul className={styles.country_errors} role="alert">{errors.map(e=><li key={e}>{e}</li>)}</ul>}
       {nutrition_visible&&<div className={styles.country_comparison}>
         {nutrition.comparisons.map(line=><div key={line}>{line}</div>)}
