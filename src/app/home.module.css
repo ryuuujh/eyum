@@ -10483,3 +10483,20 @@ li:last-child > .work_link {
 
 /* 12/14 31차 (채채: 환율 창 장부가격 칸 삭제) → 남은 두 칸(받을 때·보낼 때)을 반씩 */
 .rate_tiles[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* 12/14 UI 다듬기(채채: 다가오는 일정을 더 깔끔하게)
+   - 한 덩어리 회색 판 + 날짜 사이 선 → 날짜마다 옅은 회색 둥근 칸(메모·박람회 칸과 같은 모양), 칸 사이 8px
+   - 날짜 줄: 날짜는 진한 글씨, D-n은 흰 작은 알약 / '진행 중'·'앞으로' 제목은 옅은 회색 12px
+   - 일정 줄 사이 간격을 같게, 메모는 제목 아래 한 줄 */
+.up2.up2.up2 .up2_head { margin: .875rem 0 .375rem; color: #5d6461; font-size: .75rem; font-weight: 700; }
+.up2.up2.up2 > .up2_head:first-child { margin-top: .125rem; }
+.up2.up2.up2 .up2_box { padding: 0; border-radius: 0; background: transparent; display: flex; flex-direction: column; gap: .5rem; }
+.up2.up2.up2 .up2_day { padding: .5rem .75rem .375rem; border: 0; border-radius: .875rem; background: #f1f2f1; }
+.up2.up2.up2 .up2_day_head { align-items: center; margin-bottom: .25rem; color: #1c211f; font-size: .75rem; font-weight: 700; }
+.up2.up2.up2 .up2_day_head > span:last-child { padding: .0625rem .4375rem; border-radius: 999px; background: #fff; color: #5d6461; font-size: .6875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.up2.up2.up2 .up2_day .up2_row { padding-block: .3125rem; }
+.up2.up2.up2 .up2_ongoing { border-radius: .875rem; padding: .5625rem .75rem; }
+.up2.up2.up2 .up2_ongoing + .up2_ongoing { margin-top: .5rem; }
+.up2.up2.up2 .up2_now { margin: .125rem 0; }
+/* 12/14 채채: 일정 메모에 줄을 바꿔 적었으면 다가오는 일정에도 줄바꿈 그대로(최대 3줄, 넘치면 …) */
+.up2.up2.up2 .up2_memo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }

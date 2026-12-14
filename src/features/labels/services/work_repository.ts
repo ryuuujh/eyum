@@ -56,7 +56,7 @@ export const failure_messages: Record<WorkFailure, string> = {
   storage: '저장 실패(저장 공간 또는 저장소 오류) · 입력 내용은 화면에 유지',
   network: '저장 실패(네트워크·서버 연결 오류) · 입력 내용은 화면에 유지 · 계정 미저장',
   // 12/14 31차: 짧게(화면 상태 줄 한 줄)
-  conflict: '저장 안 함 · 다른 PC·팀원의 더 최근 저장본 있음 · [이전 작업]에서 불러온 뒤 다시 저장',
+  conflict: '저장 안 함 · 다른 PC·팀원의 더 최근 저장본 있음 · [보관함]에서 불러온 뒤 다시 저장',
   not_signed_in: '로그인 필요 · 로그인 시 라벨 작업을 계정에 저장',
   account_changed: '로그인 계정 변경 · 저장 안 함',
   invalid: '저장 요청 거절 · 입력 내용은 화면에 유지',

@@ -42,7 +42,7 @@ export function store_gate(kind: StoreKind): { list: boolean; save: boolean } {
 export const store_notice: Record<StoreName, Partial<Record<StoreKind, string>>> = {
   works: {
     not_deployed: '저장 불가 · 저장 DB 미적용 · 담당자(DB) 확인 필요',
-    rpc_missing: '저장 불가 · 저장 함수 미적용 · 이전 작업 조회만 가능 · 담당자(DB) 확인 필요',
+    rpc_missing: '저장 불가 · 저장 함수 미적용 · 보관함 조회만 가능 · 담당자(DB) 확인 필요',
     permission: '저장·불러오기 권한 없음 · 담당자 확인 필요',
     auth: '로그인 확인 불가 · 다시 로그인 필요',
     network: '저장소 연결 실패 · 잠시 후 재시도',

@@ -279,3 +279,42 @@ dialog.fair_dialog::backdrop { background: rgb(28 49 54 / 34%); }
   .remaining { margin-left: auto; }
   .fair_dialog .source { flex: 1; min-width: 0; }
 }
+
+/* 12/14 UI 다듬기(채채: 박람회 카드 마지막 정리)
+   - 조회·갱신 상태 '!' 글자 → 작은 주황 점(뜻은 단추 title·aria에 그대로)
+   - 박람회 줄 = 메모 카드처럼 옅은 회색 둥근 칸, 줄 사이 8px, 글자 크기 서비스 규격(이름 13·날짜 12) */
+.alert_dot {
+  display: inline-block; flex: none; width: 6px; height: 6px; margin-left: 4px; border-radius: 50%;
+  background: #d9822b; vertical-align: middle;
+}
+.heading .all_button { display: inline-flex; align-items: center; }
+.list { gap: 8px; margin-top: 10px; }
+.row { padding: 0 12px; border-radius: 14px; background: #f1f2f1; }
+.row:hover { background: #e6efe7; }
+.day { padding-inline: 2px; background-color: #fff; }
+.name { font-size: .8125rem; font-weight: 700; }
+.period { font-size: .75rem; }
+
+/* 12/14 UI 다듬기(채채: 전체 보기·공고 창 색을 서비스 색으로) — 청록·파랑 계열을 서비스 초록(#38643f)·옅은 초록(#e6efe7)·회색 선(#dcdedc/#eceeed)으로.
+   주황 안내(#87510c)·마감 임박 빨강은 뜻이 있어 그대로. 탭 줄 높이는 두 탭이 같게(국가 선택이 없는 공고 탭에서 줄이 올라가지 않게) */
+dialog.fair_dialog { box-shadow: 0 20px 60px rgb(28 33 31 / 18%); }
+dialog.fair_dialog::backdrop { background: rgb(28 33 31 / 34%); }
+.tools { min-height: 3.125rem; border-bottom-color: #dcdedc; }
+.tabs button { color: #5d6461; }
+.tabs button[aria-pressed="true"] { color: #38643f; }
+.tabs span { background: #f1f2f1; color: #5d6461; }
+.tabs button[aria-pressed="true"] span { background: #e6efe7; color: #38643f; }
+.tools select { border-color: #dcdedc; }
+.scroll { scrollbar-color: #c9cdca transparent; }
+.entry + .entry, .entries + .hint { border-top-color: #eceeed; }
+.entry[aria-current] { background: #f1f2f1; }
+.summary[aria-expanded="false"]:hover { background: #f7f8f7; }
+.summary:hover strong, .details a { color: #38643f; }
+.summary svg { color: #5d6461; }
+.tag { color: #38643f; background: #e6efe7; }
+.tag[data-promo="true"] { color: #5d6461; background: #f1f2f1; }
+.caption strong { color: #1c211f; }
+.caption span, .hint { color: #5d6461; }
+.details { border-top-color: #dcdedc; color: #1c211f; }
+.deadline + .deadline { border-top-color: #eceeed; }
+@media (max-width: 30rem) { .tabs { border-bottom-color: #dcdedc; } }

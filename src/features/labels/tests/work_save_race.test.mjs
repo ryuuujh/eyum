@@ -31,7 +31,7 @@ test('29 오류 분류: 임시저장 고유 제약(label_works_one_temp) 23505�
  assert.equal(classify_work_error({code:'23505'}),'storage');
  assert.equal(classify_work_error({code:'40001',message:'revision conflict'}),'conflict');
  for(const [code,reason] of [['42501','not_signed_in'],['23514','invalid'],['22023','invalid'],['XX000','storage']])assert.equal(classify_work_error({code,message:'x'}),reason,code);
- assert.ok(failure_messages.conflict.includes('이전 작업'),'기존 충돌 안내(이전 작업에서 최신 저장본을 불러오는 절차)');
+ assert.ok(failure_messages.conflict.includes('보관함'),'기존 충돌 안내(이전 작업에서 최신 저장본을 불러오는 절차)');
 });
 test('29 두 PC가 같은 작업을 동시에 처음 저장: 늦은 쪽은 충돌로 실패하고 먼저 저장된 내용을 덮지 않으며, 자동 재시도·입력 변경이 없다. 이후 최신본을 불러와 다시 저장하면 성공',async()=>{
  for(const [country,pack] of [['fr','unit'],['sg','outer']]){

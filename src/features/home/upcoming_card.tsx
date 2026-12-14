@@ -22,6 +22,9 @@ function day_label(key: string) {
 }
 
 /** 지금 한국 시각 "13:20" */
+/** 카드 '앞으로'에 보이는 날 수 (오늘 다음 날부터 5일 뒤까지, 12/14 채채) */
+const future_days = 5;
+
 function now_clock() {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: hq_timezone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
 }
@@ -76,10 +79,22 @@ export function UpcomingCard({
     const today_items = list
       .filter((item) => !multi(item.event) && item.event.start_date === today)
       .sort((a, b) => ((a.event.all_day ? "" : a.event.start_time ?? "") < (b.event.all_day ? "" : b.event.start_time ?? "") ? -1 : 1));
-    const later = list.filter((item) => item.event.start_date > today);
+    // 12/14 채채: 카드의 '앞으로'는 5일 뒤까지만(스크롤 줄이기). 그 뒤 일정은 아래 [이후 일정 N건] → 전체 보기 창
+    const all_later = list.filter((item) => item.event.start_date > today);
+    // 12/14 채채('잘려' → '내일 일정까지만'): 카드는 오늘 일정이 있으면 오늘만('앞으로' 삭제, 채채 '앞으로 부분을 삭제해줘'), 앞 일정은 캘린더에서. 오늘 일정이 없으면 빈 카드 대신 5일 뒤까지
+    const today_only = !full && today_items.length > 0;
+    const later = full ? all_later : today_only ? [] : all_later.filter((item) => diff_days(today, item.event.start_date) <= future_days);
     const days = [...new Set(later.map((item) => item.event.start_date))].sort();
     const done = today_items.filter((item) => item.status === "ended").length;
-    const now_index = done > 0 && done < today_items.length ? done : -1;
+    // 12/14 채채('지금 표시 없어졌나'): 지금 선은 아직 시작 안 한 첫 시각 일정 앞(모두 시작했으면 맨 아래). 전에는 끝난 일정이 하나 이상일 때만 보였음
+    const next_index = today_items.findIndex((item) => !item.event.all_day && Boolean(item.event.start_time) && (item.event.start_time ?? "") > now_time);
+    const now_index = next_index === -1 ? today_items.length : next_index;
+    const now_line = (
+      <div className={styles.up2_now} aria-label={`지금 ${now_time}`}>
+        지금 {now_time}
+        <span aria-hidden="true" />
+      </div>
+    );
     const local_of = (event: StoredEvent) => {
       const original = by_id.get(event.id);
       if (!original || original.timezone === hq_timezone || original.all_day || !original.start_time) return "";
@@ -117,12 +132,7 @@ export function UpcomingCard({
             <div className={styles.up2_box}>
               {today_items.map(({ event, status }, index) => (
                 <Fragment key={event.id}>
-                  {index === now_index && (
-                    <div className={styles.up2_now} aria-label={`지금 ${now_time}`}>
-                      지금 {now_time}
-                      <span aria-hidden="true" />
-                    </div>
-                  )}
+                  {index === now_index && now_line}
                   <button type="button" className={styles.up2_row} data-ended={status === "ended" || undefined} onClick={() => open(event)}>
                     <span className={styles.up2_time}>{event.all_day || !event.start_time ? "종일" : event.start_time}</span>
                     <span className={styles.up2_dot} style={type_color_vars(color_of(event.event_type))} aria-hidden="true" />
@@ -135,6 +145,7 @@ export function UpcomingCard({
                   </button>
                 </Fragment>
               ))}
+              {now_index === today_items.length && now_line}
             </div>
           </>
         )}

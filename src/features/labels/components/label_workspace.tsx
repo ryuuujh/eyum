@@ -507,7 +507,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     if(works){set_works(null);return;}
     if(!work_repo)return;
     const n=++list_seq.current;
-    work_repo.list().then(list=>{if(list_seq.current===n)set_works(list);}).catch(e=>works_failure(e,'이전 작업 목록 조회 실패(저장소 연결 오류) · 잠시 후 재시도'));
+    work_repo.list().then(list=>{if(list_seq.current===n)set_works(list);}).catch(e=>works_failure(e,'보관함 목록 조회 실패(저장소 연결 오류) · 잠시 후 재시도'));
   }
   // 저장본(원본·수정본)을 화면 상태로 옮긴다. 이전 작업 불러오기와 HOME 작업 재개가 같은 코드를 쓴다. 다른 수출국 저장본이면 아무것도 바꾸지 않고 false.
   function apply_saved_work(work:SavedWork):boolean{
@@ -539,7 +539,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     // 12/8(발견 사항 45): 불러오는 동안 현재 작업을 고치거나 제품·국가·포장을 바꾸거나 더 새로운 불러오기가 있으면 늦게 온 응답을 적용하지 않는다(입력 부분 병합 없음, 현재 입력 보존).
     run_open({repo:work_repo,id,seq:open_seq,edits:edit_versions.current,loads:load_epochs.current,selection:()=>latest.current.selection,screen_key:()=>latest.current.screen,nav:()=>nav_seq.current}).then(outcome=>{
       if(outcome.kind==='ignored'){
-        if(outcome.reason!=='superseded')report(outcome.reason==='edited'?'불러오는 중 현재 작업 수정 · 저장본 미적용 · 현재 입력 유지 · 필요 시 [이전 작업]에서 다시 불러오기':outcome.reason==='selection_changed'?'불러오는 중 제품·수출국·포장 변경 · 저장본 미적용 · 현재 작업 유지':'불러오는 중 저장 연결 변경 · 저장본 미적용 · 현재 작업 유지');
+        if(outcome.reason!=='superseded')report(outcome.reason==='edited'?'불러오는 중 현재 작업 수정 · 저장본 미적용 · 현재 입력 유지 · 필요 시 [보관함]에서 다시 불러오기':outcome.reason==='selection_changed'?'불러오는 중 제품·수출국·포장 변경 · 저장본 미적용 · 현재 작업 유지':'불러오는 중 저장 연결 변경 · 저장본 미적용 · 현재 작업 유지');
         return;
       }
       if(outcome.kind!=='apply')return;
@@ -564,7 +564,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
       if(busy){report('같은 작업 저장 중 · 삭제 불가 · 저장 완료 후 재시도');return;}
       // 12/8(발견 사항 44): 오래된 목록에서 지우려던 초안을 다른 창이 갱신했거나 이미 없어졌다 → 지우지 않았고(성공 아님) 최신 목록을 다시 보여 준다. 현재 입력·연결은 그대로.
       const refreshed=ok?false:await refresh_works();
-      if(conflict){report(`다른 창에서 초안 갱신 · 삭제 안 함. ${refreshed?'목록 새로 조회 완료 · 최신 상태 확인 후 재시도':'목록 조회 실패 · [이전 작업]을 다시 열어 최신 상태 확인'} 현재 입력 유지`);return;}
+      if(conflict){report(`다른 창에서 초안 갱신 · 삭제 안 함. ${refreshed?'목록 새로 조회 완료 · 최신 상태 확인 후 재시도':'목록 조회 실패 · [보관함]을 다시 열어 최신 상태 확인'} 현재 입력 유지`);return;}
       if(!ok){report('저장 기록 삭제 실패');return;}
       if(target?.state==='final')set_shared_links(old=>old[target.key]?.id===target.id?{...old,[target.key]:null}:old);   // 12/10: 지운 결과 저장본이 이 화면의 수정 기준이었으면 비운다(다음 결과 저장은 새 결과 저장)
       if(reset){bump_edit_version(load_epochs.current,reset.key);set_links(old=>links_after_delete(old,reset));}   // 지금 연결된 바로 그 임시저장(ID 일치)일 때만 연결을 비운다
@@ -600,8 +600,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     if(!options.some(o=>o.code===parsed[1])){fail('수출 대상 목록에 없는 제품 · 불러오기 안 함');return;}
     // 12/8 추가 보완(45): HOME 자동 불러오기도 이전 작업 불러오기와 같은 보호(요청 번호 공유·선택·수정·연결 비교)를 거친다. 불러오는 동안 같은 작업이나 지금 화면을 고쳤으면 적용하지 않고 안내만 한다.
     run_open_temp({repo:work_repo,work_key,seq:open_seq,edits:edit_versions.current,loads:load_epochs.current,selection:()=>latest.current.selection,screen_key:()=>latest.current.screen,nav:()=>nav_seq.current}).then(outcome=>{
-      if(outcome.kind==='ignored'){if(outcome.reason!=='superseded')fail('불러오는 중 화면 변경 또는 수정 · 작업 미적용 · 현재 입력 유지 · [이전 작업]에서 다시 불러오기');return;}
-      if(outcome.kind==='missing'){fail('임시저장 작업 없음(최종 저장 또는 삭제됨) · [이전 작업]에서 확인');return;}
+      if(outcome.kind==='ignored'){if(outcome.reason!=='superseded')fail('불러오는 중 화면 변경 또는 수정 · 작업 미적용 · 현재 입력 유지 · [보관함]에서 다시 불러오기');return;}
+      if(outcome.kind==='missing'){fail('임시저장 작업 없음(최종 저장 또는 삭제됨) · [보관함]에서 확인');return;}
       const work=outcome.work;
       if(work.saved.key!==work_key||work.saved.current.draft.country!==country_code||work.product_code!==parsed[1]){fail('저장된 작업과 링크 불일치 · 불러오기 안 함');return;}
       if(!apply_saved_work(work))fail('작업 불러오기 실패');
@@ -759,7 +759,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   //  목록·열기·지우기 동작은 그대로이고, 창을 닫으면(닫기·Esc·바깥) 예전처럼 목록이 닫힌 상태(works=null)가 된다.
   const works_panel=country_code&&<dialog ref={works_dialog} className={styles.works_dialog} aria-labelledby="label_works_title" onClose={()=>set_works(null)}>
         <div className={styles.works_head}>
-          <h2 id="label_works_title">이전 작업</h2>
+          <h2 id="label_works_title">보관함</h2>
           <button type="button" className={styles.btn_small} onClick={()=>works_dialog.current?.close()}>닫기</button>
         </div>
         {works&&<div id="label_works" className={styles.works_panel}>
@@ -774,7 +774,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
               <div className={styles.works_filters}>
                 <label className={styles.works_search}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                  <input type="search" value={f.q} placeholder="검색" aria-label="이전 작업 검색" onChange={e=>set_works_filter({...f,q:e.target.value})}/>
+                  <input type="search" value={f.q} placeholder="검색" aria-label="보관함 검색" onChange={e=>set_works_filter({...f,q:e.target.value})}/>
                 </label>
                 <select value={f.product} aria-label="제품으로 찾기" onChange={e=>set_works_filter({...f,product:e.target.value})}>
                   <option value="">모든 제품</option>{products.map(([c,n])=><option key={c} value={c}>{n}</option>)}
@@ -788,7 +788,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
               </div>
               <p className={styles.works_meta}>작업 <b>{list.length}</b>건{filtered&&<> · <button type="button" onClick={()=>set_works_filter(empty_works_filter)}>필터 초기화</button></>}</p>
               {!all.length?<p className={styles.works_empty}>이 수출국으로 저장한 작업이 없습니다.</p>:!list.length?<p className={styles.works_empty}>찾는 작업이 없습니다.</p>:
-              <div className={styles.works_table} role="table" aria-label="이전 작업 목록">
+              <div className={styles.works_table} role="table" aria-label="보관함 목록">
                 <div className={`${styles.works_row} ${styles.works_th}`} role="row"><span role="columnheader">제품</span><span role="columnheader">포장</span><span role="columnheader">상태</span><span role="columnheader">저장일</span><span role="columnheader">작업</span></div>
                 {list.map(w=><div key={w.id} className={styles.works_row} role="row">
                   <span role="cell" className={styles.works_name}><strong>{w.product_name}</strong>
@@ -806,7 +806,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
         </div>}
       </dialog>;
   const product_pick=!single_product&&!list_error&&options&&options.length>0?<ProductSelect options={options} code={code} busy={busy} on_select={select_product}/>:null;
-  const works_button=<button type="button" className={`${styles.btn_small} ${styles.works_btn}`} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 이전 작업 조회 가능')} onClick={toggle_works}>이전 작업</button>;
+  const works_button=<button type="button" className={`${styles.btn_small} ${styles.works_btn}`} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 보관함 조회 가능')} onClick={toggle_works}>보관함</button>;
   return <div className={styles.workspace}>
     {/* 2026-12-11(최유진, 담당자 요청): 포장 구분·[내보내기] 줄을 미리보기 위에서 제품 탭 줄 오른쪽으로 올렸다.
         2026-12-13(채주현, 전체 UI 통일 18차): 캔버스 배치대로 포장 구분·[내보내기]는 미리보기 카드 머리로, [이전 작업]은 화면 제목 줄(#top_bar_tools)로 옮겼다. 동작은 그대로다. */}
