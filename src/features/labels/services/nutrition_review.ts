@@ -140,6 +140,7 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
       sum += value * (to_base(c) / 100);
     }
     if (!complete || !valid(sum) || !valid(sum * 100 / weight)) continue;
+    // 영양표·강조 판정은 반올림 전 값을 사용한다. 아래 total과 per100g은 제품 관리 합계 대조용이다.
     unrounded[k] = sum * 100 / weight;
     total[k] = round(sum,2); per100g[k] = round((total[k] / weight) * 100,2);
     // 제품 관리가 전달한 합계와 대조한다. 100g당 값(per100g)은 제품 관리가 실중량이 있을 때만 계산하므로 부피 기준에서는 합계만 대조한다.
@@ -150,11 +151,10 @@ export function review_nutrition(product: MappedProduct, alcohol: AlcoholPct = {
   }
   if (!volume && (!valid(ref.totalWeightG) || !near(weight,ref.totalWeightG,0.00500001))) differences.push('totalWeightG');
   const energy_kj_estimate = per100g.kcal === null ? null : per100g.kcal * 4.184;
-  const salt_g_reference = per100g.sodium_mg === null ? null : per100g.sodium_mg * 0.0025;
+  const salt_g_reference = unrounded.sodium_mg === null ? null : unrounded.sodium_mg * 0.0025;
   const eu = ref.eu as Record<string,unknown> | null;
   // 2026-12-10(최유진): EU 열량은 nutrition_label이 부속서 XIV 환산계수로 직접 계산한다. 제품 관리 eu.kj(kcal×4.184)는 라벨에 쓰지 않으므로 대조하지 않는다.
-  if (!volume && salt_g_reference !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg! / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
-  // 12/8(발견 사항 22): 제품 관리가 전달한 kJ(nutrition.eu.kj)가 kcal 기준 재계산(kcal × 4.184, 반올림)과 일치할 때만 FR 영양표 에너지에 kJ를 함께 표시한다. 원자료에 kJ가 없거나 어긋나면(차이 'eu.kj') 값을 만들어 내지 않는다.
+  if (!volume && per100g.sodium_mg !== null && (!valid(eu?.salt_g) || !near(round((per100g.sodium_mg / 1000) * 2.5,2),eu.salt_g,1e-8))) differences.push('eu.salt_g');
   const energy_kj_supplied = !volume && valid(eu?.kj) ? eu.kj : null;   // 참고값(라벨에 쓰지 않음)
   // 에탄올(기준량당 g). 부피 기준 제품은 밀도 없이 g으로 바꾸지 않으므로 계산하지 않고 원재료를 계속 보류 목록에 둔다.
   const alcohol_on = volume ? {} : alcohol, spirit = alcohol_total_g(product, alcohol_on);

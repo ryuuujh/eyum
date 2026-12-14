@@ -1,0 +1,128 @@
+import type { AllergenSummary } from './ai_translation';
+// @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
+import { find_term, local_name, group_name, name_variants, specific_terms, type AllergenGroup } from './allergen_terms.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트용 확장자
+import { target_allergen_groups } from './ai_checks.ts';
+
+type Country = 'fr'|'sg';
+type Mode = 'direct'|'cross'|'negative'|'plain'|'other';
+type Span = {start:number; end:number};
+type Row = {key:string; text:string};
+const titles:Record<string,string> = {
+  product_name:'식품명', ingredients:'원재료', precaution:'주의 문구', storage:'보관 방법', instructions:'조리 방법', allergens:'알레르기 문구',
+};
+const clean = (s:string) => s.normalize('NFC').toLowerCase().replace(/[‐‑‒–—−]/gu,'-').replace(/’/gu,"'").trim();
+const negative = /(?<!\p{L})(?:(?:does|do)(?: not|n't) contain|contains? no|free (?:from|of)|without|no|sans|ne contien(?:t|nent) pas|exempte? de|pas de)\s*[:(]?\s*(?:any|traces? (?:of|de|d')|de|d')?$/u;
+const cross = /(?<!\p{L})(?:(?:may|might|could|can) contain|traces? of|peu(?:t|vent) contenir|traces? (?:éventuelles? )?d(?:e|')|facility|facilities|atelier|usine|shared (?:line|equipment)|cross[- ](?:contact|contamination))(?!\p{L})/u;
+const direct = /(?<!\p{L})(?:contains|made with|contient|contiennent)\s*[:(]?\s*(?:du|de|des|d')?$/u;
+const prepared_with = /(?<!\p{L})(?:serve with|mix with|prepare with|servir avec|mélanger avec|préparer avec)\b/u;
+
+// 'No egg or milk'와 'Sans lait ni soja'는 하나의 목록이다. 'sans sucre, lait'의 부정은 설탕에만 붙는다.
+function statement_prefix(left:string):string {
+  let prefix=left;
+  while(prefix){
+    const prev=/(?<!\p{L})(\p{L}+)(?:\s*[,/]| (?:and|or|et|ou|ni))$/u.exec(prefix);
+    if(!prev || prev[1]==='lactose' || !target_allergen_groups(prev[1]).length)break;
+    prefix=prefix.slice(0,prev.index).trim();
+  }
+  return prefix;
+}
+
+// 알레르기 줄과 달리 원재료 목록에서 표지어 없는 이름은 직접 함유다.
+// 같은 문장에 다른 원료의 부정문이 있어도 각 이름에 연결된 표현만 대조한다.
+function mode_at(text:string,span:Span,ingredient:boolean):Mode {
+  const left = clean(text.slice(0,span.start).split(/[.!?;\n]/u).at(-1)??'').replace(/\s+/gu,' ');
+  const right = clean(text.slice(span.end).split(/[.!?;\n]/u)[0]).replace(/\s+/gu,' ');
+  const term = clean(text.slice(span.start,span.end));
+  if (term==='milk' && /\b(?:oat|rice|soy|soya|almond|coconut|cashew|hazelnut|plant[- ]based)[- ]?$/u.test(left)) return 'other';
+  if (term==='lait' && /^d(?:e (?:coco|riz|soja|noisette)|'(?:amande|avoine))\b/u.test(right)) return 'other';
+  if (/^nuts?$/.test(term) && /\b(?:brazil|macadamia)$/.test(left)) return 'other';
+  if (!ingredient && prepared_with.test(left) && !/[,;]\s*(?:contains?|contient|no|sans)\b/u.test(left)) return 'other';
+  if (/^[- ]*free(?!\p{L})(?! (?:from|of)\b)/u.test(right)) {
+    if (/(?:\bnot|n't|pas)$/u.test(left)) return 'other';
+    return 'negative';
+  }
+  const prefix = statement_prefix(left);
+  if (negative.test(prefix)) return 'negative';
+  if (direct.test(prefix)) return 'direct';
+  if (cross.test(left)) return 'cross';
+  return ingredient?'direct':'plain';
+}
+
+function spans(text:string,name:string):Span[] {
+  const hits:Span[] = [];
+  let from=0;
+  while(name && from<text.length){
+    const hit=find_term(text.slice(from),name);
+    if(!hit)break;
+    hits.push({start:from+hit[0],end:from+hit[1]});
+    from+=hit[1];
+  }
+  return hits;
+}
+
+export function direct_ingredient_spans(text:string,name:string):Span[] {
+  return spans(text,name).filter(hit=>mode_at(text,hit,true)==='direct');
+}
+
+export function direct_ingredient(text:string,name:string,country:Country,emphasis?:readonly Span[]):boolean {
+  const terms = country==='sg'?name_variants(name):[name];
+  return terms.some(term=>direct_ingredient_spans(text,term).some(hit=>
+    !emphasis || emphasis.some(e=>e.start===hit.start && e.end===hit.end)));
+}
+
+// 같은 분류에 다른 물질이 있을 수 있다. 총칭은 명시적인 무함유에만 사용한다.
+// 무유당 ≠ 우유 무함유, 글루텐 프리 ≠ 밀 무함유. 두 경우 모두 해당 원료명은 따로 확인한다.
+const aliases:Record<string,string[]> = {
+  milk:['dairy'], lait:['produits laitiers'], arachide:['cacahuète'], shrimp:['prawn'], prawn:['shrimp'],
+};
+const broad:Partial<Record<AllergenGroup,string[]>> = {
+  tree_nut:['tree nut','nut','fruits à coque'], crustacean:['crustacean','crustacé'],
+  fish:['fish','poisson'], mollusc:['mollusc','mollusk','mollusque'],
+};
+export function allergen_statement_errors(summary:Pick<AllergenSummary,'direct'|'cross'>, country:Country, rows:readonly Row[]):string[] {
+  const errors = new Set<string>();
+  const visible = rows.filter(r=>Object.hasOwn(titles,r.key) && r.text.trim());
+  const inspected=new Set<string>();
+  function inspect(name:string, group:AllergenGroup, present:boolean|null) {
+    if(inspected.has(name))return;
+    const terms=new Set([...name_variants(name),...(aliases[name]??[])]);
+    for(const term of terms)inspected.add(term);
+    let positive_row='',negative_row='';
+    for(const r of visible){
+      const ingredient = r.key==='ingredients';
+      const modes = new Set([...terms].flatMap(term=>spans(r.text,term).map(hit=>mode_at(r.text,hit,ingredient))));
+      const absent = modes.has('negative') || broad[group]?.some(term=>spans(r.text,term).some(hit=>mode_at(r.text,hit,ingredient)==='negative'));
+      if(present===null){
+        if(absent)negative_row=titles[r.key];
+        if(modes.has('direct') || modes.has('cross'))positive_row=titles[r.key];
+        continue;
+      }
+      if(ingredient && present && modes.has('direct')) continue;
+      if(ingredient && present && modes.size && [...modes].every(m=>m==='other')){
+        errors.add(titles[r.key]+'의 알레르기 표시 확인 필요 · '+name+'은 다른 원료명의 일부로만 표시됐습니다.');
+        continue;
+      }
+      const conflict = absent?'미함유':present&&modes.has('cross')?'혼입 가능':!present&&modes.has('direct')?'직접 함유':null;
+      if(conflict)errors.add(titles[r.key]+'의 알레르기 표시 모순 · '+name+'은 '+(present?'직접 함유':'혼입 가능')+'로 등록됐습니다. '+conflict+' 문구와 제품 원자료를 대조하세요.');
+    }
+    if(positive_row&&negative_row)errors.add('알레르기 표시 모순 · '+positive_row+'에 '+name+' 함유 또는 혼입 가능 문구가 있고 '+negative_row+'에 미함유 문구가 있습니다.');
+  }
+  for(const entry of summary.direct){
+    const group=entry.group as AllergenGroup;
+    const names=new Set(entry.sources.filter(s=>s.via==='registered'&&s.confirmed)
+      .map(s=>s.raw?local_name(s.raw,country):group_name[country][group]));
+    for(const name of names)if(name)inspect(name,group,true);
+  }
+  for(const c of summary.cross)for(const i of c.items??[])inspect(i.name,i.group as AllergenGroup,false);
+  // 제품 관리에서 빠진 원료도 최종 문구끼리 명백히 모순되면 확인한다. 단어만으로 직접 함유를 등록하지 않는다.
+  const negative_rows=visible.filter(r=>/\b(?:sans|no|not|without|free|pas|exempte?)\b/i.test(r.text));
+  if(negative_rows.length){
+    const groups=new Set(negative_rows.flatMap(r=>target_allergen_groups(r.text)));
+    for(const term of specific_terms)if(groups.has(term.group))inspect(term[country],term.group,null);
+    for(const group of Object.keys(group_name[country]) as AllergenGroup[]){
+      if(groups.has(group))inspect(group_name[country][group],group,null);
+    }
+  }
+  return [...errors];
+}

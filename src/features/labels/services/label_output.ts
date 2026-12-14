@@ -5,8 +5,11 @@ import type { review_nutrition_label } from './nutrition_label';
 import type { regulatory_evidence } from './regulatory_evidence';
 import type { OutputCheckId } from './output_checks';
 import type { CountryAnswers } from './country_review';
+import type { CheckContext } from './check_context';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { is_iso_country } from './country_codes.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { party_field_problem } from './production_safety.ts';
 // 실제 출력과 검토용 출력은 동일한 스냅샷을 이용한다. 이 단계에서는 인쇄 승인하지 않는다.
 export type OutputModel = {
   schema_version: 1; draft: LabelDraft; review: DraftReview;
@@ -87,6 +90,7 @@ export type ProductionInput = {
  // 2026-12-10(최유진, 4단계 후속): na_instructions·na_storage = 비어 있는 조건부 항목(조리 방법, 외박스 보관 방법)이 이 제품·포장에 해당 없음 → 라벨에서 줄을 뺀다.
  // 2026-12-10(최유진, 레퍼런스 대조): fr_date_ddm·fr_date_dlc = 담당자가 고른 프랑스 기한 종류(EU 제24조). 고르기 전에는 FR 기한 줄을 만들지 않는다.
  output_checks?: Partial<Record<OutputCheckId, boolean>>;
+ check_context?: CheckContext; // 화면 전용. 복원할 때 저장 당시 원자료·문구에서 만든다.
  country_answers?: CountryAnswers;
  country_answers_source?: string; // 저장 시 원자료 중복을 피하고, 복원 시 생산분의 source_signature를 사용한다.
  // 분석자료에서 확인한 완제품 기준량당 총량. 생산분 저장 시 기존 source_signature를 함께 사용한다.
@@ -108,9 +112,9 @@ function valid_date(v:string) {
 // 12/6(E14): 소재국은 ISO 3166-1 목록에 있는 코드만 정상값(형식만 맞는 XX·ZZ 등은 거부).
 // 12/7: 현지 사업자로 쓸 수 있는 소재국·주소인지(프랑스=EU 국가, 싱가포르=SG, 한국 주소 제외). 검토(review_production)와 사업자 저장 목록이 같은 기준을 쓴다.
 export function eligible_local_party(country:LabelCountry,p:Party|null):boolean {
- return Boolean(p&&(country==='fr'?eu.has(p.country):p.country==='SG')&&!/대한민국|서울|\b(?:south korea|republic of korea|korea|seoul)\b/i.test(text(p.address)));
+ return Boolean(p&&!party_field_problem('address',text(p.address),country)&&(country==='fr'?eu.has(p.country):p.country==='SG')&&!/대한민국|서울|\b(?:south korea|republic of korea|korea|seoul)\b/i.test(text(p.address)));
 }
-const party_text=(p:Party|null)=>p&&text(p.name)&&text(p.address)&&is_iso_country(p.country)?`${text(p.name)}\n${text(p.address)}`:'';
+const party_text=(p:Party|null)=>p&&!party_field_problem('name',text(p.name))&&!party_field_problem('address',text(p.address))&&is_iso_country(p.country)?`${text(p.name)}\n${text(p.address)}`:'';
 // 12/9(발견 사항 59): 국가별 LOT 생략 조건. 제조일은 두 나라 모두 일반 가공식품 기준 선택 표시라 여기서 다루지 않는다.
 //  - 프랑스: Directive 2011/91/EU 제5조(소비자법 R412-4)에 따라 일·월이 명확하게 표시된 기한이 라벨에 있으면 LOT 생략 가능.
 //  - 싱가포르: 식품규정(Food Regulations) 제5조 제4항(da)에 따라 2026-01-30부터 LOT(제조 공장·생산 로트 식별 표시)가 의무. 그런 식별 표시가 포장에 따로 있을 때만 별도 LOT 생략 가능.
@@ -143,6 +147,8 @@ export function lot_omission_problem(product:MappedProduct, country:LabelCountry
 export function review_production(product:MappedProduct, country:LabelCountry, pack:LabelPack, input:ProductionInput, today:string=new Date().toISOString().slice(0,10)) {
  if(input.product_id!==product.source.item_id || input.country!==country || input.pack!==pack || !input.batch_id.trim() || !input.export_id.trim())throw new Error('생산분·제품·수출국·포장 불일치');
  const snapshot=structuredClone(input);
+ if(snapshot.check_context && snapshot.check_context.source!==JSON.stringify(product.source)) delete snapshot.output_checks;
+ delete snapshot.check_context;
  if (snapshot.country_answers_source !== undefined && snapshot.country_answers_source !== JSON.stringify(product.source)) delete snapshot.country_answers;
  delete snapshot.country_answers_source;
  if (snapshot.organic_acid_source !== undefined && snapshot.organic_acid_source !== JSON.stringify(product.source)) delete snapshot.organic_acid_g;

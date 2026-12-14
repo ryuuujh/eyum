@@ -45,7 +45,7 @@ test('37 SG: 제품 관리에 등록된 영문 원재료명(ingredients[].name_e
  assert.equal(r.status,'candidate');assert.ok(r.reason.includes('등록 영문 원재료명 7개 사용(법정 표시명 확인 필요)'),'영문명이 있어도 법정 표시명 검증으로 보지 않음');
  assert.ok(r.text.indexOf('Rice flour')<r.text.indexOf('Millet flour')&&r.text.indexOf('Millet flour')<r.text.indexOf('Dried green onion'),'순서 보존');
  // AI 결과의 검증 대상(back_ko·checks)은 그대로 남는다
- assert.ok(r.ai&&r.ai.checks===2&&r.ai.model==='mock');
+ assert.ok(r.ai&&r.ai.checks===3&&r.ai.model==='mock');
 });
 test('37 일부 원재료에만 영문명이 있으면 있는 것만 쓰고 나머지는 AI 번역을 그대로 쓴다(전체가 영어로 완성됐다고 보지 않음)',()=>{
  const p=sample(r=>{r.components[0].ingredients[1].name_en=null;r.components[2].ingredients[1].name_en='';});
@@ -116,7 +116,7 @@ test('36 의심 후보는 알레르기 줄을 "보류"로 바꾸지 않고(issue
  const p=sample(r=>fish_comp(r,0)),ai=ai_for(p,'sg');
  const s=allergen_summary(p,'sg',ai);assert.equal(s.suspicions.length,1);assert.ok(!s.issues.some(x=>x.includes('알레르기 표시가 필요한지')));
  const d=apply_ai_result(p,base_draft(p,'sg'),ai),a=row(d,'allergens');assert.ok(!/fish|어류|어묵/i.test(a.text),'의심만으로 알레르기 문구를 만들지 않음');
- const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('return [...s.issues,...s.suspicions];'));
+ const ws=src('components/label_workspace.tsx');assert.ok(ws.includes('allergen_issues:allergens?[...allergens.issues,...allergens.suspicions]:[]'));
 });
 test('36 등록 알레르기와 실제 라벨 알레르기 문구의 차이: 명시 등록·확인·표시 목록 분류가 문구에 없으면 누락, 있으면(한국어·영어·프랑스어) 통과, 미확인 등록·SG 목록 밖·AI 후보·빈 문구는 대상 아님',()=>{
  const label=g=>g;

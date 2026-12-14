@@ -40,18 +40,33 @@ export function codex_energy(v: EnergyInput): { kj: number; kcal: number } {
   const sum = (i: 0 | 1) => (Object.keys(sg_energy_factors) as (keyof typeof sg_energy_factors)[]).reduce((a, k) => a + (v[k] ?? 0) * sg_energy_factors[k][i], 0);
   return { kj: sum(0), kcal: sum(1) };
 }
+// 영양표와 강조 검사가 같은 기준량·에너지 계산을 사용한다. 반올림은 마지막 표시 단계에만 한다.
+type NutritionReview = ReturnType<typeof review_nutrition>;
+export function available_carbs(v: NutritionReview['unrounded']) {
+  return valid(v.carb_g) && valid(v.fiber_g) && v.carb_g >= v.fiber_g ? v.carb_g - v.fiber_g : null;
+}
+export function nutrition_energy(country: 'fr'|'sg', n: NutritionReview) {
+  const v = n.unrounded ?? n.per100g;
+  const carb_g = available_carbs(v);
+  if (!valid(carb_g) || !valid(v.protein_g) || !valid(v.fat_g) || !valid(v.fiber_g) || n.energy_unknown?.length ||
+    (n.organic_acid_sources?.length && !valid(n.organic_acid_g))) return null;
+  const input = { carb_g, protein_g:v.protein_g, fat_g:v.fat_g, alcohol_g:n.alcohol_g??0, organic_acid_g:n.organic_acid_g??0 };
+  if (!valid(input.alcohol_g) || !valid(input.organic_acid_g)) return null;
+  return country === 'fr' ? eu_energy({...input, fiber_g:v.fiber_g}) : codex_energy(input);
+}
 // 영양표 한 줄. sub = 바로 위 항목의 하위 항목(포화지방은 지방, 당류는 탄수화물 아래 — 들여써 표시, HPB 그림 1·EU 부속서 XV "dont").
 export type NutritionRow = { key: string; name: string; ko: string; value: string | null; sub?: boolean };
 export function review_nutrition_label(result: ReturnType<typeof review_nutrition>, country: 'fr'|'sg', pack: 'unit'|'outer', sg_extra: readonly SgNutrient[] = []) {
-  const fr = country === 'fr', v = result.per100g;
+  // 이전 검토 자료 중 unrounded가 없는 형식만 기존 기준량을 사용한다. 개별 결측값은 채우지 않는다.
+  const fr = country === 'fr', v = result.unrounded ?? result.per100g;
   const reasons = [...result.reasons];
   if (result.differences.length) reasons.push('API 전달값과 독립 재계산값 확인 필요');
   const fiber = v.fiber_g;
   // 식이섬유를 뺀 탄수화물(두 나라 공통 정의)
-  const carb_net = valid(v.carb_g) && valid(fiber) ? round(v.carb_g - fiber, 6) : null;
+  const carb_net = available_carbs(v);
   if (!valid(fiber)) reasons.push(`식이섬유 값 필요 · ${fr ? 'EU' : '싱가포르'} 탄수화물은 식이섬유를 뺀 값이라 계산 불가 · 제품 관리에 구성품별 식이섬유(0 포함) 입력`);
   else if (valid(v.carb_g) && v.carb_g < fiber) reasons.push('식이섬유가 탄수화물보다 큼 · 제품 관리 영양자료 확인');
-  if (carb_net !== null && carb_net >= 0 && valid(v.sugar_g) && v.sugar_g > carb_net + 1e-9) reasons.push('당류가 식이섬유를 뺀 탄수화물보다 큼 · 제품 관리 영양자료 확인');
+  if (carb_net !== null && valid(v.sugar_g) && v.sugar_g > carb_net + 1e-9) reasons.push('당류가 식이섬유를 뺀 탄수화물보다 큼 · 제품 관리 영양자료 확인');
   const unknown = (result as { energy_unknown?: string[] }).energy_unknown ?? [];
   if (unknown.length) reasons.push(`폴리올·알코올 원재료 있음(${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ' 외' : ''}) · 양을 몰라 ${fr ? 'EU' : 'Codex'} 에너지·탄수화물 계산 불가`);   // 2026-12-13: SG도 같은 계산이라 같은 보류
   const acids = result.organic_acid_sources ?? [];
@@ -68,18 +83,9 @@ export function review_nutrition_label(result: ReturnType<typeof review_nutritio
   //  외박스 영양표는 개별포장과 같은 제품 수치·같은 조건으로 나온다.
   const ok = (x: number | null): x is number => usable && valid(x);
   const show = (key: string, x: number | null, unit = 'g') => !ok(x) ? null : fr ? eu_format(key, x) : `${fmt(x, unit === 'mg' ? 0 : 1)} ${unit}`;
-  let energy_value: string | null = null;
-  const alcohol_g = (result as { alcohol_g?: number | null }).alcohol_g ?? 0;
-  const organic_acid_g = result.organic_acid_g ?? 0; // 유기산 원료가 있는데 양이 미확인인 경우 위에서 이미 보류한다.
-  if (fr) {
-    const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && ok(fiber) && valid(alcohol_g) ? eu_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, fiber_g: fiber, alcohol_g, organic_acid_g }) : null;
-    energy_value = e ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : null;
-  // 2026-12-12(담당자 요청, HPB 영양표시 가이드 2024-08 그림 1 "Energy x kcal (x kJ)"): SG 열량은 kcal 뒤 괄호에 kJ를 함께 쓴다(식품규정 Twelfth Schedule은 kcal·kJ·둘 다 허용).
-  // 2026-12-13: kcal·kJ 모두 Codex 3.3.1 계수(sg_energy_factors)로 계산한다(예전: 제품 관리 kcal × 4.184).
-  } else {
-    const e = ok(v.fat_g) && ok(carb_net) && ok(v.protein_g) && valid(alcohol_g) ? codex_energy({ fat_g: v.fat_g, carb_g: carb_net, protein_g: v.protein_g, alcohol_g, organic_acid_g }) : null;
-    energy_value = e ? `${fmt(e.kcal, 0)} kcal (${fmt(e.kj, 0)} kJ)` : null;
-  }
+  const e = usable ? nutrition_energy(country, result) : null;
+  // SG는 HPB 가이드 그림 1에 따라 kcal 뒤 괄호에 kJ를 쓴다.
+  const energy_value = !e ? null : fr ? `${fmt(e.kj, 0, true)} kJ / ${fmt(e.kcal, 0, true)} kcal` : `${fmt(e.kcal, 0)} kcal (${fmt(e.kj, 0)} kJ)`;
   const energy: NutritionRow = { key: 'energy', name: fr ? 'Énergie' : 'Energy', ko: '열량', value: energy_value };
   const rows: NutritionRow[] = fr
     ? [energy, { key: 'fat_g', name: 'Matières grasses', ko: '지방', value: show('fat_g', v.fat_g) }, { key: 'sat_fat_g', name: 'dont acides gras saturés', ko: '포화지방', value: show('sat_fat_g', v.sat_fat_g), sub: true },

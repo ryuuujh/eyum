@@ -1,6 +1,8 @@
 import type { MappedProduct } from '../adapters/product_api';
 import type { LabelCountry, LabelPack } from './label_generator';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { party_field_problem } from './production_safety.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { country_code_exact, is_unknown_value } from './ai_checks.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { eu_doc, eurlex_html, source_urls } from './source_urls.ts';
@@ -24,16 +26,11 @@ const missing = (s:string) => !s || is_unknown_value(s) || /^(?:[-?.… ]+|unkno
 function address_error(country: LabelCountry, text: string): string | null {
   const address = text.includes('\n') ? text.split(/\r?\n/).slice(1).join('\n').trim() : text;
   if (!address) return null; // 양식의 필수 입력 검사에서 별도 처리
+  const issue = party_field_problem('address', address, country);
+  if (issue) return (country==='sg'?'싱가포르 현지 사업자 주소 · ':'EU 책임사업자 주소 · ')+issue;
   const last = address.split(/[\n,;]/).at(-1)?.trim().replace(/(?:\s+\d{4,6})?\.?$/,'') ?? '';
   const code = country_code_exact(last);
   if (country === 'sg') {
-    const location = address.replace(/(?:,|\s)*(?:singapore|sg)(?:\s*\d{6})?\.?$/i,'').trim();
-    if (/^(?:(?:https?:\/\/|www\.)\S+|\S+@\S+\.\S+|(?:(?:tel|fax|phone)\s*:?\s*)?\+?\d[\d ()-]{6,})$/i.test(location)) {
-      return '싱가포르 현지 사업자의 이메일·웹 주소·전화번호만으로는 부족합니다. 실제 소재지 주소를 입력하세요. (식품규정 5(4)(e))';
-    }
-    if (!location || /^(?:\d{6}|(?:p\.?\s*o\.?|post\s+office)\s*box\s*#?\s*[\w-]+)[ .]*$/i.test(location)) {
-      return '싱가포르 현지 사업자 주소에 우편함이나 우편번호만 사용할 수 없습니다. 실제 소재지 주소를 입력하세요. (식품규정 5(4)(e)(i))';
-    }
     if (code && code !== 'SG' && code !== 'IMPORT') return '싱가포르 현지 사업자 주소 끝의 국가가 싱가포르와 다릅니다. 수입자·유통업자·대리인의 소재지를 대조하세요. (식품규정 5(4)(e))';
   } else if (code && code !== 'IMPORT' && !eu.has(code)) {
     return 'EU 책임사업자 주소 끝의 국가가 EU 밖입니다. 판매 명의자 또는 EU 수입자의 주소를 확인하세요. (EU 1169/2011 제8·9조)';
@@ -67,6 +64,7 @@ export function food_law(country: LabelCountry, product: MappedProduct, rows: re
       label:'이 이름이 판매국에서 통용되는 식품 명칭인지 확인하세요. 상표나 고유명만으로 식품을 구분할 수 없으면 현지어 설명을 덧붙이세요.',
       basis:sg?'싱가포르 식품규정 5(4)(a)':'EU 1169/2011 제17조', url:sg?sg_url:eu_url+'#art_17' });
   }
+  if (row('ingredients') && missing(value('ingredients'))) errors.push('원재료 목록이 비어 있거나 임시 문구입니다. 미리보기에서 실제 원재료를 입력하세요.');
   for (const text of new Set([value('importer'),value('operator')])) {
     const error = address_error(country,text);
     if (error && !errors.includes(error)) errors.push(error);

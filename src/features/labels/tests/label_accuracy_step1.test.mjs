@@ -7,7 +7,7 @@ import {validate_product} from '../adapters/product_validator.ts';
 import {map_product} from '../adapters/product_mapper.ts';
 import {generate_draft,edit_draft} from '../services/label_generator.ts';
 import {fill_from_product} from '../services/source_fill.ts';
-import {allergen_summary,build_ai_request,apply_ai_result,deterministic_allergen_row} from '../services/ai_translation.ts';
+import {allergen_summary,build_ai_request,apply_ai_result,deterministic_allergen_row,with_edited_emphasis} from '../services/ai_translation.ts';
 import {fr_ingredient_emphasis_lines} from '../services/final_save_gate.ts';
 import {find_term,local_name,allergen_term} from '../services/allergen_terms.ts';
 import {allergen_group_of,allergen_listed} from '../services/allergen_review.ts';
@@ -45,11 +45,15 @@ test('FR: 원재료 이름에 물질명이 있으면 그 낱말만 굵게, 없�
  const a=row(d,'allergens');assert.equal(a.text,'');assert.ok(!/Contient/.test(a.text));
  assert.deepEqual(fr_ingredient_emphasis_lines(allergen_summary(p,'fr',null).direct,i,g=>g),[],'강조가 있으면 통과');
 });
-test('FR: 원재료 줄을 직접 고치면 강조가 사라져 최종 저장 차단',()=>{
+test('FR: 원재료 줄을 직접 고친 뒤에는 현 문구에 맞춰 등록명을 다시 강조하고 누락은 차단',()=>{
  const p=one([ing('밀가루','Wheat flour',['밀'])]);
  const d=apply_ai_result(p,fill_from_product(p,generate_draft(p,'fr','unit')),ai_for(p,'fr',{'1':'farine de blé'}));
- const edited=row(edit_draft(d,'ingredients','Comp: farine de blé tendre'),'ingredients');
- const lines=fr_ingredient_emphasis_lines(allergen_summary(p,'fr',null).direct,edited,g=>g);assert.equal(lines.length,1);assert.ok(lines[0].includes('blé')&&lines[0].includes('자동 문구로 복원'),lines[0]);
+ const edited=text=>row(with_edited_emphasis(p,edit_draft(d,'ingredients',text)),'ingredients');
+ const lines=i=>fr_ingredient_emphasis_lines(allergen_summary(p,'fr',null).direct,i,g=>g);
+ const good=edited('Comp: farine de blé tendre, amidon de BLÉ');
+ assert.deepEqual(bold(good),['blé','BLÉ']);assert.deepEqual(lines(good),[]);
+ const missing=edited('Comp: farine de riz');
+ assert.deepEqual(bold(missing),[]);assert.match(lines(missing).join(),/blé/);
 });
 // 2026-12-13(담당자 결정): 원재료 줄 안 강조는 FR만, SG는 예전처럼 별도 Contains 줄.
 test('SG: Contains 문구는 구체 이름(wheat, walnut) · 원재료 강조 없음',()=>{

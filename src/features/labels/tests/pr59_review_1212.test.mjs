@@ -92,6 +92,7 @@ test('SG: 같은 표시 의무를 다시 눌러도 빼기 유지 · 빼기 체�
 
 test('화면 확인 체크는 pick_output_check 한 곳으로만 바뀜(표시 의무 변경 시 빼기 초기화가 빠지지 않음)',()=>{
   const src=readFileSync(new URL('../components/label_workspace.tsx',import.meta.url),'utf8');
-  assert.match(src,/output_checks:pick_output_check\(/);
+  assert.match(src,/const state=pick_output_check\(out_checks,context.output_checks,id,on\)/);
+  assert.match(src,/change_production\(bind_check\(context,state,id,source,draft.rows\)\)/);
   assert.equal((src.match(/output_checks:\s*\{/g)??[]).length,0,'확인 상태를 직접 덮어쓰는 곳 없음');
 });

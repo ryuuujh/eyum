@@ -74,5 +74,7 @@ test('포장 간 [확인] 공유: 공통 확인은 이어받고·체크하면 �
   const checks = output_checks('fr', 'outer', { sg_nutrition_held: false });
   assert.deepEqual(pick_output_check(checks, outer.output_checks, 'fr_date_dlc', true), { compound_ingredients: true, fr_date_ddm: false, fr_date_dlc: true });
   const ws = src('components/label_workspace.tsx');
-  assert.ok(ws.includes('if(other&&other_key&&!pack_specific_checks.includes(id)){set_contexts(old=>old[other_key]?{...old,[other_key]:{...old[other_key],output_checks:pick_output_check(out_checks,old[other_key].output_checks,id,on)}}:old);mark_dirty(other_key);}'));
+  assert.ok(ws.includes('if(other_key&&contexts[other_key]&&!pack_specific_checks.includes(id))'));
+  assert.ok(ws.includes('const shared=pick_output_check(out_checks,other.output_checks,id,on)'));
+  assert.ok(ws.includes('[other_key]:bind_check(other,shared,id,source,draft.rows)'));
 });

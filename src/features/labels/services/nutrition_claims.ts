@@ -3,7 +3,7 @@ import type { LabelCountry } from './label_generator';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { claim_parts, find_claims, type ClaimRow } from './claim_terms.ts';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
-import { eu_energy, codex_energy } from './nutrition_label.ts';
+import { available_carbs, nutrition_energy } from './nutrition_label.ts';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { source_urls } from './source_urls.ts';
 
@@ -25,13 +25,6 @@ export const claims_guide = {
 };
 const eu_health = source_urls.ec_health_claims;
 const sg_9b = source_urls.sg_food_regulations+'?ProvIds=pr9B-';
-function energy(country:LabelCountry, n:Review) {
-  const v=n.unrounded;
-  if (!v || n.energy_unknown?.length || (n.organic_acid_sources?.length && !valid(n.organic_acid_g)) ||
-    !valid(v.carb_g) || !valid(v.fiber_g) || v.fiber_g>v.carb_g || !valid(v.protein_g) || !valid(v.fat_g)) return null;
-  const input={carb_g:v.carb_g-v.fiber_g,protein_g:v.protein_g,fat_g:v.fat_g,alcohol_g:n.alcohol_g??0,organic_acid_g:n.organic_acid_g??0};
-  return country==='fr'?eu_energy({...input,fiber_g:v.fiber_g}):codex_energy(input);
-}
 
 // EU 1924/2006 부속서 및 SG HPB Guide Appendix I(25~38쪽), 식품규정 9B.
 // 포장 전체·제조공정·최종 조제 상태를 알 수 없는 사항은 직접 확인하도록 남긴다.
@@ -75,7 +68,7 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
     return result();
   }
   const v=n.unrounded, liquid=n.basis==='100mL', unit=liquid?'mL':'g', per=liquid?'100 mL':'100 g';
-  const energy_values=energy(country,n), kcal=energy_values?.kcal, serving=amount(facts.serving), daily=amount(facts.daily);
+  const energy_values=nutrition_energy(country,n), kcal=energy_values?.kcal, serving=amount(facts.serving), daily=amount(facts.daily);
   const compare=(name:string,value:Value,limit:number,label:string,op:'≤'|'≥'|'<'|'>'='≤')=>{
     if (!valid(value)) {errors.push(name+' 강조를 확인할 수 없습니다. '+label+' 기준 원자료가 필요합니다.');return;}
     const fail=op==='≤'?exceeds(value,limit):op==='≥'?exceeds(limit,value):op==='>'?!exceeds(value,limit):!exceeds(limit,value);
@@ -95,7 +88,7 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
   };
   if(has('free_sugar')) {
     free('당류',v.sugar_g,0.5);
-    if (/\b0 ?(?:g|%) (?:de )?(?:sugars?|sucres?)\b/.test(text)&&v.sugar_g!==0)
+    if (/\b(?<![.,])0(?: ?[g%])? ?(?:de )?(?:sugars?|sucres?)\b/.test(text)&&v.sugar_g!==0)
       check('literal_zero','당류 0 표시','무당류 강조의 허용 한도와 별도로 0 g·0%라는 수치 자체와 표시 단위의 근거를 확인했습니다.');
   }
   if(!sg && /\d+\s*%\s*(?:fat free|sans (?:graisses?|matieres? grasses?))\b/.test(text))
@@ -151,7 +144,7 @@ export function nutrition_claims(country: LabelCountry, rows: readonly ClaimRow[
     else errors.push('식이섬유 강조는 '+limit+' g/'+(sg?per:'100 g')+' 또는 '+limit/2+' g/100 kcal 이상을 입증해야 합니다.');
   }
   if(sg&&(has('source_carbs')||has('low_carbs'))){
-    const carbs=valid(v.carb_g)&&valid(v.fiber_g)&&v.carb_g>=v.fiber_g?v.carb_g-v.fiber_g:null;
+    const carbs=available_carbs(v);
     if(has('source_carbs')){
       if(liquid)errors.push('탄수화물 공급원 표시는 100 g 기준 자료가 필요합니다.');
       else compare('가용 탄수화물',carbs,10,'g/100 g','>');

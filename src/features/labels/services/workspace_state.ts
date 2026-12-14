@@ -5,6 +5,8 @@ import type { MappedProduct } from '../adapters/product_api';
 import { is_iso_country } from './country_codes.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { shared_checks } from './output_checks.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { party_field_problem } from './production_safety.ts';
 export const empty_entry = (): Entry => ({value:'',confirmed:false});
 export const empty_party = (): Party => ({name:empty_entry(),address:empty_entry(),country:''});
 // 12/6 개발 묶음 A(E12·E13): 새로 추가하는 사업자의 소재국 기본값. 수입자·책임사업자는 수출국(FR·SG), 수출자는 한국(KR).
@@ -64,6 +66,11 @@ export function product_manufacturer_name(product:MappedProduct):string|null {
 }
 // 화면에 보여 줄 생산분 입력값에 제품 관리 값을 덮어쓴다. 제품 관리 값이 미확인이면 비워 두어 보류되게 한다.
 export function with_product_terms(input:ProductionInput,product:MappedProduct):ProductionInput {
+ if (input.check_context && input.check_context.source !== JSON.stringify(product.source)) {
+   input={...input};
+   delete input.output_checks;
+   delete input.check_context;
+ }
  if (input.country_answers && input.country_answers_source !== JSON.stringify(product.source)) {
    input={...input};
    delete input.country_answers;
@@ -214,7 +221,7 @@ export function exporter_entered(p:Party|null):boolean {
 }
 export function exporter_missing(p:Party|null):string[] {
  if(!p||!exporter_entered(p))return [];
- const filled={name:p.name.value.trim()!=='',address:p.address.value.trim()!=='',country:p.country.trim()!==''};
+ const filled={name:!party_field_problem('name',p.name.value),address:!party_field_problem('address',p.address.value),country:p.country.trim()!==''};
  return [...(filled.name?[]:['제조원 사업자명']),...(filled.address?[]:['제조원 주소']),...(filled.country?(is_iso_country(p.country.trim())?[]:['제조원 소재국 코드 확인']):['제조원 소재국'])];   // 2026-12-13: 입력 칸 이름이 [제조원 (선택)]
 }
 // 12/3 PM 결정: [저장]은 라벨 필수 사항의 빨간 칸(필수 입력 빈칸)이 없을 때만 누를 수 있다.
@@ -232,8 +239,8 @@ export function required_missing(input:ProductionInput|null,period:unknown,area_
  if(!parties.length)out.push('현지 사업자');
  parties.forEach(p=>{
   // 2026-12-11: 역할 선택 삭제(label_output 참고) → 역할은 빈칸이 아니다.
-  if(empty(p.name))out.push(`현지 사업자 사업자명`);
-  if(empty(p.address))out.push(`현지 사업자 주소`);
+  if(party_field_problem('name',p.name.value))out.push(`현지 사업자 사업자명`);
+  if(party_field_problem('address',p.address.value,input?.country))out.push(`현지 사업자 주소`);
   if(!p.country.trim())out.push(`현지 사업자 소재국`);
   else if(!is_iso_country(p.country.trim()))out.push(`현지 사업자 소재국 코드 확인`); // 12/6(E14): 목록에 없는 코드는 정상값으로 보지 않는다.
  });

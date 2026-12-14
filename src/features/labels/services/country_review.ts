@@ -12,6 +12,10 @@ import { nutrition_claims, type ClaimFacts } from './nutrition_claims.ts';
 import { sg_claim_problems } from './sg_nutrients.ts';
 // @ts-expect-error -- Node 직접 실행에 필요한 확장자
 import { evidence_revision } from './regulatory_evidence.ts';
+// @ts-expect-error -- Node 직접 실행에 필요한 확장자
+import { allergen_summary, type AllergenSummary } from './ai_translation.ts';
+// @ts-expect-error -- Node 직접 실행에 필요한 확장자
+import { allergen_statement_errors } from './allergen_statements.ts';
 
 export type CountryAnswers = { facts?: ClaimFacts; scope?: string; checked?: string[] };
 export type CountryReview = ReturnType<typeof country_review>;
@@ -20,10 +24,11 @@ type Input = {
   rows:readonly {key:string; text:string; title?:string}[];
   nutrients:ReturnType<typeof review_nutrition>;
   input:ProductionInput;
+  allergens?:AllergenSummary;
 };
 
 // 저장본도 화면에 실제 표시되는 줄과 현재 계산값으로 재검사한다. 확인란으로 수치 오류를 풀 수 없다.
-export function country_review({country, pack, product, rows, nutrients, input}:Input) {
+export function country_review({country, pack, product, rows, nutrients, input, allergens}:Input) {
   const saved=input.country_answers;
   const facts=saved?.facts??{};
   const nutrition=nutrition_claims(country,rows,nutrients,facts);
@@ -31,7 +36,8 @@ export function country_review({country, pack, product, rows, nutrients, input}:
   const ingredients=ingredient_law(country,product,rows);
   const checks=[...nutrition.checks,...food.checks,...ingredients.checks];
   const sg=country==='sg'?sg_claim_problems(input.output_checks,rows):[];
-  const errors=[...new Set([...sg,...nutrition.errors,...food.errors,...ingredients.errors])];
+  const conflicts=allergen_statement_errors(allergens??allergen_summary(product,country,null),country,rows);
+  const errors=[...new Set([...sg,...nutrition.errors,...food.errors,...ingredients.errors,...conflicts])];
   // 각 저장본의 원자료는 with_product_terms에서 비교한다. DB JSON 키 순서와 무관하게 배열로 기록한다.
   const scope=JSON.stringify([evidence_revision,country,pack,product.source.item_id,
     rows.filter(r=>!['production_date','expiry_date','lot'].includes(r.key)).map(r=>[r.key,r.title,r.text]),

@@ -4,11 +4,21 @@ export function claim_parts(rows: readonly ClaimRow[]) {
   const direct:string[]=[], ambiguous:string[]=[];
   for (const r of rows) {
     if (!['product_name','precaution','instructions','storage','ingredients'].includes(r.key)) continue;
-    for (const line of (r.text??'').split(/[;!?\n]|[,.](?=\s|$)/)) {
-      const text=line.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[’'\s‐‑‒–—−-]+/g,' ');
-      // 조리 예시 속 다른 식품·원재료 수식어나 부정문을 완제품의 강조로 단정하지 않는다.
-      if(r.key==='ingredients'||/\b(?:not|isn t|aren t|n est pas|ne contient pas|serve with|add to|mix with|prepare with|servir avec|ajouter|melanger avec)\b/.test(text)) ambiguous.push(text);
-      else direct.push(text);
+    // 줄바꿈이나 소프트 하이픈으로 갈라진 하나의 강조를 복원한다. 서로 다른 라벨 줄은 합치지 않는다.
+    const normalized=(r.text??'').normalize('NFKD').replace(/[\p{M}\u00ad\u200b\ufeff]/gu,'').toLowerCase();
+    for (const part of normalized.split(/[;!?•·|]|[,.](?=\s|$)|\b(?:but|mais)\b/)) {
+      const text=part.replace(/[’'\s‐‑‒–—−-]+/g,' ').trim()
+        // "0.0 g of sugar"와 "0,0 g de sucre"를 정리하되 "2.0 g sugar"의 마지막 0은 제외한다.
+        .replace(/\b(?<![.,])0(?:[.,]0+)? ?([g%]?) ?(?:of )?(?=(?:de )?(?:added )?su(?:gar|cre)s?\b)/g,'0$1 ');
+      if (r.key==='ingredients') { ambiguous.push(text); continue; }
+      // 조리 대상이나 부정의 범위 앞에 있는 완제품 강조는 검사한다.
+      // "Not sugar-free"는 문맥 확인, "Sugar-free (do not freeze)"는 수치 검사 대상이다.
+      const context=text.search(context_start);
+      if (context<0) direct.push(text);
+      else {
+        direct.push(text.slice(0,context));
+        ambiguous.push(text.slice(context));
+      }
     }
   }
   return {direct:direct.join('\n'),ambiguous:ambiguous.join('\n')};
@@ -19,9 +29,9 @@ export function claim_text(rows: readonly ClaimRow[]) {
 
 // 명시적 표현에 한해 검사한다. 영문 병기와 프랑스어의 곡절·생략부호·비분리 하이픈도 정규화한다.
 const patterns = {
-  free_sugar: /\b(?:(?:no|zero|(?<![.,])0 ?(?:%|g)) sugars?(?! added)|sugars? free|free of sugars?|(?:sans|zero|(?<![.,])0 ?(?:%|g)) (?:de )?sucres?(?! ajoute))\b/,
+  free_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) sugars?(?! added)|sugars? ?free|free (?:of|from) sugars?|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?sucres?(?! ajoute))\b/,
   low_sugar: /\b(?:(?:low|lite|light)(?: in)? sugars?|(?:faible teneur|pauvre) en sucres?)\b/,
-  added_sugar: /\b(?:(?:no|zero|without|(?<![.,])0 ?(?:%|g)) added sugars?|no sugars? added|(?:sans|zero|(?<![.,])0 ?(?:%|g)) (?:de )?(?:sucres? ajoutes?|ajout de sucres?|adjonction de sucres?))\b/,
+  added_sugar: /\b(?:(?:no|zero|without|(?<![.,])0[%g]?) (?:added sugars?|sugars? added)|(?:sans|zero|(?<![.,])0[%g]?) (?:de )?(?:sucres? ajoutes?|ajout de sucres?|adjonction de sucres?))\b/,
   unsweetened: /\bunsweetened\b/,
   free_sodium: /\b(?:(?:no|zero) (?:sodium|salt)(?! added)|(?:sodium|salt) free|free of (?:salt|sodium)|sans (?:sel|sodium)(?! ajoute))\b/,
   low_sodium: /\b(?:(?:very )?(?:low|light|lite)(?: in)? (?:salt|sodium)|lightly salted|(?:tres )?(?:faible teneur|pauvre) en (?:sel|sodium))\b/,
@@ -52,6 +62,12 @@ const patterns = {
   disease: /\b(?:cures?|prevents?|treats?|heals?|guerit|previent|traite|soigne) (?:le |les |la |l |type [12] )?(?:diabet\w*|cancers?|hypertension|obesity|obesite|asthma|asthme|arthrit\w*|diseases?|maladies?)\b/,
 };
 export type Claim = keyof typeof patterns;
+// 부정어 다음에 실제 강조가 올 때만 문맥 확인으로 분리한다. 무관한 "not suitable" 등은 제외한다.
+const claim_start=Object.values(patterns).map(p=>p.source).join('|');
+const context_start=new RegExp(
+  '\\b(?:serve with(?:out)?|add to|mix with|prepare with(?:out)?|servir avec|servir sans|ajouter|melanger avec|ne contient pas)\\b'+
+  '|\\b(?:not|isn t|aren t|n est pas|pas) (?:a |an |un |une )?(?=(?:'+claim_start+'))'
+);
 export function find_claims(text: string) {
   const found = new Set((Object.keys(patterns) as Claim[]).filter(key=>patterns[key].test(text)));
   if (found.has('high_protein')) found.delete('source_protein');

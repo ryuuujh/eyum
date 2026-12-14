@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { fit_tip } from './fit_tip';
 import { cx, ui } from '../../../components/ui';
 import type { Entry, LocalParty, Party, ProductionInput } from '../services/label_output';
+import { party_field_problem } from '../services/production_safety';
 import { empty_party, empty_local_party, exporter_default_country, exporter_missing, expiry_is_manual, parse_period, period_note } from '../services/workspace_state';
 import styles from '../../../app/labels/labels.module.css';
 // 칸 폭은 내용 길이에 맞춘 고정 폭 클래스(w_*)로 정한다. 12/3 PM 요청: 가로폭이 과하게 길지 않게.
@@ -46,11 +47,13 @@ function DateLotField({title,type='text',missing=false,info,entry,onChange}:{tit
 //  저장 형식(local_parties 배열)은 그대로 두고 첫 한 곳만 쓴다 — 예전에 여러 명이 저장됐어도 화면·라벨(label_output)·필수 검사(workspace_state) 모두 첫 한 곳.
 function LocalPartiesInput({country,parties,onChange}:{country:ProductionInput['country'];parties:LocalParty[];onChange:(list:LocalParty[])=>void}) {
  const p=parties[0]??empty_local_party(country);
- const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],empty=!e.value.trim();return <input className={`${cx(ui.input)} ${styles[width]} ${empty?styles.missing_input:''}`} aria-label={`현지 사업자 ${label}`} aria-invalid={empty?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange([{...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}}])}/>;};
+ const problem=(p.name.value.trim()&&party_field_problem('name',p.name.value))||(p.address.value.trim()&&party_field_problem('address',p.address.value,country));
+ const input=(key:'name'|'address',label:string,width:Width)=>{const e=p[key],empty=Boolean(party_field_problem(key,e.value,country));return <input className={`${cx(ui.input)} ${styles[width]} ${empty?styles.missing_input:''}`} aria-label={`현지 사업자 ${label}`} aria-invalid={empty?true:undefined} placeholder={label} value={e.value} onChange={ev=>onChange([{...p,[key]:{value:ev.target.value,confirmed:ev.target.value.trim()!==''}}])}/>;};
  // 2026-12-13(담당자 결정): 주소 칸 오른쪽 끝을 주의 문구 칸 오른쪽 선에 맞춘다(party_box — CSS 참고).
  return <div className={`${styles.local_parties} ${styles.party_box}`}>
   <span className={styles.local_title}>현지 사업자 (수입자·유통업자·대리인)</span>
   <div className={styles.local_row}>{input('name','사업자명','w_name')}{input('address','주소','w_addr')}</div>
+  {problem&&<span role="alert" className={styles.warn}>{problem}</span>}
  </div>;
 }
 // 12/3 화면 정리(PM): 안내 문단·기한 유형 줄·"다른 생산분으로 전환"·접힘을 없앴다. 기한 칸 이름은 제품 관리의 기한 종류를 따른다.

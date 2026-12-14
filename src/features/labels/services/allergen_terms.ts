@@ -104,15 +104,17 @@ export function find_term(text: string, name: string): [number, number] | null {
   const units: { s: string; i: number }[] = [];
   for (let i = 0; i < text.length; i++) for (const c of strip(text[i])) units.push({ s: c, i });
   const hay = units.map(u => u.s).join('');
-  const needle = strip(name);
+  // 단수 œuf와 복수 œufs 모두 허용한다. 메추리알은 별개 원료로 유지한다.
+  const needle = strip(name).replace(/^oeufs\b/, 'oeuf');
   // 호두(noix)와 캐슈넛(noix de cajou)처럼 개별 이름에 다른 이름을 포함하는 경우를 구별한다.
   const before = needle === 'egg' || needle === 'eggs' ? '(?<!quail\\s+)'
     : needle === 'wheat' ? '(?<!khorasan\\s+)' : '';
   const after = needle === 'noix' ? '(?!\\s+(?:de\\s+(?:cajou|pecan|macadamia|coco)|du\\s+bresil)\\b)'
     : needle === 'ble' ? '(?!\\s+(?:de\\s+khorasan\\b|\\(epeautre\\)))'
     : needle === 'wheat' ? '(?!\\s+\\(spelt\\))'
-    : needle === 'oeufs' ? '(?!\\s+de\\s+caille\\b)' : '';
-  const re = new RegExp(`(?<![\\p{L}])${before}${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\p{L}])${after}`, 'u');
+    : needle === 'oeuf' ? '(?!\\s+de\\s+caille\\b)' : '';
+  const pattern = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/^oeuf /,'oeufs? ');
+  const re = new RegExp(`(?<![\\p{L}])${before}${pattern}s?(?![\\p{L}])${after}`, 'u');
   const m = re.exec(hay);
   if (!m) return null;
   const first = units[m.index], last = units[m.index + m[0].length - 1];

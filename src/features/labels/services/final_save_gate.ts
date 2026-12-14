@@ -11,6 +11,8 @@ import { allergen_groups_in, target_allergen_groups } from './ai_checks.ts';
 import { country_group } from './allergen_review.ts';
 // @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
 import { local_name, group_name, specific_terms, find_term, name_variants, type AllergenGroup } from './allergen_terms.ts';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { direct_ingredient } from './allergen_statements.ts';
 
 type Result = ReturnType<typeof label_review_result>;
 export type FinalBlocker = { id: string; title: string; lines: string[] };
@@ -47,14 +49,14 @@ export const final_nonblocking_action_ids = ['product_fields', 'nutrition_held',
 type Allergen_mode = 'direct' | 'cross' | 'negative' | 'none';
 const Lb = '(?<![\\p{L}])', Rb = '(?![\\p{L}])';
 const marker_re = new RegExp([
-  `(?<negative>${Lb}(?:(?:does|do)(?:\\s+not|n['’]t)\\s+contain|not\\s+contain|contains?\\s+no|free\\s+of|without|no|ne\\s+contien(?:t|nent)\\s+pas(?:\\s+(?:de|d['’]))?|sans|pas\\s+de|exempt\\s+de)${Rb}|없음|미함유|불포함|(?:포함|함유)하지\\s*않)`,
+  `(?<negative>${Lb}(?:(?:does|do)(?:\\s+not|n['’]t)\\s+contain|not\\s+contain|contains?\\s+no|free\\s+(?:of|from)|without|no|ne\\s+contien(?:t|nent)\\s+pas(?:\\s+(?:de|d['’]))?|sans|pas\\s+de|exempt\\s+de)${Rb}|없음|미함유|불포함|(?:포함|함유)하지\\s*않)`,
   `(?<cross>${Lb}(?:(?:may|might|can|could)\\s+contain|traces?\\s+of|peu(?:t|vent)\\s+contenir|contient\\s+des\\s+traces|traces?\\s+(?:éventuelles?\\s+)?d(?:e|['’])|cross[- ]?contact(?:amination)?|facility|facilities|atelier|workshop)${Rb}|교차\\s*접촉|혼입|같은\\s*시설|시설에서)`,
   `(?<direct>${Lb}(?:contains?|contient|contiennent)${Rb}|함유|포함)`,
 ].join('|'), 'giu');
 export type Allergen_clause_groups = Record<Allergen_mode, Set<string>>;
 // "X-free"·"X free"·"어류 없음"처럼 분류 낱말 뒤에 붙는 미함유 표현은 앞에 오는 표현으로 바꿔 같은 방식으로 본다.
 const normalize_negation = (text: string): string => text.normalize('NFC')
-  .replace(/([\p{L}]+)[\s-]+free(?![\p{L}])(?!\s+of(?![\p{L}]))/giu, 'no $1').replace(/([가-힣A-Za-z]+)\s*(없음|미함유|불포함)/gu, '없음 $1');
+  .replace(/([\p{L}]+)[\s‐‑‒–—−-]+free(?![\p{L}])(?!\s+(?:of|from)(?![\p{L}]))/giu, 'no $1').replace(/([가-힣A-Za-z]+)\s*(없음|미함유|불포함)/gu, '없음 $1');
 type AllergenClauses = Record<Allergen_mode, string[]>;
 function allergen_clauses(text: string): AllergenClauses {
   const out: AllergenClauses = { direct: [], cross: [], negative: [], none: [] };
@@ -108,7 +110,8 @@ function negative_groups(clauses: AllergenClauses, country: 'fr' | 'sg'): Set<st
       let hit;
       while ((hit = find_term(text, name))) text = text.slice(0, hit[0]) + ' ' + text.slice(hit[1]);
     }
-    return text;
+    // 무유당 주장은 우유 미함유, 글루텐 프리 주장은 곡물 자체의 미함유를 의미하지 않는다.
+    return text.replace(/\b(?:lactose|gluten)\b/giu, ' ');
   });
   return clause_groups({ direct: [], cross: [], none: [], negative }, country).negative;
 }
@@ -162,17 +165,16 @@ export const allergen_line_conflicts = (direct: Parameters<typeof allergen_omiss
   allergen_omission_details(direct, row_text, label, country).filter(o => o.reason !== 'omitted').map(o => `${o.label}: ${omission_reason_text[o.reason]}`);
 // 2026-12-10(최유진): FR은 알레르기를 "Contient" 줄이 아니라 원재료 목록 안 강조로 밝힌다(EU 1169/2011 제21조). 그래서 FR의 누락 검사는 원재료 줄을 본다.
 // 등록·확인된 직접 함유 성분은 각각 원재료 줄에 강조되어야 한다.
-// 원재료 줄을 직접 고치면 강조가 사라지므로(edit_draft) 막힌다 — 자동 문구로 되돌려야 한다.
+// 직접 수정 후 복원한 강조도 최종 문구에서 해당 이름과 정확히 일치해야 한다. 혼입·미함유 구간은 제외한다.
 type EmphasisRow = { text: string; status: string; emphasis?: { start: number; end: number }[] } | undefined;
 export function fr_ingredient_emphasis_lines(direct: RegisteredGroup[], ingredients: EmphasisRow, label: (group: string) => string): string[] {
   if (!ingredients || !ingredients.text.trim()) return [];
-  const spans = (ingredients.emphasis ?? []).map(e => ingredients.text.slice(e.start, e.end));
   const out: string[] = [];
   for (const g of direct) {
     for (const specific of registered_names(g, 'fr')) {
       const name = specific ?? group_name.fr[g.group as AllergenGroup] ?? g.group;
-      if (spans.some(span => { const hit = find_term(span, name); return hit !== null && hit[0] === 0 && hit[1] === span.length; })) continue;
-      out.push(`${label(g.group)}: 원재료 목록에 알레르기 이름(${name}) 강조 없음${ingredients.status === 'edited' ? ' · 원재료 줄 직접 수정으로 강조가 사라짐 · 자동 문구로 복원 필요' : ''}`);
+      if (direct_ingredient(ingredients.text,name,'fr',ingredients.emphasis??[])) continue;
+      out.push(`${label(g.group)}: 원재료 목록에 알레르기 이름(${name}) 강조 없음${ingredients.status === 'edited' ? ' · 원재료 줄에 등록된 이름을 다시 입력하거나 자동 문구로 복원 후 확인' : ''}`);
     }
   }
   return out;
@@ -185,7 +187,7 @@ export function sg_ingredient_allergen_lines(direct: RegisteredGroup[], ingredie
   for (const g of direct) {
     for (const specific of registered_names(g, 'sg')) {
       const name = specific ?? group_name.sg[g.group as AllergenGroup] ?? g.group;
-      if (mentions(ingredients.text, name, 'sg')) continue;
+      if (direct_ingredient(ingredients.text,name,'sg')) continue;
       out.push(`${label(g.group)}: 원재료 목록에 알레르기 이름(${name}) 없음 · 싱가포르 식품규정 5(4)(b)(vii)${ingredients.status === 'edited' ? ' · 원재료 줄 직접 수정 확인 필요' : ''}`);
     }
   }
