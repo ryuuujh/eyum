@@ -1,0 +1,7 @@
+/* 12/14 채채: 목록 줄 끝 ⋯ 대신 연한 휴지통 단추 하나(누르면 확인 창) */
+.trash {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 10px; background: transparent; color: #b4bab7; cursor: pointer;
+}
+.trash:hover { background: #fbeeec; color: #a3382c; }
+.trash:focus-visible { outline: 2px solid #38643f; outline-offset: 1px; }

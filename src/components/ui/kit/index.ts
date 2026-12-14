@@ -9,7 +9,7 @@ export { Field, TextInput, Select, TextArea, kit_input_class } from './field';
 export { MenuButton, type MenuItem } from './menu';
 export { KitModal, ConfirmDialog } from './modal';
 export { PageHead, kit_picker_class } from './page_head';
-export { Card, Empty, Skeleton } from './card';
+export { Card, Empty, Skeleton, AiBusy } from './card';
 export { kit_table, Blank } from './table';
 export { UnderlineTabs, Segmented, type TabItem } from './tabs';
 export { Toast } from './toast';

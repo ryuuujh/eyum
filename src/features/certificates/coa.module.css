@@ -5770,3 +5770,223 @@ html:has(.dialog[open]) {
 .free_layer[data-static] {
   pointer-events: none;
 }
+
+/* ============ 서비스 UI 규격 (12/13 8차, 겉모양만) ============
+   색 · 글씨체 · 카드 모서리는 globals.css의 탭 변수로 바뀐다. 여기는 CoA 화면에만 있는 모양.
+   번역본 문서(.doc) 안쪽은 실제 문서 모양이라 건드리지 않는다. */
+.card { border: 0; border-radius: 24px; box-shadow: none; }
+.pane { border: 0; border-radius: 24px; box-shadow: none; }
+.pane_head { border-bottom: 1px solid #eceeed; background: #fff; }
+.pane_title { font-size: 15px; font-weight: 800; }
+.card { padding: 14px 20px; }
+.top_archive { height: 38px; min-height: 38px; padding: 0 16px; border-color: #dcdedc; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.file_icon, .first_icon { border-radius: 14px; background: #e6efe7; color: #38643f; }
+.upload_text strong { font-size: 15px; font-weight: 800; }
+.pane_head { padding-inline: 20px; }
+.dialog { border-radius: 24px; box-shadow: 0 18px 48px rgb(28 33 31 / .18); }
+.alert { border: 0; border-radius: 14px; background: #fcecec; color: #a3382c; }
+.alert_info { border: 0; border-radius: 14px; }
+.button_danger { border-color: #e7b4ae; color: #a3382c; }
+.button_danger:hover:not(:disabled) { background: #fcecec; }
+
+/* 12/13 14차(채채): 위 줄 [보관함] 단추를 규제 탭 [검토 결과 보관함]과 같은 모양으로 (폴더 그림 숨김, 글자 굵기 700). 겉모양만 */
+.top_archive svg {
+  display: none;
+}
+
+.top_archive {
+  font-weight: 700;
+}
+
+/* ============ 12/14 26차 (채채: 원본·번역본 칸 바탕색이 다르고 하늘색이 안 어울림) ============
+   원본(PDF #e6e6e6)·번역본(#f4f6fa 푸른 회색) → 두 칸 모두 서비스 공통 회색 칸 #f1f2f1 */
+.pane_body,
+.pane_body:has(> .pdf_wrap),
+.pane_body:has(> .image_wrap),
+.pane[data-expanded] .pane_body:has(> .doc) {
+  background: #f1f2f1;
+}
+
+/* 작업 줄(파일 · 언어 · AI 번역 · 지우기 · 내보내기 · 저장): 단추 모양·높이를 다른 탭과 같은 38px 알약으로 맞춤 */
+.page .page .top_line { gap: 14px; padding: 14px 20px; }
+.page .top_line .top_sep { height: 24px; background: #eceeed; }
+.page .top_line .button,
+.page .top_line .button_primary,
+.page .top_line .button_ai,
+.page .top_line .button_clear {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 38px; min-height: 38px; padding: 0 16px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; box-shadow: none;
+}
+.page .top_line .button { border: 1px solid #dcdedc; background: #fff; color: #1c211f; }
+.page .top_line .button:hover:not(:disabled) { border-color: #38643f; background: #fff; color: #38643f; }
+.page .top_line .button[aria-expanded="true"] { border-color: #38643f; background: #fff; color: #38643f; }
+.page .top_line .button_primary { border: 1px solid #38643f; background: #38643f; color: #fff; }
+.page .top_line .button_primary:hover:not(:disabled) { border-color: #2e5435; background: #2e5435; }
+.page .top_line .button_ai { border: 1px solid #38643f; background: #fff; color: #38643f; }
+.page .top_line .button_ai:hover:not(:disabled) { background: #e6efe7; }
+.page .top_line .button_clear { width: 38px; padding: 0; border: 1px solid #dcdedc; background: #fff; color: #5d6461; }
+.page .top_line .button_clear:hover:not(:disabled) { border-color: #e7b4ae; color: #a3382c; }
+.page .top_line :is(.button, .button_primary, .button_ai, .button_clear):disabled { opacity: .45; }
+.page .top_line .export_menu_btn svg { margin-right: -2px; }
+/* 원본 언어 상자: 회색(꺼진 칸처럼 보임) 대신 번역 언어 칸과 같은 흰 칸, 고를 수 없으니 꺾쇠 없음 */
+.page .top_line .source_box { display: inline-flex; align-items: center; height: 38px; padding: 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #f7f8f7; color: #1c211f; font-size: 13px; font-weight: 600; }
+.page .top_line .select { height: 38px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.page .top_line .lang_arrow { color: #9aa19d; }
+.page .top_line .menu_down { border: 0; border-radius: 14px; box-shadow: 0 12px 32px rgb(28 33 31 / .16); }
+
+/* ============ 12/14 27차 (채채 캡처 3장) ============ */
+/* 원본·번역본 칸: 바탕이 화면 바탕과 같아 칸 경계가 안 보임 → 흰 카드 안에 회색 칸(모서리 14)으로 */
+.pane_head { border-bottom: 0; }
+.pane_stage { margin: 0 12px 12px; overflow: hidden; border-radius: 14px; }
+.pane_body,
+.pane_body:has(> .pdf_wrap),
+.pane_body:has(> .image_wrap),
+.pane[data-expanded] .pane_body:has(> .doc) {
+  background: #eceeed;
+}
+/* 파일 이름 옆 [변경] 밑줄 글자 → 테두리 작은 알약 [파일 변경] */
+.page .top_line .change_link {
+  display: inline-flex; align-items: center; height: 26px; margin-left: 4px; padding: 0 10px;
+  border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #38643f;
+  font-size: 12px; font-weight: 700; line-height: 1; text-decoration: none;
+}
+.page .top_line .change_link:hover { border-color: #38643f; background: #e6efe7; color: #38643f; }
+/* 번역본 ⓘ 색 뜻 풍선: 서비스 공통 안내 상자 모양·색으로 */
+.check_help_pop {
+  padding: 12px 14px; border: 1px solid #dcdedc; border-radius: 14px; background: #fff;
+  box-shadow: 0 8px 24px rgb(28 33 31 / .12); color: #1c211f; font-size: 12px; line-height: 1.55;
+}
+.check_help_row { align-items: center; gap: 10px; }
+.check_help_row b { width: auto; min-width: 4.5rem; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.check_help_row b[data-tone="red"] { background: #fcecec; color: #a3382c; }
+.check_help_row b[data-tone="amber"] { background: #f8eedb; color: #85601a; }
+.check_help_row b[data-tone="green"] { background: #e6efe7; color: #38643f; }
+.check_help_row b[data-tone="gray"] { background: #f1f2f1; color: #5d6461; }
+.check_help_foot { margin-top: 2px; padding-top: 8px; border-top: 1px solid #eceeed; color: #5d6461; font-size: 12px; }
+
+/* ============ 12/14 28차 (채채: 보관함 수정·삭제 모양을 다른 탭과 통일) ============
+   그림 단추 → 다른 탭(CI/PL 계좌 관리·라벨 이전 작업)과 같은 흰 바탕 테두리 글자 알약 */
+.text_action { display: inline-flex; flex: none; align-items: center; justify-content: center; height: 30px; padding: 0 10px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #5d6461; font: inherit; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; }
+.text_action:hover { border-color: #5d6461; color: #1c211f; }
+.text_action[data-danger] { border-color: #dcdedc; color: #5d6461; }
+.text_action[data-danger]:hover { border-color: #a3382c; background: #fcecec; color: #a3382c; }
+.tb_row { grid-template-columns: 1.75rem minmax(0, 2.4fr) minmax(0, 1fr) 5.5rem 7.25rem 4.25rem 14rem; }
+.tb_actions { gap: 6px; }
+
+/* ================= 좁은 화면 (반응형, 12/14) =================
+   위 규칙의 .compare > .pane:nth-of-type(2){grid-column:2} 때문에 한 열로 쌓여야 할 폭에서도 두 열로 남던 것을 푼다 */
+@media (max-width: 62rem) {
+  .compare > .pane:nth-of-type(2) {
+    grid-column: auto;
+  }
+
+  .compare.compare_first .pane {
+    height: auto;
+    min-height: 12rem;
+  }
+}
+
+/* ================= 좁은 화면 [원본][번역본] 탭 (반응형, 12/14 채채) =================
+   62rem 이하(두 칸이 위아래로 쌓이는 폭)에서는 탭으로 하나씩 본다. 넓은 화면에서는 탭을 숨기고 지금처럼 나란히 */
+.pane_tabs {
+  display: none;
+}
+
+@media (max-width: 62rem) {
+  .pane_tabs {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 .75rem;
+    padding: 4px;
+    border-radius: 999px;
+    background: #e3e6e3;
+  }
+
+  .pane_tab {
+    flex: 1;
+    height: 38px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #5d6461;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .pane_tab[aria-selected="true"] {
+    background: #fff;
+    color: #1c211f;
+    font-weight: 700;
+  }
+
+  .compare[data-view="source"] > .pane:nth-of-type(2):not([data-expanded]),
+  .compare[data-view="target"] > .pane:nth-of-type(1):not([data-expanded]) {
+    display: none;
+  }
+
+  .compare[data-view] > .pane {
+    min-height: 60vh;
+  }
+}
+
+/* 좁은 화면(800px 이하): 위 작업 줄의 언어 칸·[AI 번역]이 화면 밖으로 밀리던 것을 접는다.
+   원본 언어 → 번역 언어는 한 줄에 반씩, [AI 번역]은 그 아래 한 줄 전체. 세로 구분선은 숨김 */
+@media (max-width: 800px) {
+  .page .top_line .top_langs {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .page .top_line .top_langs .lang_field {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .page .top_line .top_langs .top_ai {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 38px;
+  }
+
+  .page .top_line .top_sep {
+    display: none;
+  }
+}
+
+/* 좁은 화면(반응형, 12/14 채채 "글자 줄이고 할 작업만"): 빈 원본·번역본 칸의 안내 글은 숨기고 그림만 */
+@media (max-width: 800px) {
+  .first_note {
+    display: none;
+  }
+
+  /* 새 CoA 등록 칸: '파일 끌어다 놓기 … 최대 20MB' 설명 줄 숨김 (눌러서 고르는 것만) */
+  .upload_text > span {
+    display: none;
+  }
+}
+
+/* 좁은 화면 · CoA 보관함 (반응형, 12/14 채채 캡처 "보관함에서 깨진다"): 열 7개 표가 390폭에 눌려 열 제목이 세로로 쪼개지던 것.
+   검색 한 줄 + 고르기 두 칸씩(정렬은 한 줄), 열 제목 줄 숨김, 원본 한 줄 = 카드: ☆ 성적서 이름 → 제품·언어·등록일·번역본 → [열기]·다운로드·수정·삭제 */
+@media (max-width: 800px) {
+  .archive .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .archive .filters > .search_box, .archive .filters > .select:last-child { grid-column: 1 / -1; }
+  .archive .tb_row.tb_head { display: none; }
+  .archive .tb_group > .tb_row:not(.tb_sub) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > :nth-child(2) { flex: 1 1 calc(100% - 2.5rem); min-width: 0; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > :nth-child(n+3):not(.tb_actions) { flex: none; padding-left: 0; font-size: 12px; color: var(--color_muted); }
+  .archive .tb_group > .tb_row:not(.tb_sub) > :nth-child(3) { margin-left: 1.75rem; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > .tb_actions { display: flex; flex: 1 0 100%; justify-content: flex-end; margin-top: 4px; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > .tb_actions > * { margin: 0 !important; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > .tb_actions > .tb_open { margin-right: auto !important; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > :nth-child(6) { display: inline-flex; align-items: center; gap: 4px; }
+  .archive .tb_group > .tb_row:not(.tb_sub) > :nth-child(6)::before { content: "번역본"; }
+  .archive .tb_group > .tb_row:not(.tb_sub) .icon_action, .archive .tb_group > .tb_row:not(.tb_sub) .tb_pin { opacity: 1; }
+  .archive .tb_sub { display: flex; flex-wrap: wrap; gap: 6px 10px; padding: 10px 14px 10px 2.5rem; }
+  .archive .tb_sub > [role="cell"]:empty { display: none; }
+  .archive .tb_sub > * { flex: 1 1 100%; min-width: 0; }
+}

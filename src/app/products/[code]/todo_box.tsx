@@ -209,7 +209,7 @@ export function TodoBox({ code, view }: { code: string; view: DetailView }) {
           <div>
             <div><span className={cx("text-slate-600")}>{t.scope} · </span><b>{t.def.label}</b> <span className={cx("ml-1")}>{t.value}</span></div>
             <div className={cx("mt-0.5 text-slate-600")}>{t.row?.note ?? '값 확인 필요'} <span className={cx("ml-1 text-xs")}><Uses uses={t.def.uses} /></span></div>
-            {t.row?.status === 'needs_check' && <p className={cx("mt-0.5 text-xs text-amber-800")}>{['hs6', 'hsk10'].includes(t.def.key)
+            {t.row?.status === 'needs_check' && <p className={cx("mt-0.5 text-xs text-amber-800") + ' m_hide'}>{['hs6', 'hsk10'].includes(t.def.key)
               ? 'HS 코드는 개별 확인 필요' : '읽은 자료를 알 수 없음. 개별 확인 필요'}</p>}
           </div>
           <div className={cx("flex flex-wrap items-center gap-1.5")}>

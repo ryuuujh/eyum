@@ -25,7 +25,8 @@ export function HsPanelToggle({ ids, active_view, toggle, selected, ai_status }:
         전체 후보 보기<span aria-hidden="true">{active_view === "all" ? "▲" : "▼"}</span>
       </button>
       <button type="button" id={ids.ai} aria-expanded={active_view === "ai"} aria-controls={ids.panel}
-        disabled={ai_status === "disabled"} onClick={() => toggle("ai")} data-hs-view="ai">
+        disabled={ai_status === "disabled"} onClick={() => toggle("ai")} data-hs-view="ai"
+        className={ai_status === "loading" ? "ai_busy" : undefined}>
         <span aria-hidden="true">✨</span> {ai_status === "loading" ? "AI 분석 중…" : ai_status === "ready" ? "AI 추천 결과" : "AI 후보 추천"}
       </button>
     </div>

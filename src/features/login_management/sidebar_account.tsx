@@ -1,15 +1,15 @@
 "use client";
 
-// 사이드바 맨 아래 계정 줄. 누르면 작은 계정 메뉴(이름 · 직급 · 이메일, 비밀번호 바꾸기, 로그아웃)가 뜬다.
+// 사이드바 맨 아래 계정 줄. 누르면 작은 계정 메뉴(이름 직급 · 이메일, 내 정보, 비밀번호 바꾸기, 로그아웃)가 뜬다.
 // 12/11 채채: 내 계정 페이지 대신 메뉴로 바꿈. 개발 모드(팀 DB 설정 없음)에서는 누를 수 없는 안내 줄만 보인다.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useAccount } from "./account_session";
+import { MyInfoDialog } from "./my_info_dialog";
 import { PasswordDialog } from "./password_dialog";
 import styles from "./sidebar_account.module.css";
 
 const menu_gap = 8;
 const screen_margin = 8;
-const panel_max_width = 264;
 
 function PersonIcon() {
   return (
@@ -34,6 +34,7 @@ export function SidebarAccount() {
   const [open, set_open] = useState(false);
   const [place, set_place] = useState<CSSProperties | null>(null);
   const [password_open, set_password_open] = useState(false);
+  const [info_open, set_info_open] = useState(false);
   const [pending, set_pending] = useState(false);
   const [failed, set_failed] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -52,11 +53,10 @@ export function SidebarAccount() {
         set_place({ left: anchor.right + menu_gap, top: Math.min(Math.max(screen_margin, anchor.bottom - panel.height), max_top) });
         return;
       }
-      // 펼친 사이드바에서는 메뉴 너비를 계정 줄(사이드바 안쪽 너비)에 맞춘다. 좁은 화면처럼 줄이 길면 기본 너비까지만.
-      const width = Math.min(anchor.width, panel_max_width);
+      // 12/14 채채: 펼친 사이드바에서도 접힌 때와 같은 크기(기본 16rem)로. 계정 줄 왼쪽에 맞추고, 화면을 넘으면 안쪽으로 당긴다.
+      const width = panel.width;
       const above = anchor.top - menu_gap - panel.height;
       set_place({
-        width,
         left: Math.min(Math.max(screen_margin, anchor.left), Math.max(screen_margin, window.innerWidth - width - screen_margin)),
         top: above >= screen_margin ? above : Math.min(anchor.bottom + menu_gap, max_top),
       });
@@ -149,11 +149,17 @@ export function SidebarAccount() {
           <div className={styles.menu_head}>
             <span className={styles.avatar} data-large="" aria-hidden="true">{initial}</span>
             <span className={styles.text}>
+              {/* 12/14 채채: 이름 옆에 직급(예: 홍길동 사원) */}
               <NameLine name={name} position={profile.position} />
               {profile.email && profile.email !== name && <span className={styles.detail}>{profile.email}</span>}
             </span>
           </div>
           <hr className={styles.menu_line} />
+          <button type="button" role="menuitem" className={styles.menu_item}
+            onClick={() => { close_menu(false); set_info_open(true); }}>
+            <PersonIcon />
+            내 정보
+          </button>
           <button type="button" role="menuitem" className={styles.menu_item}
             onClick={() => { close_menu(false); set_password_open(true); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -173,6 +179,9 @@ export function SidebarAccount() {
           </button>
           {failed && <p className={styles.menu_error} role="alert">로그아웃 실패. 다시 시도</p>}
         </div>
+      )}
+      {info_open && (
+        <MyInfoDialog profile={profile} on_close={() => { set_info_open(false); trigger.current?.focus(); }} />
       )}
       {password_open && (
         <PasswordDialog email={profile.email} on_close={() => { set_password_open(false); trigger.current?.focus(); }} />

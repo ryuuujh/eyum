@@ -71,7 +71,8 @@ export function UnipassSplit({ children }: { children: ReactNode }) {
     <div className={`${s.split_wrap} ${open ? s.split_open : ""}`}>
       <div className={s.split_bar}>
         <b>UNI-PASS</b>
-        <span className={s.desc}>왼쪽 값 클릭 → 오른쪽 UNI-PASS 칸에 붙여넣기 (Ctrl/⌘+V)</span>
+        {/* 12/13 20차: 접은 화면에서는 오른쪽 UNI-PASS가 없으므로 안내 문구를 바꾼다 */}
+        <span className={s.desc}>{open ? "왼쪽 값 클릭 → 오른쪽 UNI-PASS 칸에 붙여넣기 (Ctrl/⌘+V)" : "값 클릭 → 복사 · [UNI-PASS 띄우기] 또는 [새 창으로 열기] 후 붙여넣기 (Ctrl/⌘+V)"}</span>
         <div className={s.spacer} />
         {split && (
           <button type="button" className={`${s.btn} ${s.split_toggle}`} aria-expanded={open} onClick={() => set_split((x) => (x ? { ...x, open: !x.open } : x))}>

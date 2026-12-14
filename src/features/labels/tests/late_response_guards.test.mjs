@@ -397,7 +397,7 @@ test('44 목록 새로고침은 가장 나중 요청만 반영하고(옛 응답 
  assert.equal(db.label_works.length,1,'새로고침은 서버 행을 바꾸지 않음');
  const ws=src('components/label_workspace.tsx');
  assert.ok(ws.includes("const refreshed=ok?false:await refresh_works();"));
- assert.ok(ws.includes('목록 새로 조회 완료 · 최신 상태 확인 후 재시도')&&ws.includes('목록 조회 실패 · [이전 작업]을 다시 열어 최신 상태 확인'),'새로고침 성공·실패에 맞는 안내');
+ assert.ok(ws.includes('목록 새로 조회 완료 · 최신 상태 확인 후 재시도')&&ws.includes('목록 조회 실패 · [보관함]을 다시 열어 최신 상태 확인'),'새로고침 성공·실패에 맞는 안내');
  assert.ok(ws.includes('set_works(old=>old===null?old:r.list)'),'그사이 목록을 닫았으면 다시 열지 않음');
 });
 test('44 계정이 바뀐 뒤 도착한 목록 응답은 failed(AccountChangedError)로 처리되어 화면에 반영되지 않는다',async()=>{

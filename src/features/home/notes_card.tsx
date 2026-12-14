@@ -17,6 +17,7 @@ import { NoteIcon } from "./note_icons";
 import { note_tab_href, note_tab_of_note, note_tabs } from "./note_tabs";
 import { NoteScopeFilter, note_in_scope, type NoteScope } from "./note_scope_filter";
 import { create_note, delete_note, set_note_resolved, update_note, useHomeNotes, type NoteInput, type StoredNote } from "./notes_store";
+import { demo_notes } from "./home_demo";
 import { date_key_in_zone, format_date_time_ko } from "./home_time";
 
 const mmdd = (iso: string) => (iso ? date_key_in_zone(new Date(iso), hq_timezone).slice(5).replace("-", "/") : "");
@@ -155,18 +156,23 @@ export function NotesCard({ default_country, author }: { default_country: string
   const [action_error, set_action_error] = useState("");
   const [show_all, set_show_all] = useState(false);
 
+  // 등록된 메모가 하나도 없으면 예시 메모를 보인다 (home_demo.ts, 2026-12-14). 예시는 체크·수정·삭제를 막는다
+  const notice = store_notice(notes, "메모");
+  const [demo_list] = useState<StoredNote[]>(() => demo_notes());
+  const demo = !notice && notes.value.length === 0;
+  const all_notes = demo ? demo_list : notes.value;
+
   const by_order = (a: StoredNote, b: StoredNote) => (a.status !== b.status ? (a.status === "open" ? -1 : 1) : a.created_at < b.created_at ? 1 : -1);
   // 카드: 필터 없이 미해결 메모만 최신순. 전체 보기 창: 국가·업무 필터와 해결된 메모 보기 적용
-  const card_list = notes.value.filter((note) => note.status === "open").sort(by_order);
-  const full_list = notes.value
+  const card_list = all_notes.filter((note) => note.status === "open").sort(by_order);
+  const full_list = all_notes
     .filter((note) => !filter_country || note.country_code === filter_country)
     // 관련 업무 필터 하나: HOME에서 쓴 메모의 업무 또는 메모를 쓴 탭 (칩에 보이는 이름과 같음)
     .filter((note) => note_in_scope(note, filter_scope))
     .filter((note) => show_resolved || note.status === "open")
     .sort(by_order);
-  const open_count = notes.value.filter((note) => note.status === "open").length;
-  const resolved_count = notes.value.length - open_count;
-  const notice = store_notice(notes, "메모");
+  const open_count = all_notes.filter((note) => note.status === "open").length;
+  const resolved_count = all_notes.length - open_count;
 
   // 해결·삭제는 팀 DB에 저장이 끝난 뒤 목록에 반영된다. 실패하면 목록은 그대로 두고 안내만 띄운다
   async function run(action: () => Promise<void>) {
@@ -200,8 +206,8 @@ export function NotesCard({ default_country, author }: { default_country: string
       ) : (full ? full_list : card_list).length === 0 ? (
         // 비어 있을 때: 짧은 한 줄 + 작은 안내 한 줄 (카드에서는 남는 자리 가운데, 2026-12-09)
         <EmptyState
-          title={notes.value.length === 0 ? "등록된 메모 없음" : full ? "조건에 맞는 메모 없음" : "미해결 메모 없음"}
-          sub={notes.value.length === 0 ? "[+ 메모 작성]으로 추가" : full ? undefined : "해결된 메모는 [전체 보기]에서 확인"}
+          title={all_notes.length === 0 ? "등록된 메모 없음" : full ? "조건에 맞는 메모 없음" : "미해결 메모 없음"}
+          sub={all_notes.length === 0 ? "[+ 메모 작성]으로 추가" : full ? undefined : "해결된 메모는 [전체 보기]에서 확인"}
         />
       ) : (
         <ul className={full ? styles.plain_list : `${styles.plain_list} ${styles.scroll_list}`}>
@@ -214,6 +220,7 @@ export function NotesCard({ default_country, author }: { default_country: string
                   type="checkbox"
                   className={styles.note_check}
                   checked={resolved}
+                  disabled={demo}
                   onChange={() => run(() => set_note_resolved(note.id, !resolved, author))}
                   aria-label={resolved ? "미해결로 되돌리기" : "해결 완료"}
                   title={resolved ? "미해결로 되돌리기" : "해결 완료"}
@@ -246,14 +253,14 @@ export function NotesCard({ default_country, author }: { default_country: string
                     )}
                   </p>
                 </div>
-                <span className={styles.note_actions}>
+                {!demo && <span className={styles.note_actions}>
                   <button type="button" className={styles.note_icon} onClick={() => set_form({ note })} aria-label="수정" title="수정">
                     <NoteIcon name="edit" />
                   </button>
                   <button type="button" className={styles.note_icon} data-tone="danger" onClick={() => set_confirm_id(note.id)} aria-label="삭제" title="삭제">
                     <NoteIcon name="remove" />
                   </button>
-                </span>
+                </span>}
               </li>
             );
           })}
@@ -269,10 +276,10 @@ export function NotesCard({ default_country, author }: { default_country: string
     <section className={`${styles.card} ${styles.notes_card}`} aria-labelledby="home_notes_heading">
       <div className={styles.card_head}>
         <h2 id="home_notes_heading">
-          메모
+          메모{demo && <span className={styles.count}> 예시</span>}
         </h2>
         <div className={styles.card_actions}>
-          {notes.value.length > 0 && (
+          {all_notes.length > 0 && (
             <button type="button" className={styles.button_small} onClick={() => set_show_all(true)}>
               전체 보기
             </button>

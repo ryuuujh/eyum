@@ -58,3 +58,17 @@ export function ProductTabs({ options, list_error, code, loaded_code, missing_co
     </div>
   </>;
 }
+
+// 2026-12-14(채주현, 전체 UI 25차): 제품 고르기를 식품 규제처럼 드롭다운 하나로(화면 제목 줄 #top_bar_tools에 놓음). 고르면 바로 조회하는 동작은 탭과 같다.
+// 탭에 붙던 '제품 관리 미확인 항목 수'는 제목 줄에 두지 않는다(12/14 채채). 목록 조회 중·오류·빈 목록 안내는 ProductTabs가 본문에 그대로 보인다.
+export function ProductSelect({ options, code, busy, on_select }: {
+  options: ProductOption[]; code: string; busy: boolean; on_select: (code: string) => void;
+}) {
+  return <label className={styles.product_pick}>
+    <span className={styles.visually_hidden}>라벨 제품</span>
+    <select className={styles.product_select} value={code} disabled={busy} aria-label="등록 제품" onChange={e => on_select(e.currentTarget.value)}>
+      {!code && <option value="">제품 선택</option>}
+      {options.map(row => <option key={row.code} value={row.code}>{row.name_ko}</option>)}
+    </select>
+  </label>;
+}

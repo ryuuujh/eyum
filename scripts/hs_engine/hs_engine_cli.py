@@ -344,6 +344,19 @@ def question_for(noun, kind):
     return KIND_QUESTIONS.get(noun) or KIND_QUESTIONS.get(kind)
 
 
+def kind_question_settled(q, material):
+    """12/14 채채: 옵션에서 재질(예: 천연가죽)을 이미 골랐는데 '가방 겉감' 질문이 또 나옴.
+    재질을 적었으면, 그 재질에 맞는 선택지가 없거나(질문이 더 알려 줄 게 없음) 하나뿐이면 질문을 건너뛴다.
+    같은 재질 안에서 갈리는 선택지가 둘 이상(예: 부직포 다회용·포장용, 스테인리스 진공·아님)이면 그대로 묻는다."""
+    if not material or not q:
+        return False
+    mats = [o.get("material") or "" for _, o in q[1]]
+    if not all(mats):  # 재질이 아닌 것을 묻는 선택지가 있으면(용도·종류) 그대로 묻는다
+        return False
+    same = [m for m in mats if m in material or material in m]
+    return len(same) <= 1
+
+
 def apply_answer(inp, noun, kind, answer):
     if answer in dict(LANG):
         out = dict(inp); out["name"] = f"{out['name']} {dict(LANG)[answer]['name']}"; return out
@@ -419,6 +432,7 @@ def main():
         inp = apply_answer(inp, noun, kind, a)
     d = hs_engine.decide(inp) if (steps or inp.get("use")) else d0
     kq = question_for(noun, kind)
+    given_material = str(req.get("material") or "").strip()
     keyring_answered = kind == "keyring" and kq and any(
         answer in {label for label, _ in kq[1]} for answer in answers
     )
@@ -441,7 +455,7 @@ def main():
         ask = {"text": uq[0], "options": [l for l, _ in uq[1]], "free": True, "required": bool(d.get("held"))}
     elif d.get("held") and "언어" in (d.get("question") or ""):
         ask = {"text": "인쇄 언어가 무엇인가요?", "options": [l for l, _ in LANG], "free": False, "required": True}
-    elif kq and not steps and not uq:
+    elif kq and not steps and not uq and not kind_question_settled(kq, given_material):
         ask = {"text": kq[0], "options": [l for l, _ in kq[1]], "free": True, "required": bool(d.get("held"))}
     elif d.get("held"):
         mats = MATERIAL_CHOICES.get(kind) if "재질" in (d.get("question") or "") else None

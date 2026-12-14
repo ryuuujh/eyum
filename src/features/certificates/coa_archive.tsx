@@ -41,6 +41,11 @@ function NoteIcon() {
 
 // 아이콘 버튼 (마우스를 올리면 이름이 보인다)
 // tip: 마우스를 올리면 뜨는 짧은 이름 (2026-12-13 담당자 요청 — 풍선 도움말은 모두 뺐고, 그림뿐인 이 세 단추만 '다운로드'·'수정'·'삭제'를 남긴다)
+// 12/14 28차(채채: 보관함의 수정·삭제가 다른 탭과 모양이 다름) → 수정·삭제는 그림 대신 다른 탭과 같은 글자 알약(text_action). 다운로드는 그림 그대로
+function TextAction({ label, text, danger = false, onClick }: { label: string; text: string; danger?: boolean; onClick: () => void }) {
+  return <button type="button" className={styles.text_action} data-danger={danger || undefined} aria-label={label} onClick={onClick}>{text}</button>;
+}
+
 function IconAction({ label, tip, danger = false, onClick, children }: { label: string; tip: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" className={styles.icon_action} data-danger={danger || undefined} title={tip} aria-label={label} onClick={onClick}>
@@ -232,13 +237,8 @@ export function CoaArchive({
                     <IconAction label="원본 다운로드" tip="다운로드" onClick={() => void download_original(original).catch((failure) => window.alert(failure instanceof Error ? failure.message : "원본 파일을 받지 못했습니다."))}>
                       <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
                     </IconAction>
-                    <IconAction label="편집 (성적서 이름·비고)" tip="수정" onClick={() => set_editing(original)}>
-                      <path d="M4 20h4L19 9l-4-4L4 16z" />
-                      <path d="m13.5 6.5 4 4" />
-                    </IconAction>
-                    <IconAction label="원본 삭제 (번역본 포함)" tip="삭제" danger onClick={() => on_delete_original(original)}>
-                      <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                    </IconAction>
+                    <TextAction label="편집 (성적서 이름·비고)" text="수정" onClick={() => set_editing(original)} />
+                    <TextAction label="원본 삭제 (번역본 포함)" text="삭제" danger onClick={() => on_delete_original(original)} />
                   </span>
                 </div>
 
@@ -279,8 +279,8 @@ export function CoaArchive({
                           <button
                             type="button"
                             className={styles.icon_action}
-                            title="다운로드"
-                            aria-label="번역본 다운로드"
+                            title="내보내기"
+                            aria-label="번역본 내보내기"
                             aria-expanded={download_menu === translation.id}
                             onClick={() => set_download_menu((current) => (current === translation.id ? null : translation.id))}
                           >
@@ -298,7 +298,7 @@ export function CoaArchive({
                                   export_as("pdf", export_data(original, translation));
                                 }}
                               >
-                                PDF 내보내기
+                                PDF (.pdf)
                               </button>
                               <button
                                 type="button"
@@ -308,18 +308,13 @@ export function CoaArchive({
                                   export_as("docx", export_data(original, translation));
                                 }}
                               >
-                                Word(.docx) 내보내기
+                                Word (.docx)
                               </button>
                             </span>
                           )}
                         </span>
-                        <IconAction label="편집 (번역본 이름·비고)" tip="수정" onClick={() => set_editing_translation({ original, translation })}>
-                          <path d="M4 20h4L19 9l-4-4L4 16z" />
-                          <path d="m13.5 6.5 4 4" />
-                        </IconAction>
-                        <IconAction label="번역본 삭제" tip="삭제" danger onClick={() => on_delete_translation(translation)}>
-                          <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                        </IconAction>
+                        <TextAction label="편집 (번역본 이름·비고)" text="수정" onClick={() => set_editing_translation({ original, translation })} />
+                        <TextAction label="번역본 삭제" text="삭제" danger onClick={() => on_delete_translation(translation)} />
                       </span>
                     </div>
                   ))}

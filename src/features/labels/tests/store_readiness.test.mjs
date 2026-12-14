@@ -41,7 +41,7 @@ test('34 허용 범위(store_gate)·화면 상태(store_view): 표 없음·권�
  assert.deepEqual(store_gate('rpc_missing'),{list:true,save:false});
  for(const k of ['checking','unverified','network','error','auth'])assert.deepEqual(store_gate(k),{list:true,save:true},k);
  const none=store_view('works','not_deployed',null);assert.equal(none.list,false);assert.equal(none.save,false);assert.ok(none.notice.includes('저장 DB 미적용'));   // 12/10: 정상 동작 설명을 뺀 원인·조치 문구로 변경
- assert.ok(store_notice.works.rpc_missing.includes('저장 함수 미적용')&&store_notice.works.rpc_missing.includes('이전 작업 조회'));
+ assert.ok(store_notice.works.rpc_missing.includes('저장 함수 미적용')&&store_notice.works.rpc_missing.includes('보관함 조회'));
  const unverified=store_view('works','unverified',null);assert.equal(unverified.kind,'unverified');assert.equal(unverified.notice,'','표만 읽혔다는 이유로 준비 완료·사용 가능 안내를 만들지 않음');
  assert.equal(store_view('works',undefined,null).kind,'checking');
  assert.equal(store_view('works','unverified','rpc_missing').kind,'rpc_missing','실제 시도의 오류가 확인 결과보다 우선');

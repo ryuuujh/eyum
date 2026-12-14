@@ -412,6 +412,244 @@ h1, h2, p {
   box-shadow: 0 0 0 3px var(--color_primary_tint);
 }
 
+/* ================= 공통 틀 겉모양: HOME 규격 (2026-12-13) =================
+   사이드바 = 떠 있는 흰 카드(모서리 24, 펼침 220px · 접힘 76px), 위 줄 = 탭 이름이 적힌 제목 줄.
+   겉모양만 바꾼다: 클래스 이름, #top_bar_tools 자리, 위 줄 높이(4.25rem, HOME은 3.5rem), 본문 여백, :root 색 변수는 그대로.
+   본문 폭은 펼침 12px · 접힘 28px 줄어든다 (열 폭 14rem → 14.75rem, 4rem → 5.75rem. HOME 계산은 home_dashboard.tsx sidebar_open_rem) */
+.app_shell {
+  --frame_ink: #1c211f;
+  --frame_muted: #5d6461;
+  --frame_accent: #38643f;
+  --frame_accent_tint: #e6efe7;
+  --frame_line: #eceeed;
+  --frame_gray: #f1f2f1;
+  --frame_font: "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  grid-template-columns: 14.75rem minmax(0, 1fr);
+  background: var(--frame_gray);
+}
+
+.app_shell:has(.sidebar_toggle[aria-expanded="false"]) {
+  grid-template-columns: 5.75rem minmax(0, 1fr);
+}
+
+.top_bar {
+  background: transparent;
+  border-bottom: 0;
+  font-family: var(--frame_font);
+}
+
+/* 제목 줄 바로 아래에 본문이 오게 위 여백을 줄인다 (전에는 띠 아래 16~40px). 홈 · 제품 관리는 위 줄이 없어 자기 여백을 그대로 쓰고, CoA는 화면이 스스로 위로 당겨 놓아(첫 카드가 제목 줄 바로 아래) 그대로 둔다 */
+.app_shell:not([data-tab="home"], [data-tab="products"], [data-tab="certificates"]) .main_content {
+  padding-top: .5rem;
+}
+
+/* 좌우 가장자리 28px (규격 edge 28): 모든 탭에서 사이드바와 본문 사이 간격이 같다. 넓은 화면에서도 본문을 가운데로 모으지 않고 사이드바 옆에서 시작해 화면 폭을 채운다
+   (전에는 최대 94rem에서 가운데 정렬이라 넓은 화면일수록 사이드바와 본문 사이가 벌어졌음. 12/13 담당자 요청).
+   제목 줄은 10px 내려 제목 가운데가 사이드바 로고 높이(캔버스의 제목 줄 위치)에 오게 한다. 높이 4.25rem은 그대로 */
+@media (min-width: 801px) {
+  .app_shell .top_bar,
+  .app_shell .main_content {
+    padding-inline: 1.75rem;
+  }
+  .app_shell .main_content {
+    max-width: none;
+    margin-inline: 0;
+  }
+  .app_shell .top_bar {
+    margin-top: .625rem;
+  }
+}
+
+.dashboard_name {
+  color: var(--frame_ink);
+  font-size: 1.375rem;   /* 규격 화면 제목 22px (제품 관리 화면 제목과 같은 크기) */
+  line-height: 1.3;
+}
+
+.dashboard_name strong {
+  color: var(--frame_ink);
+  font-weight: 800;
+  letter-spacing: -.3px;
+}
+
+.country_picker select {
+  /* 드롭다운 공통 모양(규격 입력 칸): 높이 38 · 모서리 10 · 옅은 테두리 · 글씨 13 굵게 · 오른쪽 꺾쇠. 식품 규제의 검토 제품 선택(regulations.module.css .context select)도 같은 값 */
+  height: 2.375rem;
+  min-height: 2.375rem;
+  padding: 0 2.125rem 0 .875rem;
+  border: 1px solid #dcdedc;
+  border-radius: .625rem;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235d6461' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right .75rem center;
+  color: var(--frame_ink);
+  font-family: var(--frame_font);
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 2.25rem;
+}
+
+/* 계정 줄: 왼쪽 계정, 오른쪽 알림 종 (접으면 종이 위, 계정이 아래) */
+.sidebar_account_row {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.sidebar_account_row > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.country_picker select:hover, .country_picker select:focus-visible {
+  border-color: var(--frame_accent);
+}
+
+.country_picker select:focus-visible {
+  box-shadow: 0 0 0 3px var(--frame_accent_tint);
+}
+
+@media (min-width: 801px) {
+  .sidebar {
+    top: 1rem;
+    height: calc(100dvh - 2rem);
+    margin: 1rem 0 1rem 1rem;
+    padding: 1.25rem .75rem .875rem;
+    border-right: 0;
+    border-radius: 1.5rem;
+    color: var(--frame_ink);
+    font-family: var(--frame_font);
+    font-size: .9375rem;   /* 메뉴 글씨 15px (전 14px) */
+  }
+
+  .sidebar_header {
+    min-height: 0;
+    padding: 0 .5rem 1.125rem;
+  }
+
+  .sidebar nav {
+    gap: .375rem;
+    padding: 0;
+  }
+
+  .sidebar nav a {
+    gap: .625rem;
+    min-height: 2.875rem;
+    padding: .6875rem .875rem;
+    border: 0;
+    border-radius: .75rem;
+    color: var(--frame_ink);
+    font-weight: 500;
+  }
+
+  .country_menu {
+    gap: .375rem;
+  }
+
+  .menu_divider {
+    margin: .5rem .75rem;
+    border-top-color: var(--frame_line);
+  }
+
+  .sidebar_footer {
+    gap: .375rem;
+    padding-top: 0;
+  }
+
+  .sidebar_footer .menu_divider {
+    margin: .125rem 0 0;
+  }
+
+  .menu_icon, .task_number {
+    flex-basis: 1.375rem;
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+
+  .menu_icon {
+    padding: .125rem;
+    stroke-width: 2;
+  }
+
+  .task_number {
+    border: 1px solid #cfd3d0;
+    background: #fff;
+    color: var(--frame_muted);
+    font-size: .75rem;   /* 번호 12px (전 11px) */
+    font-weight: 800;
+  }
+
+  .sidebar_toggle {
+    border-radius: .625rem;
+    background: var(--frame_gray);
+    color: var(--frame_muted);
+  }
+
+  .sidebar_toggle:hover {
+    background: #e7e9e7;
+  }
+
+  .sidebar nav a:hover {
+    background: var(--frame_gray);
+  }
+
+  .sidebar nav a[aria-current="page"] {
+    color: var(--frame_accent);
+    background: var(--frame_accent_tint);
+    font-weight: 700;
+  }
+
+  .sidebar nav a[aria-current="page"] .task_number {
+    border-color: var(--frame_accent);
+    background: var(--frame_accent);
+    color: #fff;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) {
+    padding: 1rem .5rem .875rem;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) .sidebar_header {
+    padding: .125rem 0 .5rem;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) nav a {
+    padding-inline: 0;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) .country_menu {
+    margin-top: 0;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) .sidebar_account_row {
+    flex-direction: column-reverse;
+    gap: .625rem;
+    padding-top: .375rem;
+  }
+
+  /* 위 줄에 아무것도 없는 화면(홈 · 제품 관리)은 위 줄을 접는다 (제품 관리는 본문 제목이 다른 탭 제목과 같은 높이에 옴) */
+  .top_bar[data-empty] {
+    display: none;
+  }
+}
+
+/* 제목 줄 오른쪽: 국가 선택 + 탭이 끼워 넣는 도구 */
+.top_bar_right, .top_bar_right > #top_bar_tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.top_bar_right > #top_bar_tools:empty {
+  display: none;   /* 도구가 없는 탭에서 국가 선택 오른쪽에 빈 간격이 남지 않게 */
+}
+
+.top_bar_right {
+  margin-left: auto;
+}
+
 @media (max-width: 800px) {
   .app_shell, .app_shell:has(.sidebar_toggle[aria-expanded="false"]) {
     grid-template-areas: "brand header" "menu menu" "main main";
@@ -433,6 +671,8 @@ h1, h2, p {
     min-height: 3.5rem;
     justify-content: flex-end;
     padding-inline: .5rem;
+    background: var(--color_surface);   /* 좁은 화면은 전과 같은 흰 띠 (12/13) */
+    border-bottom: 1px solid var(--color_border);
   }
   .country_picker {
     gap: var(--space_2);
@@ -483,3 +723,601 @@ h1, h2, p {
     display: inline-flex;
   }
 }
+
+/* ============ 서비스 UI 규격: 라벨링 · CI/PL · 수출신고서 · CoA (12/13 8차) ============
+   이 네 탭은 색 · 모서리 · 글씨체를 공통 변수로 쓰고 있어, 변수 값만 규격 값으로 바꾼다 (동작 · 배치는 그대로).
+   탭마다 따로 맞출 모양은 각 탭 CSS 파일 끝의 "서비스 UI 규격" 구역에 있다. */
+.app_shell:is([data-tab="labels"], [data-tab="export_documents"], [data-tab="export_declaration"], [data-tab="certificates"]) {
+  --color_primary: #38643f;
+  --color_primary_tint: #e6efe7;
+  --color_primary_border: #cfdccf;
+  --color_info: #3b5a85;
+  --color_info_tint: #e8eef6;
+  --color_background: #f1f2f1;
+  --color_text: #1c211f;
+  --color_muted: #5d6461;
+  --color_border: #e1e3e1;
+  --font_body: var(--frame_font);
+  --text_body: .875rem;
+  --text_card_title: 1rem;
+  --radius_card: 1.5rem;
+  --shadow_card: none;
+  color: var(--color_text);
+  font-family: var(--frame_font);
+  font-size: .875rem;
+}
+
+/* ============ 사이드바 접기 · 펴기 이어 보이기 (12/13 9차) ============
+   접어도 위 여백 · 머리 줄 높이를 그대로 둬 메뉴 아이콘이 같은 높이에 남고, 폭은 부드럽게 바뀐다 */
+@media (min-width: 801px) {
+  .app_shell {
+    transition: grid-template-columns .2s ease;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) {
+    padding: 1.25rem .5rem .875rem;
+  }
+
+  .sidebar:has(.sidebar_toggle[aria-expanded="false"]) .sidebar_header {
+    padding: 0 0 1.125rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app_shell {
+    transition: none;
+  }
+}
+
+/* ============ 드롭다운 공통 모양 (12/13 10차) ============
+   칸: 높이 38 · 모서리 10 · 옅은 테두리. 펼친 목록: 브라우저 기본 회색 목록 대신 둥근 흰 상자(모서리 14) + 줄마다 모서리 8, 고른 줄은 연초록
+   (HOME · CoA가 이미 쓰는 방식과 같은 appearance: base-select. 이를 아는 크롬 · 엣지 최신에서만 목록이 바뀌고, 나머지는 전처럼 기본 목록).
+   모두 :where(우선순위 0)라 탭 CSS가 따로 정한 값(HOME · CoA 목록 등)이 있으면 그 값이 이긴다. 동작 · 값은 그대로.
+   칸 배경에 꺾쇠를 직접 그리는 탭(규제 · CI/PL · 제품 관리)은 각 탭 CSS에서 ::picker-icon 을 숨긴다 */
+:where(select:not([multiple], [size])) {
+  height: 2.375rem;
+  padding: 0 .75rem 0 .875rem;
+  border: 1px solid #dcdedc;
+  border-radius: .625rem;
+  background-color: #fff;
+  color: #1c211f;
+  font-size: .8125rem;
+  cursor: pointer;
+}
+
+@supports (appearance: base-select) {
+  /* 탭 CSS의 appearance: none 보다 앞서야 목록 모양이 바뀐다 */
+  select:not([multiple], [size]), select:not([multiple], [size])::picker(select) {
+    appearance: base-select !important;
+  }
+
+  /* 기본 화살표(검은 세모) 대신 다른 칸과 같은 꺾쇠 */
+  :where(select:not([multiple], [size]))::picker-icon {
+    content: "";
+    flex: none;
+    width: .75rem;
+    height: .75rem;
+    margin-left: auto;   /* 글자 길이와 상관없이 칸 오른쪽 끝에 */
+    padding-left: .5rem;
+    box-sizing: content-box;
+    background-origin: content-box;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%231c211f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E") center / .75rem no-repeat;
+  }
+
+  .country_picker select::picker-icon {
+    display: none;   /* 제목 줄 국가 선택은 칸 배경에 꺾쇠를 그린다 */
+  }
+
+  :where(select:not([multiple], [size]))::picker(select) {
+    box-sizing: border-box;
+    min-width: anchor-size(width);
+    max-height: 20rem;
+    margin: .375rem 0;
+    padding: .375rem;
+    border: 0;
+    border-radius: .875rem;
+    background: #fff;
+    box-shadow: 0 12px 32px rgb(28 33 31 / .16), 0 0 0 1px #eceeed;
+    color: #1c211f;
+    font-family: "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+    font-size: .8125rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    line-height: 1.4;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  :where(select:not([multiple], [size]) option) {
+    min-height: 2.25rem;
+    padding: 0 .75rem;
+    border-radius: .5rem;
+    background: transparent;
+    color: #1c211f;
+    font-size: .8125rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  :where(select:not([multiple], [size]) option)::checkmark {
+    display: none;
+  }
+
+  :where(select:not([multiple], [size]) option:is(:hover, :focus-visible)) {
+    background: #f1f2f1;
+    outline: none;
+  }
+
+  /* 공통 초점 테두리(파란 3px)는 목록 줄에서는 바탕색으로 대신한다 */
+  select:not([multiple], [size]) option:focus-visible {
+    outline: none;
+  }
+
+  :where(select:not([multiple], [size]) option:checked) {
+    background: #e6efe7;
+    color: #38643f;
+    font-weight: 700;
+  }
+
+  :where(select:not([multiple], [size]) option:disabled) {
+    color: #a3a8a5;
+    cursor: default;
+  }
+}
+
+/* ============ AI 처리 중 표시 공통 모양 (12/13 11차) ============
+   AI가 읽기 · 번역 · 분석 · 찾기를 하는 동안: 도는 고리(14) + 초록 글자 13/600 한 줄 (CoA 번역 진행 줄과 같은 모양).
+   data-block 이면 결과가 나올 자리에 놓는 상자(회색 안쪽 칸, 고리 24, 아래 줄에 작은 안내). 어느 탭이든 className="ai_busy" 로 쓴다
+   (부품: src/components/ui/kit AiBusy). 움직임 줄이기 설정이면 고리가 돌지 않는다 */
+.ai_busy {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  color: #38643f;
+  font-family: var(--frame_font, "eyum_noto_sans_kr", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif);
+  font-size: .8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai_busy::before {
+  content: "";
+  flex: none;
+  box-sizing: border-box;
+  width: .875rem;
+  height: .875rem;
+  border: 2px solid #c9dccb;
+  border-top-color: #38643f;
+  border-radius: 999px;
+  animation: ai_busy_spin .8s linear infinite;
+}
+
+.ai_busy small {
+  color: #5d6461;
+  font-size: .75rem;
+  font-weight: 400;
+}
+
+.ai_busy[data-block] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .625rem;
+  min-height: 7.5rem;
+  padding: 1.5rem;
+  border-radius: .875rem;
+  background: #f1f2f1;
+  font-size: .875rem;
+  text-align: center;
+}
+
+.ai_busy[data-block]::before {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-width: 3px;
+}
+
+@keyframes ai_busy_spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai_busy::before { animation: none; }
+}
+
+/* ================= 좁은 화면 (반응형, 12/14) =================
+   800px 이하(사이드바가 위 메뉴가 되는 폭)에서 위 줄에 탭 도구(#top_bar_tools)가 있으면
+   로고·메뉴 아래 한 줄로 내려 제목 줄이 세 줄로 쌓이지 않게 한다. */
+@media (max-width: 800px) {
+  .app_shell:has(#top_bar_tools:not(:empty)) {
+    grid-template-areas:
+      "brand brand"
+      "menu menu"
+      "header header"
+      "main main";
+  }
+
+  .app_shell .top_bar {
+    padding: .5rem .75rem;
+  }
+
+  .app_shell .top_bar_right {
+    flex: 1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  #top_bar_tools {
+    flex-wrap: wrap;
+  }
+}
+
+/* ================= 왼쪽 서랍 메뉴 (반응형, 12/14 채채) =================
+   800px 이하: 메뉴가 위에서 내려오지 않고, 넓은 화면의 사이드바처럼 왼쪽에서 세로로 밀려 나온다.
+   위 줄 세 줄 아이콘으로 열고, 닫기(×) · 뒤 배경 · Esc · 메뉴 링크를 누르면 닫힌다 (sidebar_toggle.tsx).
+   넓은 화면에서는 서랍 머리 줄 · 배경을 숨기기만 한다. */
+.drawer_head,
+.drawer_backdrop,
+.sidebar_toggle .drawer_icon {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .sidebar_toggle svg:not(.drawer_icon) {
+    display: none;
+  }
+
+  .app_shell .sidebar_toggle[aria-expanded] svg.drawer_icon {
+    display: block;
+    transform: none;   /* 위쪽 규칙이 접기 아이콘을 돌려 놓은 것을 세 줄 아이콘에는 쓰지 않음 */
+  }
+
+  .app_shell .sidebar nav#sidebar_menu {
+    position: fixed;
+    z-index: 951;   /* 메모 버튼(900) 위, 창(1000~)은 그 위 */
+    inset: 0 auto 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space_1);
+    width: min(17.5rem, 84vw);
+    padding: 0 .75rem 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: 0 1.5rem 1.5rem 0;
+    background: var(--color_surface, #fff);
+    box-shadow: 0 0 2rem rgb(0 0 0 / .18);
+    transform: translateX(0);
+    visibility: visible;
+    transition: transform .22s ease, visibility .22s;
+  }
+
+  .app_shell .sidebar:has(.sidebar_toggle:is([aria-expanded="false"], [data-auto])) nav#sidebar_menu {
+    transform: translateX(-105%);
+    visibility: hidden;
+    box-shadow: none;
+  }
+
+  .app_shell .sidebar nav#sidebar_menu .country_menu {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app_shell .sidebar nav#sidebar_menu .sidebar_footer {
+    margin-top: auto;
+  }
+
+  .drawer_head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 3.5rem;
+    margin: 0 -.75rem .25rem;
+    padding: 0 .5rem 0 1rem;
+    background: inherit;
+  }
+
+  .drawer_close {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color_text);
+    cursor: pointer;
+  }
+
+  .drawer_close:hover {
+    background: #f1f2f1;
+  }
+
+  .drawer_backdrop {
+    position: fixed;
+    z-index: 950;
+    inset: 0;
+    display: block;
+    background: rgb(28 33 31 / .38);
+  }
+
+  html:has(.drawer_backdrop) {
+    overflow: hidden;
+  }
+
+  /* 서랍 메뉴가 생겨 위 줄에 따로 펼칠 자리(menu)가 필요 없다 */
+  .app_shell,
+  .app_shell:has(.sidebar_toggle[aria-expanded="false"]) {
+    grid-template-areas: "brand header" "main main";
+    grid-template-rows: auto 1fr;
+  }
+
+  .app_shell:has(#top_bar_tools:not(:empty)) {
+    grid-template-areas:
+      "brand brand"
+      "header header"
+      "main main";
+    grid-template-rows: auto auto 1fr;
+  }
+
+  /* 로고를 왼쪽, 메뉴 단추를 그 앞에 (웹 사이드바와 같은 쪽) */
+  .app_shell .sidebar:has(.sidebar_toggle[aria-expanded]) .sidebar_header {
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    gap: .25rem;
+    padding-inline: .5rem;
+  }
+
+  .app_shell .sidebar:has(.sidebar_toggle) .wordmark {
+    display: inline-flex;
+  }
+}
+
+@media (max-width: 800px) {
+  /* 라벨링 본문은 넓은 화면에서 제목 줄 쪽으로 끌어올려 두었는데(margin-top 음수), 좁은 화면에서는 제품 탭 줄이 위 줄에 가려져 되돌린다 */
+  .app_shell[data-tab="labels"] .main_content > :first-child {
+    margin-top: .25rem;
+  }
+}
+
+@media (max-width: 800px) and (prefers-reduced-motion: reduce) {
+  .app_shell .sidebar nav#sidebar_menu {
+    transition: none;
+  }
+}
+
+/* ================= 좁은 화면 위 줄 도구 한 줄로 (반응형, 12/14 채채 캡처) =================
+   800px 이하에서 국가 선택 · 제품 선택 · 보관함(이전 작업) 단추가 두세 줄로 흩어지던 것을 한 줄로.
+   국가 선택과 단추는 제 폭, 제품 선택이 남는 폭을 쓴다 (식품 규제 .context · 라벨링 .product_pick) */
+@media (max-width: 800px) {
+  .app_shell .top_bar_right {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: .375rem;
+    min-width: 0;
+  }
+
+  .app_shell .top_bar_right > .country_picker {
+    flex: none;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: .375rem;
+    min-width: 0;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools > * {
+    flex: none;
+    min-width: 0;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools > :first-child {
+    flex: 1 1 auto;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools > :first-child:only-child {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: .375rem;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools > :first-child:only-child > * {
+    flex: none;
+    min-width: 0;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools > :first-child:only-child > :first-child {
+    flex: 1 1 auto;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools :is(select, button) {
+    white-space: nowrap;
+  }
+
+  .app_shell .top_bar_right > #top_bar_tools select {
+    width: 100%;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ================= 좁은 화면 [⋯] 더 보기 (반응형, 12/14 채채) =================
+   src/components/mobile_more.tsx: 800px 이하에서만 [⋯] 단추가 보이고, 덜 쓰는 단추는 그 안의 작은 목록으로 들어간다.
+   넓은 화면은 감싼 상자가 없는 것처럼(display: contents) 원래 자리에 그대로 */
+.m_more,
+.m_more_panel {
+  display: contents;
+}
+
+.m_more_btn {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .m_more {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+  }
+
+  .m_more_btn {
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid #dcdedc;
+    border-radius: 999px;
+    background: #fff;
+    color: #1c211f;
+    cursor: pointer;
+  }
+
+  .m_more[data-open] .m_more_btn {
+    background: #f1f2f1;
+  }
+
+  .m_more_panel {
+    display: none;
+  }
+
+  .m_more[data-open] .m_more_panel {
+    position: absolute;
+    z-index: 60;
+    top: calc(100% + 6px);
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 11.5rem;
+    padding: 8px;
+    border: 1px solid #e1e3e1;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgb(0 0 0 / .12);
+  }
+
+  .m_more[data-open] .m_more_panel > *,
+  .m_more[data-open] .m_more_panel > * > button {
+    width: 100%;
+    justify-content: flex-start;
+    white-space: nowrap;
+  }
+
+  /* 목록 안 단추는 테두리 없는 한 줄 항목으로 */
+  .m_more[data-open] .m_more_panel > :is(button, a),
+  .m_more[data-open] .m_more_panel > * > :is(button, a):first-child {
+    min-height: 38px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #1c211f;
+    font-size: 13px;
+    font-weight: 600;
+    gap: 6px;
+  }
+
+  .m_more[data-open] .m_more_panel > :is(button, a):hover,
+  .m_more[data-open] .m_more_panel > * > :is(button, a):first-child:hover {
+    background: #f1f2f1;
+  }
+
+  /* 아이콘만 있는 단추(CoA 작업 화면 비우기 등)는 목록 안에서 이름을 같이 보인다 */
+  .m_more[data-open] .m_more_panel > button[aria-label]:not(:has(*:not(svg, path, circle, line, rect)))::after {
+    content: attr(aria-label);
+  }
+
+  .app_shell .m_more[data-open] .m_more_panel > button {
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+  }
+
+  /* 안쪽에서 또 열리는 메뉴(내려받기 ⌄ 등)는 목록 아래로 펼친다.
+     제품 내려받기 메뉴는 위치를 style 속성으로 정해 두어 !important로만 덮인다 */
+  .m_more[data-open] .m_more_panel [role="menu"],
+  .m_more[data-open] .m_more_panel > * > :not(:first-child) {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    margin-top: 4px;
+    padding: 8px 10px !important;
+    box-shadow: none !important;
+    background: #f6f7f6 !important;
+  }
+}
+
+/* 좁은 화면에서 숨기는 보조 설명 (반응형, 12/14 채채 "글자 줄이고 할 작업만"). 예: 제품 할 일의 '읽은 자료를 알 수 없음. 개별 확인 필요' */
+@media (max-width: 800px) {
+  .m_hide {
+    display: none !important;
+  }
+}
+
+/* 좁은 화면에서만 보이는 것 (반응형, 12/14). 예: HS 찾기 고른 후보 안의 근거 링크 — 넓은 화면은 오른쪽 근거 칸에 있음 */
+.m_show {
+  display: none !important;
+}
+@media (max-width: 800px) {
+  .m_show {
+    display: flex !important;
+  }
+  .hs_inline_links {
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .hs_inline_links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid #dcdedc;
+    background: #fff;
+    color: #38643f;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+}
+
+/* 좁은 화면 표 → 줄마다 카드 (반응형, 12/14 채채 캡처 "부속물품 옵션 표 글자가 세로로 깨짐").
+   table에 m_card_table, 칸마다 data-label(이름). data-head 칸은 카드 제목처럼 굵게 */
+@media (max-width: 800px) {
+  table.m_card_table { min-width: 0 !important; }
+  table.m_card_table thead { display: none; }
+  table.m_card_table, table.m_card_table tbody, table.m_card_table tr { display: block; width: 100%; }
+  table.m_card_table tr { padding: 10px 0; border-bottom: 1px solid #e7e9e7; }
+  table.m_card_table td { position: relative; display: block !important; min-height: 30px; padding: 6px 0 6px 7.25rem !important; border: 0 !important; white-space: normal !important; text-align: left !important; line-height: 1.5; overflow-wrap: anywhere; }
+  table.m_card_table td::before { content: attr(data-label); position: absolute; left: 0; top: 8px; width: 6.75rem; color: #6b716d; font-size: 12px; font-weight: 600; }
+  table.m_card_table td > span:first-child { white-space: nowrap; }
+  table.m_card_table td > span + span { display: block; font-size: 12px; }
+  table.m_card_table td[data-label=""] { padding-left: 0 !important; text-align: right !important; }
+  table.m_card_table td[data-label=""]::before, table.m_card_table td[data-head]::before { content: none; }
+  table.m_card_table td[data-head] { padding-left: 0 !important; font-size: 14px; font-weight: 800; }
+  table.m_card_table td input { display: block; width: 100% !important; min-width: 0; }
+}
+
+/* 좁은 화면 탭 → 위아래 목록 (반응형, 12/14 채채 "제품 등록 탭 5개를 옆으로 넘기지 말고 위아래로") — TabBar stack_on_mobile */
+@media (max-width: 800px) {
+  .m_tab_stack { flex-direction: column; gap: 0 !important; overflow: hidden !important; border: 1px solid #dcdedc !important; border-radius: 14px; background: #fff; }
+  .m_tab_stack > button { display: flex; align-items: center; justify-content: space-between; min-height: 42px; margin: 0 !important; padding: 0 14px !important; border: 0 !important; border-bottom: 1px solid #eceeed !important; font-size: 13px; text-align: left; }
+  .m_tab_stack > button:last-child { border-bottom: 0 !important; }
+  .m_tab_stack > button[aria-current] { background: #eef3ef; box-shadow: inset 3px 0 0 #38643f !important; border-bottom-color: #eceeed !important; }
+  .m_tab_stack > button[aria-current]:last-child { border-bottom: 0 !important; }
+}
+
+/* 12/14 35차: 마우스를 올리면 뜨는 설명 풍선(components/title_tooltip.tsx) = 브라우저 기본 회색 풍선 대신 서비스 모양 */
+.title_tip { position: fixed; z-index: 2000; transform: translateX(-50%); width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 7px 11px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; box-shadow: 0 8px 24px rgba(28, 33, 31, .12); font-size: 12px; font-weight: 500; line-height: 1.55; white-space: pre-line; word-break: keep-all; overflow-wrap: break-word; pointer-events: none; animation: title_tip_in .12s ease; }
+.title_tip[data-above] { transform: translate(-50%, -100%); }
+@keyframes title_tip_in { from { opacity: 0; } to { opacity: 1; } }
+@media print { .title_tip { display: none; } }

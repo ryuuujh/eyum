@@ -3,7 +3,7 @@
 import { Fragment, useContext, useState } from "react";
 import { ACC_BOX_KG, acc_box_groups, acc_cartons_keep_hidden, acc_merge_same_box, CASE_NO_MAX, acc_hidden_case_nos, acc_next_case_no, acc_row_kg, acc_box_tare, acc_box_total, acc_carton_rows, acc_ctn_overlaps, accessory_label, ctn_no_text, CURRENCIES, currency_info, doc_currency, hs_display, is_foc, money, n2, pallet_plan, round_to, type AccBoxGroup, type AccCartonRow, type AccessoryLine, type BoxSplit, type ProductLine } from "../calc";
 import type { AccCarton, CiplDoc, SourceProduct } from "../types";
-import { MarkMissing, NumField } from "./fields";
+import { MarkMissing, NumField, InfoTip } from "./fields";
 import s from "../cipl.module.css";
 
 type Update = (fn: (d: CiplDoc) => void, msg?: string) => void;
@@ -157,7 +157,7 @@ export function ProductTable({ lines, update, currency, onCurrency, pallet_on }:
                   <td colSpan={2}>└ {r.pks.toLocaleString("en-US")}개 든 박스</td>
                   {pallet_on && <td />}<td className={s.num} style={BOX_CELL}>{r.box}</td><td className={`${s.num} ${s.num_wide}`}>{r.pks}</td><td className={`${s.num} ${s.num_wide}`}>{r.pack.toLocaleString("en-US")}</td><td /><td />
                   <td className={`${s.num} ${s.num_wide}`}>{n2(r.nw)} kg</td>
-                  <td className={`${s.num} ${s.num_wide}`} title={r.calc ? `계산값: N.W = 박스 N.W × ${r.pks}/${l.p.units_per_ctn}, G.W = ${l.p.unit_gross_g ? `${r.pks}팩 × ${l.p.unit_gross_g}g + 빈 상자` : "N.W + (박스 G.W − 박스 N.W)"} — 실측과 다르면 확인` : undefined}>{n2(r.gw)} kg{r.calc ? " *" : ""}</td>
+                  <td className={`${s.num} ${s.num_wide}`}>{n2(r.gw)} kg{r.calc ? <InfoTip align="right" label="덜 찬 박스 G.W. 계산" text={[`N.W = 박스 N.W × ${r.pks}/${l.p.units_per_ctn}`, `G.W = ${l.p.unit_gross_g ? `${r.pks}팩 × ${l.p.unit_gross_g}g + 빈 상자` : "N.W + (박스 G.W − 박스 N.W)"}`, "계산값 · 실측과 다르면 확인"]} /> : null}</td>
                 </tr>
               ))}
             </Fragment>))}
@@ -185,7 +185,7 @@ function CtnNoInput({ value, bad, error, label, onCommit }: { value: string; bad
   if (seen !== value) { set_seen(value); set_draft(value); }
   const commit = () => { const v = draft.trim(); if (v !== value) onCommit(v); };
   return (
-    <input className={`${s.input} ${s.ctn_no_input} ${bad ? s.missing : ""}`} value={draft} aria-label={label} title={error} aria-invalid={error ? true : undefined} placeholder="1-12" autoComplete="off"
+    <input className={`${s.input} ${s.ctn_no_input} ${bad ? s.missing : ""}`} value={draft} aria-label={label} aria-invalid={error ? true : undefined} placeholder="1-12" autoComplete="off"
       onChange={(e) => set_draft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
   );
 }
@@ -293,8 +293,9 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
         <div className={s.table_wrap}>
           <table className={`${s.table} ${s.table_wide}`}>
             <thead><tr>
-              <th style={TIGHT} title="부속물품 박스 번호 (PL에 Case No.로 적음). 같은 구성의 박스가 여러 개면 1-12처럼 적기">Case No.</th><th>물품명</th><th>HS Code</th><th className={`${s.num} ${s.num_wide}`} style={TIGHT}>Q&apos;TY (EA)</th>
-              <th className={`${s.num} ${s.num_wide}`}>단가 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>금액 ({c.code})</th><th className={`${s.num} ${s.num_wide}`}>N.W. (KGS)</th><th className={`${s.num} ${s.num_wide}`}>G.W. (KGS)</th><th style={TIGHT} />
+              <th style={TIGHT}>Case No.<InfoTip label="Case No. 설명" text={["부속물품 박스 번호 (PL Case No.)", "같은 구성의 박스가 여러 개면 1-12처럼 입력", "[+ 물품]으로 이 박스에 물품 추가"]} /></th><th>물품명</th><th>HS Code</th><th className={`${s.num} ${s.num_wide}`} style={TIGHT}>Q&apos;TY (EA)</th>
+              <th className={`${s.num} ${s.num_wide}`}>단가 ({c.code})<InfoTip align="right" label="단가 설명" text={["같은 물품은 박스가 달라도 단가 하나", "CI에는 물품별로 한 줄", "0 입력 시 F.O.C"]} /></th><th className={`${s.num} ${s.num_wide}`}>금액 ({c.code})</th>
+              <th className={`${s.num} ${s.num_wide}`}>N.W. (KGS)<InfoTip align="right" label="N.W. 설명" text={["제품 관리 개당 순중량 × 수량", "계산값 · 실측과 다르면 확인"]} /></th><th className={`${s.num} ${s.num_wide}`}>G.W. (KGS)<InfoTip align="right" label="G.W. 설명" text={["물품 G.W. = 순중량", `빈 박스 ${ACC_BOX_KG} kg × 박스 수는 TOTAL G.W.·PL 박스 줄에 더함`]} /></th><th style={TIGHT} />
             </tr></thead>
             <tbody>
               {groups.map((g, gi) => {
@@ -308,22 +309,26 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                 // 박스 G.W. = 물품 G.W. 합 + 빈 박스 무게 × 박스 수 (12/13, PL과 같은 값)
                 const box_gw = g.items.reduce((a, { r }) => a + row_kg(r, "gw"), 0) + acc_box_tare(g.items.some((x) => x.r.qty > 0) ? n_box : 0);   // 수량 0만 든 박스는 박스 수(TOTAL CTN)에 안 들어가므로 빈 박스 무게도 빼고
                 const label = g.ctn || `${gi + 1}번째 박스`;
+                const ctn_err = g.nos == null ? "형식 확인 (예: 13, 1-12, 1, 3)" : !g.nos.length ? (mark ? "박스 번호 입력" : undefined) : too_few ? `${n_box}박스인데 물품이 모두 ${g_qty}개 — 박스 번호나 수량 확인` : undefined;
                 // 12/13 요청: 박스는 맨 왼쪽 칸 하나로 (그 박스의 물품 줄을 세로로 합침). 물품 추가도 그 칸 안의 [+]로 (줄을 따로 쓰지 않음)
                 const span = Math.max(1, g.items.length);
                 // 박스 칸은 한 줄로 (12/13 요청: 물품이 하나여도 세로로 넓어지지 않게): Case No. 칸 옆에 [+](물품 추가). 12/13: 부속물품 박스 번호는 Case No.로
                 // 박스 G.W.·박스 수 안내는 세로 공간이 있을 때(물품 2줄 이상)만 글자로, 아니면 칸에 마우스를 올리면 보임
                 const box_info = [n_box > 1 ? `박스 ${n_box}개 (수량은 합계)` : "", g.items.length ? `G.W. ${n2(box_gw)} kg (빈 박스 ${ACC_BOX_KG} kg${n_box > 1 ? ` × ${n_box}` : ""} 포함)` : ""].filter(Boolean);
                 const box_cell = (
-                  <td rowSpan={span} className={s.acc_ctn_cell} title={box_info.join(" · ") || undefined}>
+                  <td rowSpan={span} className={s.acc_ctn_cell}>
                     <div className={s.acc_ctn_line}>
-                      <CtnNoInput value={g.ctn} bad={ctn_bad} error={g.nos == null ? "형식 확인 (예: 13, 1-12, 1, 3)" : !g.nos.length ? "박스 번호 입력" : too_few ? `${n_box}박스인데 물품이 모두 ${g_qty}개 — 박스 번호나 수량 확인` : undefined} label={`박스 ${label} Case No.`} onCommit={(v) => set_box_ctn(g, v)} />
+                      <CtnNoInput value={g.ctn} bad={ctn_bad} error={ctn_err} label={`박스 ${label} Case No.`} onCommit={(v) => set_box_ctn(g, v)} />
                       {show_add && (
-                        <select className={s.acc_add_select} value="" aria-label={`박스 ${label}에 물품 추가`} title="이 박스(CTN)에 물품 추가" onChange={(e) => add_item(g, e.target.value)}>
-                          <option value="">+</option>
+                        <select className={s.acc_add_select} value="" aria-label={`박스 ${label}에 물품 추가`} onChange={(e) => add_item(g, e.target.value)}>
+                          <option value="">+ 물품</option>
                           {choices.map((l) => <option key={l.a.option_id} value={l.a.option_id}>{accessory_label(l.a)}</option>)}
                         </select>
                       )}
+                      {span === 1 && box_info.length > 0 && <InfoTip label={`박스 ${label} 정보`} text={box_info} />}
                     </div>
+                    {/* 형식 오류는 칸 아래 글로 (12/14 26차: 마우스 올림 풍선 대신) */}
+                    {ctn_err && <div className={s.field_err} role="alert">{ctn_err}</div>}
                     {span > 1 && box_info.map((x) => <div key={x} className={s.acc_box_note}>{x.replace(/ \(빈 박스.*\)$/, "")}</div>)}
                   </td>
                 );
@@ -345,15 +350,14 @@ export function AccessoryCard({ lines, doc, available, update, ack, onAck, onRet
                             <NumField key={qty_err[i]?.n ?? 0} label={`박스 ${label} ${accessory_label(l.a)} 수량 (EA)`} value={r.qty} width={68} onCommit={(v) => set_qty(i, l, label, v)} />
                             {qty_err[i] && <div className={s.sub_name_fail} role="alert">{qty_err[i].msg}</div>}
                           </td>
-                          <td className={`${s.num} ${s.num_wide}`} title="같은 물품은 박스가 달라도 단가 하나 (CI는 물품별 한 줄)">
+                          <td className={`${s.num} ${s.num_wide}`}>
                             {/* 제품 관리 단가는 쓰지 않는다 (12/07 제품 관리 담당 합의). 비어 있으면 저장 막힘 */}
                             <NumField label={`박스 ${label} ${accessory_label(l.a)} 단가`} max_dp={4} prefix={c.symbol} step={c.dp ? "0.01" : "1"} width={72} value={l.entry.price} onCommit={(v) => set_price(l, v)} />
                           </td>
                           <td className={`${s.num} ${s.num_wide}`}>{l.price_pending ? <span className={miss}>단가 입력 필요</span> : is_foc(l) ? <span className={s.muted}>F.O.C</span> : money(amt, c.code)}</td>
                           {(["nw", "gw"] as const).map((k) => {
                             const m = weight_missing(l);
-                            const how = k === "nw" ? `개당 순중량 ${l.a.unit_net_g}g × ${r.qty}개` : "순중량과 같음";
-                            return <td key={k} className={`${s.num} ${s.num_wide}`} title={m ? undefined : `계산값: ${how} — 실측과 다르면 확인${k === "gw" ? " (빈 박스 무게는 박스 칸 G.W.에)" : ""}`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(row_kg(r, k))} kg`}</td>;
+                            return <td key={k} className={`${s.num} ${s.num_wide}`}>{m ? <span className={`${s.badge} ${s.badge_warn}`}>{m}</span> : `${n2(row_kg(r, k))} kg`}</td>;
                           })}
                           <td>
                             <button type="button" className={`${s.row_btn} ${s.row_btn_del}`} aria-label={`박스 ${label}에서 ${accessory_label(l.a)} 빼기`} title="이 박스에서 빼기"

@@ -323,3 +323,365 @@
 
 /* 2026-12-13(담당자 결정): 원재료 줄 안의 알레르기 이름은 굵게 + 밑줄(인쇄·PDF에도 그대로) */
 .allergen_em { font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ============ 서비스 UI 규격 (12/13 8차, 겉모양만) ============
+   색 · 글씨체 · 카드 모서리는 globals.css의 탭 변수로 바뀐다. 여기는 라벨링 화면에만 있는 모양.
+   라벨 미리보기(.sheet) 안쪽 글자 · 선은 실제 라벨 모양이라 건드리지 않는다. */
+.workspace { gap: 14px; }
+.workspace .card { border: 0; padding: 18px 20px; }
+.split { gap: 14px; }
+.right { padding: 18px 20px; border-radius: 24px; background: #fff; }
+.top_row { box-shadow: inset 0 -1px #dfe2df; }
+.tab { font-size: 14px; }
+.tab_badge { background: #fcecec; color: #a3382c; }
+/* 포장 구분: 회색 알약 바탕, 고른 쪽은 초록 알약 */
+.segment { padding: 3px; gap: 0; border-radius: 999px; background: #e7e9e7; }
+.segment button { height: 32px; padding: 0 14px; border-radius: 999px; font-size: 13px; }
+.segment button[aria-pressed="true"] { background: #38643f; color: #fff; font-weight: 700; box-shadow: none; }
+/* 내보내기: 흰 알약 */
+.export_btn { white-space: nowrap; height: 38px; padding: 0 14px 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 600; }
+.export_btn:hover:not(:disabled) { border-color: #38643f; background: #fff; color: #38643f; }
+.export_btn:disabled { border-color: #e1e3e1; background: #f1f2f1; color: #5d6461; }
+.menu { padding: 8px; border: 0; border-radius: 14px; box-shadow: 0 12px 32px rgb(28 33 31 / .16); }
+.menu_item { border-radius: 8px; font-size: 13px; }
+/* 단추: 알약 38 */
+.btn_fill, .btn_outline { height: 38px; min-height: 38px; padding: 0 18px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.btn_small { height: 32px; padding: 0 14px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.btn_outline, .btn_small { border-color: #e1e3e1; }
+.edit_popup_actions .btn_fill { min-height: 32px; height: 32px; padding: 0 16px; }
+.section_title { font-size: 16px; font-weight: 800; letter-spacing: -.2px; }
+.empty_sheet { border: 0; border-radius: 14px; background: #f1f2f1; }
+.notice, .works_panel, .actual_form { border-radius: 14px; }
+.works_panel, .actual_form { border: 0; background: #f1f2f1; }
+.edit_popup, .check_popup { border: 0; border-radius: 14px; box-shadow: 0 12px 32px rgb(28 33 31 / .16); }
+.workspace .missing_input { border-color: #a3382c !important; background: #fcecec !important; }
+.workspace .missing_group { border-color: #a3382c; }
+.check_badge_todo { border-color: #e7b4ae; background: #fcecec; color: #a3382c; }
+.check_badge_done { border-color: #cfdccf; background: #e6efe7; color: #38643f; }
+
+/* ============ 캔버스 배치 (12/13 18차) ============
+   제품 탭 줄 · 왼쪽 카드 머리(제목 + 입력 초기화) · 미리보기 카드 머리(포장 구분 + 내보내기) · 제목 줄 [이전 작업] */
+.top_row { min-height: 0; margin-bottom: 14px; }
+.card_head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.card_title { margin: 0; color: #1c211f; font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
+.preview_head { margin-bottom: 14px; }
+.preview_head > .toolbar { flex-wrap: wrap; margin: 0; }
+.works_btn { margin-left: 8px; display: inline-flex; align-items: center; justify-content: center; height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.works_btn:hover:not(:disabled) { border-color: #38643f; color: #38643f; }
+.workspace > .works_panel { margin-bottom: 14px; background: #fff; border-radius: 24px; padding: 18px 20px; }
+
+/* ============ 12/14 25차 (채채 라벨링 수정 목록) ============ */
+/* 제품 고르기: 식품 규제 '검토 제품'과 같은 드롭다운, 제목 줄 수출국 옆 */
+.product_pick { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.product_select { min-width: 13rem; height: 38px; padding: 0 12px 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.product_select:hover, .product_select:focus-visible { border-color: #38643f; }
+/* 이전 작업: 식품 규제 '검토 결과 보관함'과 같은 가운데 창 */
+.works_dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 0; border-radius: 24px; background: #fff; color: #1c211f; box-shadow: 0 24px 64px rgba(28, 33, 31, .18); overflow: auto; overscroll-behavior: contain; font-size: 14px; line-height: 1.55; }
+.works_dialog::backdrop { background: rgba(28, 33, 31, .32); }
+.works_head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 24px; border-bottom: 1px solid #eceeed; background: #fff; }
+.works_head h2 { margin: 0; font-size: 18px; font-weight: 800; }
+.works_dialog .works_panel { margin: 0; padding: 12px 24px 22px; border: 0; border-radius: 0; background: #fff; }
+.works_dialog .works_list { gap: 0; }
+.works_dialog .works_list li { min-height: 52px; padding: 6px 0; border-bottom: 1px solid #eceeed; }
+.works_dialog .works_list li:last-child { border-bottom: 0; }
+.works_dialog .works_open { padding: 8px 10px; border-radius: 10px; font-size: 13px; }
+.works_dialog .works_open:hover:not(:disabled) { border-color: transparent; background: #f1f2f1; }
+.works_dialog .works_panel > p { margin: 0; padding: 28px 12px; border: 1px dashed #dcdedc; border-radius: 14px; text-align: center; }
+.works_head .btn_small, .works_dialog .works_list .btn_small { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; }
+.works_dialog .works_list .btn_small { color: #a3382c; }
+/* 입력 초기화 확인 창 */
+.confirm_dialog { width: min(420px, calc(100vw - 32px)); padding: 22px 24px 20px; border: 0; border-radius: 20px; background: #fff; color: #1c211f; box-shadow: 0 24px 64px rgba(28, 33, 31, .18); font-size: 14px; line-height: 1.6; }
+.confirm_dialog::backdrop { background: rgba(28, 33, 31, .32); }
+.confirm_dialog h2 { margin: 0 0 8px; font-size: 16px; font-weight: 800; }
+.confirm_dialog p { margin: 0; }
+.confirm_dialog p.muted { margin-top: 2px; font-size: 12px; }
+.confirm_actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.confirm_actions button { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 18px; border-radius: 999px; font-size: 13px; font-weight: 700; line-height: 1; }
+.confirm_actions .btn_small { border: 1px solid #dcdedc; background: #fff; color: #1c211f; }
+.confirm_actions .btn_fill { border: 1px solid #a3382c; background: #a3382c; color: #fff; }
+/* 필수 입력칸: 제품 관리 빈 필수 칸과 같은 색(옅은 분홍 바탕 #fdf6f5 · 테두리 #e3b7b1) */
+.workspace .missing_input { border-color: #e3b7b1 !important; background: #fdf6f5 !important; }
+/* 안내(ⓘ)·한국어 뜻 툴팁: 검은 상자 대신 흰 카드. ⓘ 설명은 입력칸을 가리지 않게 아이콘 위로 */
+.workspace .tip { padding: 8px 12px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; box-shadow: 0 8px 24px rgba(28, 33, 31, .12); font-size: 12px; font-weight: 500; line-height: 1.6; }
+.workspace .info_mark { color: #9aa19d; }
+.workspace .info_mark:hover, .workspace .info_mark:focus-visible { color: #38643f; }
+.workspace .info_mark .tip { top: auto; bottom: 100%; margin: 0 0 6px; }
+/* 문구 수정 창: 미리보기 문구 아래 떠 있는 작은 창 대신 왼쪽 칸 맨 위에 붙어 열림(화면을 내려도 따라옴) */
+.edit_slot { position: sticky; top: 12px; z-index: 6; }
+.edit_slot:empty { display: none; }
+.workspace .edit_docked { position: static; width: 100%; gap: 10px; padding: 18px 20px; border: 1px solid #cfe0d2; border-radius: 24px; background: #fff; box-shadow: 0 12px 32px rgba(28, 33, 31, .12); font-size: 13px; }
+.edit_docked .edit_popup_title { font-size: 16px; font-weight: 800; }
+.edit_docked .edit_popup_title .muted { font-size: 13px; font-weight: 500; }
+.edit_docked .edit_popup_ref { padding: 10px 12px; border-radius: 12px; background: #f1f2f1; line-height: 1.6; }
+.edit_docked .edit_popup_input { min-height: 5.5rem; padding: 10px 12px; border-radius: 12px; font-size: 14px; }
+.edit_docked .edit_popup_actions button { display: inline-flex; align-items: center; justify-content: center; height: 38px; min-height: 38px; padding: 0 16px; border-radius: 999px; font-size: 13px; font-weight: 700; line-height: 1; }
+/* 제품 탭 줄이 제목 줄로 올라가 비는 자리: 카드 윗선을 다른 탭(식품 규제)과 같은 높이로 */
+.workspace:not(:has(> .top_row)) { padding-top: 24px; }
+.product_select { line-height: 36px; }
+/* 꺾쇠: 식품 규제 '검토 제품'처럼 칸 배경에 그림(브라우저 꺾쇠는 숨김) */
+.product_select { padding-right: 34px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235d6461' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 12px center; }
+.product_select::picker-icon { display: none; }
+
+/* ============ 12/14 25차 보완 (채채 캡처 3장) ============ */
+/* 제목 줄 단추·드롭다운 초점: 브라우저 파란 굵은 테두리 대신 초록 */
+.works_btn:focus-visible, .product_select:focus-visible { outline: 2px solid #38643f; outline-offset: 2px; }
+.works_btn:focus:not(:focus-visible) { outline: none; }
+/* 문구 수정 창: 따라다니지 않음(아래 입력칸을 가리던 것) */
+.edit_slot { position: static; }
+.edit_docked .edit_popup_input { min-height: 8rem; }
+/* 이전 작업 창: CoA 보관함과 같은 검색 줄 + 표 */
+.works_dialog { width: min(960px, calc(100vw - 32px)); }
+.works_dialog .works_panel { padding: 16px 24px 24px; }
+.works_box { display: grid; gap: 10px; }
+.works_filters { display: grid; grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(8rem, 1fr)); gap: 8px; }
+.works_search { position: relative; display: block; }
+.works_search svg { position: absolute; top: 50%; left: 12px; color: #9aa19d; transform: translateY(-50%); pointer-events: none; }
+.works_search input { width: 100%; height: 38px; padding: 0 12px 0 34px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font: inherit; font-size: 13px; }
+.works_search input:focus { border-color: #38643f; outline: none; }
+.works_filters select { width: 100%; height: 38px; padding: 0 34px 0 12px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%235d6461' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 12px center; color: #1c211f; font: inherit; font-size: 13px; line-height: 36px; }
+.works_filters select::picker-icon { display: none; }
+.works_meta { margin: 0; padding: 0 2px; color: #5d6461; font-size: 12px; }
+.works_meta b { color: #1c211f; font-weight: 800; }
+.works_meta button { padding: 0; border: 0; background: none; color: #38643f; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.works_empty { margin: 0; padding: 32px 12px; border: 1px dashed #dcdedc; border-radius: 14px; color: #5d6461; font-size: 13px; text-align: center; }
+.works_table { border: 1px solid #dcdedc; border-radius: 14px; background: #fff; overflow: hidden; }
+.works_row { display: grid; grid-template-columns: minmax(0, 2.2fr) 6rem minmax(0, 1.3fr) 8rem 7.5rem; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; }
+.works_row + .works_row { border-top: 1px solid #eceeed; }
+.works_th { min-height: 38px; background: #f7f8f7; color: #5d6461; font-size: 12px; font-weight: 700; }
+.works_row:not(.works_th):hover { background: #fafbfa; }
+.works_name { display: grid; min-width: 0; }
+.works_name strong { overflow: hidden; font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.works_name small { overflow: hidden; color: #5d6461; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.works_row > span { font-size: 13px; }
+.works_date { color: #5d6461; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.works_actions { display: flex; align-items: center; gap: 6px; }
+.works_dialog .works_open { display: inline-flex; flex: none; align-items: center; justify-content: center; width: auto; min-width: 4.5rem; height: 32px; padding: 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #1c211f; font-size: 13px; font-weight: 700; line-height: 1; text-align: center; }
+.works_dialog .works_open:hover:not(:disabled) { border-color: #38643f; background: #fff; color: #38643f; }
+.works_delete { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: #8d9490; font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; }
+.works_row:hover .works_delete, .works_delete:focus-visible { color: #5d6461; }
+.works_delete:hover { background: #fcecec; color: #a3382c !important; }
+.works_dialog .works_search input { height: 38px; padding: 0 12px 0 34px; }
+.works_dialog .works_search svg { display: block; z-index: 1; }
+
+/* ============ 12/14 27차 (채채: 확인 창 체크·라디오 옆 점 목록이 어색함) ============ */
+/* 체크·라디오: 서비스 초록, 18px, 첫 줄 글자 가운데에 맞춤. 초점은 둥근 초록 테두리 */
+.check_popup_item input { width: 18px; height: 18px; margin: 1px 0 0; accent-color: #38643f; cursor: pointer; }
+.check_popup_item input:focus { outline: none; }
+.check_popup_item input:focus-visible { outline: 2px solid #38643f; outline-offset: 2px; border-radius: 4px; }
+.check_popup_item:has(> input[type="radio"]) input:focus-visible { border-radius: 50%; }
+.check_popup_item { gap: 10px; padding: 8px 10px; border-radius: 12px; }
+.check_popup_item:hover { background: #f7f8f7; }
+.check_popup_item:has(> input:checked) { background: #e6efe7; }
+/* 라디오 선택지: 점 목록 없이 첫 줄은 본문, 나머지 줄은 회색 설명 */
+.check_popup_item:has(> input[type="radio"]) .check_popup_desc > .check_line { padding-left: 0; }
+.check_popup_item:has(> input[type="radio"]) .check_popup_desc > .check_line::before { content: none; }
+.check_popup_item:has(> input[type="radio"]) .check_popup_desc > .check_line:first-child { color: #1c211f; font-weight: 600; }
+.check_popup_item:has(> input[type="radio"]) .check_popup_desc > .check_line + .check_line { color: #5d6461; font-size: 12px; }
+/* 12/14 27차(채채: 이전 작업 [지우기]가 세로로 한 글자씩 꺾임) → 작업 칸을 넓히고 [열기]·[지우기]를 같은 높이 알약 한 줄로 */
+.works_row { grid-template-columns: minmax(0, 2.2fr) 6rem minmax(0, 1.3fr) 8rem 11rem; }
+.works_actions { justify-content: flex-end; flex-wrap: nowrap; }
+.works_dialog .works_open { min-width: 0; padding: 0 14px; }
+.works_delete { flex: none; height: 32px; padding: 0 12px; border: 1px solid #dcdedc; border-radius: 10px; background: #fff; color: #5d6461; white-space: nowrap; }
+.works_delete:hover { border-color: #e7b4ae; }
+/* 체크·라디오 기본 모양(진한 회색 네모) 대신 서비스 모양: 옅은 테두리, 고르면 초록 */
+.check_popup_item input { appearance: none; -webkit-appearance: none; display: inline-grid; place-content: center; box-sizing: border-box; border: 1.5px solid #c3c9c5; border-radius: 5px; background: #fff; transition: background .12s, border-color .12s; }
+.check_popup_item input[type="radio"] { border-radius: 50%; }
+.check_popup_item:hover input { border-color: #38643f; }
+.check_popup_item input:checked { border-color: #38643f; background: #38643f; }
+.check_popup_item input[type="checkbox"]:checked { background: #38643f url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.check_popup_item input[type="radio"]:checked { background: #fff; box-shadow: inset 0 0 0 4px #38643f; }
+
+/* ============ 12/14 28차 (채채: 사이드바를 접었다 펴면 입력 칸 오른쪽에 여백이 생김) ============
+   12/13 담당자 결정의 '오른쪽 끝선 맞춤'은 그대로 두고, 기준선을 32rem 고정 → 카드 폭으로. 제조일·기한·로트 번호·현지 사업자·주의 문구가 카드 폭을 채운다 */
+.checked_field { max-width: none; }
+.party_box, .precaution_field { max-width: none; }
+/* 12/14 29차(채채: 라벨 필수 사항 입력 줄 사이 간격을 조금 더) → 줄 사이 12px → 20px, 칸 사이 가로 간격은 그대로 */
+.production_form { row-gap: 20px; }
+.row_fields { row-gap: 20px; }
+.precaution_field { margin-top: 20px; }
+
+/* ============ 12/14 30차 (채채: '검토용' 이유를 눌러서 바로 보기) ============ */
+.review_tag_wrap { position: relative; display: inline-block; }
+button.sheet_review_tag { border: 0; font: inherit; font-size: 12px; font-weight: 700; line-height: 1.6; cursor: pointer; }
+button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { background: #f6e4b8; }
+.review_tag_pop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: grid; gap: 6px; width: max-content; max-width: 340px; padding: 12px 14px; border: 1px solid #dcdedc; border-radius: 14px; background: #fff; box-shadow: 0 8px 24px rgb(28 33 31 / .12); color: #1c211f; font-size: 12px; font-weight: 500; line-height: 1.55; text-align: left; word-break: keep-all; }
+.review_tag_pop > strong { font-size: 13px; font-weight: 800; }
+.review_tag_list { display: grid; gap: 4px; }
+.review_tag_list > span { position: relative; padding-left: 10px; }
+.review_tag_list > span::before { content: ""; position: absolute; left: 0; top: .7em; width: 4px; height: 4px; border-radius: 50%; background: #8a5a00; }
+
+/* ============ 12/14 31차 (채채: 왼쪽·오른쪽 높이 차이로 빈 곳 많음 → 제품 정보와 영양정보를 나눠 보기) ============
+   (처음엔 입력 위·미리보기 아래로 했으나 채채 "입력하면 바로 반영되는 걸 위아래로 보면 불편" → 두 칸으로 되돌리고 아래처럼 정리)
+   - 왼쪽 입력 카드는 스크롤해도 따라옴(sticky) → 아래로 내려 미리보기를 봐도 입력칸이 옆에 있음
+   - 미리보기에 영양정보가 있으면 제품 정보 라벨과 영양정보 표를 각각 테두리 친 두 장으로(위아래)
+   - [임시저장]·[저장]은 미리보기 머리 줄 [내보내기] 옆(한 화면에 늘 보이게)
+   - 문구 수정 창은 누른 줄 바로 아래에 미리보기 폭으로 뜸
+   화면에서만(인쇄·실규격 PDF는 미리보기를 복사해 자체 규칙을 쓰므로 영향 없음) */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .left { position: sticky; top: 12px; align-self: start; }
+  /* 문구 수정 창이 열리면(입력 카드 아래) 따라오기를 멈춤 — 화면보다 길어져 아래가 잘리지 않게 */
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { position: static; }
+}
+@media screen {
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) { row-gap: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > :not(.sheet_nutrition) {
+    margin: 0; padding: 0 20px 8px; border-inline: 2px solid #222; background: #fff;
+  }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > :not(.sheet_nutrition):first-child { padding-top: 20px; border-top: 2px solid #222; border-radius: 4px 4px 0 0; }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > :nth-last-child(1 of :not(.sheet_nutrition)) { padding-bottom: 20px; border-bottom: 2px solid #222; border-radius: 0 0 4px 4px; }
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > .sheet_nutrition {
+    order: 99; margin: 16px 0 0; padding: 20px; border: 2px solid #222; border-radius: 4px; background: #fff;
+  }
+  /* 머리 줄: [개별포장|외박스] ……… [내보내기] [임시저장] [저장] */
+  /* 상태 글(임시저장 시각·번역 상태 등)은 머리 줄 아래 오른쪽 한 줄(단추 옆에 끼어 깨지지 않게) */
+  .right:has(> .sheet_actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; }
+  .right:has(> .sheet_actions) > * { grid-column: 1 / -1; }
+  .right:has(> .sheet_actions) > .preview_head { grid-column: 1; grid-row: 1; }
+  .right:has(> .sheet_actions) > .sheet_actions { display: contents; }
+  .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { grid-column: 2; grid-row: 1; align-self: start; margin-bottom: 14px; }
+  .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-column: 1 / -1; grid-row: 2; justify-self: end; margin: -6px 0 10px; font-size: 12px; text-align: right; }
+  .right:has(> .sheet_actions) > .sheet_actions > .muted:empty { display: none; }
+  .right:has(> .sheet_actions) > .sheet_actions > .muted { word-break: keep-all; text-wrap: balance; max-width: 100%; }
+  /* PR #72 검토(12/14): 31차의 [저장] 단추 숨김을 풀었다 — PDF 자동 완료 기록을 빼고 최종 저장은 [저장] 단추로만 */
+  /* 제품명 밑줄과 첫 줄 사이 간격 */
+  .right .sheet_wrap > .sheet:has(> .sheet_nutrition) > .sheet_name + * { padding-top: 10px; }
+}
+/* 31차 보완(채채: 입력칸을 생각한 배치) — 제조일·기한·로트 번호 한 줄, 부착 면적·분리 출력 면적은 다음 줄에 한 줄로(분리 출력을 켜도 제품 정보·영양 정보 칸이 옆으로 이어짐) */
+@media screen {
+  .workspace .split .area_group { flex-wrap: nowrap; align-items: flex-start; }
+  .workspace .split .area_parts { flex-wrap: nowrap; gap: 8px 24px; }
+}
+@media screen and (max-width: 1100px) {
+  .workspace .split .area_group, .workspace .split .area_parts { flex-wrap: wrap; }
+}
+/* 문구 수정 창: 고칠 문구 칸이 맨 위, 원문·AI 재번역은 아래에 나란히 */
+.edit_popup_refs { display: grid; gap: 8px; }
+.edit_popup_refs:empty { display: none; }
+@media screen and (min-width: 900px) {
+  .edit_popup .edit_popup_refs:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.workspace .edit_docked .edit_popup_input { min-height: 5.5rem; }
+
+/* 12/14 31차 보완 4 (채채 사진: 왼쪽 입력 카드 아래가 비어 보임 → 빈 곳 없이 채우기)
+   넓은 화면에서 두 칸 높이를 같게: 짧은 쪽 카드가 긴 쪽 끝까지 늘어남(입력 카드는 더 이상 따라오지 않음).
+   문구 수정 창이 열리면 입력 카드는 내용 높이, 창은 그 아래. */
+@media screen and (min-width: 1101px) {
+  .workspace .split { align-items: stretch; }
+  .workspace .split > .left,
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { position: static; align-self: stretch; grid-template-rows: minmax(0, 1fr); }
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { grid-template-rows: auto minmax(0, 1fr); align-content: start; }
+  .workspace .split > .right { align-self: stretch; align-content: start; }
+}
+
+/* 12/14 31차 보완 5 (채채: 사이드바 맨 아래에 맞게 박스 크기) — 넓은 화면에서 두 카드 아래 끝 = 사이드바 아래 끝(화면 아래 16px).
+   두 칸은 화면 높이에 고정, 넘치는 내용은 칸 안에서 스크롤. 위 끝 86px = 제목 줄 아래 */
+@media screen and (min-width: 1101px) {
+  .workspace .split { height: calc(100dvh - 102px); min-height: 420px; }
+  .workspace .split > .left,
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 24px; }
+  .workspace .split > .left > .card { flex: 1 0 auto; }
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) > .card { flex: 0 0 auto; }
+  .workspace .split > .left > .edit_slot:not(:empty) { flex: 1 0 auto; }
+  .workspace .split > .right { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media screen and (min-width: 1101px) {
+  /* 본문 아래 여백(40px)만큼 당겨 창 전체가 스크롤되지 않게 — 두 칸 아래 끝이 사이드바 아래 끝과 같은 줄 */
+  .workspace:has(> .split) { margin-bottom: -40px; }
+}
+
+/* 12/14 31차 보완 6 (채채: 스크롤 막대를 상자 안에) — 스크롤은 흰 카드 자체가 하고, 막대는 카드 테두리(흰색) 안쪽에 둠.
+   흰 테두리(위아래 16·오른쪽 8)만큼 안쪽 여백을 줄여 내용 위치는 그대로, 막대는 둥근 모서리에 닿지 않음. */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .left,
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) { overflow: visible; border-radius: 0; }
+  .workspace .split > .left > .card { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .workspace .split > .left:has(> .edit_slot:not(:empty)) > .card { flex: 1 1 auto; }
+  .workspace .split > .left > .edit_slot:not(:empty) { flex: 0 0 auto; }
+  .workspace .split > .left > .card,
+  .workspace .split > .right {
+    border: solid #fff; border-width: 16px 8px 16px 0; padding: 2px 12px 2px 20px;
+    overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #c9cdca transparent;
+  }
+}
+
+/* 12/14 31차 보완 7 (채채: 주의 문구 아래 여백까지 채우기) — 입력 카드 남는 높이를 마지막 칸(주의 문구 입력)이 채움 */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .left > .card { display: flex; flex-direction: column; }
+  .workspace .split > .left > .card > .precaution_field { flex: 1 0 auto; align-content: start; }
+  .workspace .split > .left > .card > .precaution_field:has(> .phrase_input) { grid-template-rows: auto minmax(0, 1fr); }
+  .workspace .split > .left > .card > .precaution_field > .phrase_input { height: 100%; min-height: 6.5rem; resize: none; }
+}
+
+/* 12/14 31차 보완 8 (채채: 미리보기 머리 줄은 고정, 아래만 스크롤) — 포장 구분·내보내기·임시저장 줄을 카드 맨 위에 붙임.
+   머리 줄 흰 바탕을 오른쪽 단추 칸까지 그림자로 늘려 스크롤되는 내용이 틈으로 비치지 않게 함 */
+@media screen and (min-width: 1101px) {
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head {
+    position: sticky; top: 0; z-index: 4; align-self: stretch; margin-bottom: 0; padding: 2px 0 12px; background: #fff;
+    box-shadow: 0 -4px 0 #fff, 120px -4px 0 #fff, 120px 0 0 #fff, 240px -4px 0 #fff, 240px 0 0 #fff, 360px -4px 0 #fff, 360px 0 0 #fff;
+  }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { position: sticky; top: 2px; z-index: 5; margin-bottom: 12px; }
+}
+
+/* 좁은 화면 (반응형, 12/14 채채 "라벨 필수 사항 다 채우면 접기, 고칠 땐 펼치기" · "미리보기 머리 줄 깨짐")
+   - 다 채운 입력 카드는 머리 줄만 남김([펼치기]로 다시 열기)
+   - 미리보기 머리 줄: 1줄 [개별포장|외박스] 꽉 차게, 2줄 오른쪽 [내보내기][임시저장] */
+@media (max-width: 800px) {
+  .card_head .fold_state { margin-left: auto; padding: 0 10px; height: 24px; align-items: center; border-radius: 999px; background: #eef3ef; color: #38643f; font-size: 12px; font-weight: 700; }
+  .card_head .fold_btn { height: 30px; padding: 0 12px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .card > .card_head > * { white-space: nowrap; flex: none; }
+  .card > .card_head > .btn_small { order: 3; }
+  .card > .card_head > .fold_btn { margin-left: auto; }
+  .card > .card_head > .fold_state + .fold_btn { margin-left: 0; }
+  .card[data-folded] > :not(.card_head) { display: none !important; }
+  .card[data-folded] > .card_head { margin-bottom: 0; }
+  .card[data-folded] > .card_head > .btn_small { display: none; }
+
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head,
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar { display: contents; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > .segment { grid-column: 1 / -1; grid-row: 1; display: flex; margin-bottom: 10px; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > .segment > button { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > :not(.segment) { grid-column: 1; grid-row: 2; justify-self: end; margin-bottom: 14px; }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { grid-row: 2; }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-row: 3; }
+}
+
+/* 좁은 화면 (반응형, 12/14 채채 캡처 "분리 출력 면적 on/off 이상해"): 끄면 두 칸이 나란히, 켜면 아래로 떨어져 배치가 바뀌던 것.
+   늘 위아래로 고정: [라벨 부착 면적 가로×세로] → [분리 출력 면적 ……… 스위치] → (켜면) 제품 정보·영양 정보 줄 */
+@media (max-width: 800px) {
+  .workspace .split .area_group { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 14px; }
+  .workspace .split .area_group > .area_field { display: grid; gap: 6px; }
+  .workspace .split .split_switch { justify-content: space-between; width: 100%; }
+  .workspace .split .area_parts { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+  .workspace .split .area_part_row { display: grid; grid-template-columns: 4.5rem auto 1fr; align-items: center; gap: 8px; }
+  .workspace .split .area_part_row > span:first-child { color: var(--color_muted); font-size: 12px; font-weight: 600; }
+  .workspace .split .area_inputs { color: var(--color_muted); }
+}
+
+/* 좁은 화면 · 보관함 창 (반응형, 12/14 채채 캡처 "보관함에서 깨진다"): 창은 화면 폭에 맞추고,
+   필터는 검색 한 줄 + 고르기 두 칸씩, 표는 줄마다 카드(제품 이름 → 포장·상태·저장일 → [열기][지우기]) */
+@media (max-width: 800px) {
+  .works_dialog { width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); margin: auto; border-radius: 20px; }
+  .works_head { padding: 14px 16px; }
+  .works_dialog .works_panel { padding: 12px 16px 18px; }
+  .works_filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .works_filters > .works_search { grid-column: 1 / -1; }
+  .works_table .works_row.works_th { display: none; }
+  .works_table .works_row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; }
+  .works_table .works_row > .works_name { flex: 1 0 100%; }
+  .works_table .works_row > .works_actions { flex: 1 0 100%; justify-content: flex-end; margin-top: 4px; }
+  .works_table .works_row > span { font-size: 12px; }
+}
+
+/* 12/14 35차: 미리보기 줄 = 글 왼쪽 + 확인 표시 오른쪽 끝 모음(채채: 글 끝마다 붙어 들쭉날쭉). 인쇄·PDF 복사본은 표시 묶음(lang=ko)이 빠져 :has가 풀린다. */
+.sheet p:has(> .line_badges) { display: flex; align-items: flex-start; gap: .5rem; }
+.line_text { flex: 1; min-width: 0; }
+.line_badges { display: inline-flex; flex: none; gap: 4px; padding-top: .1em; }
+.line_badges .check_badge { margin-left: 0; }
+/* 12/14 35차: 한국어 뜻 풍선이 글 중간에서 시작하면 폭이 좁아 세로로 길어짐 → 내용만큼 가로로, 최대 26rem */
+.workspace .sheet .tip { width: max-content; min-width: 0; max-width: min(26rem, calc(100vw - 2rem)); word-break: keep-all; overflow-wrap: break-word; }
+
+/* PR #72 검토(12/14): [저장] 단추를 되살려 미리보기 머리 줄 단추가 둘(임시저장·저장) → 세 번째 칸에 [저장] */
+@media screen {
+  .right:has(> .sheet_actions) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .right:has(> .sheet_actions) > .sheet_actions > .btn_fill { grid-column: 3; }
+}

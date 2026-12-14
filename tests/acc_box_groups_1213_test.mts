@@ -77,7 +77,7 @@ test("화면: 박스 추가 단추, 박스 칸 안의 물품 추가 선택칸, �
   const src = readFileSync(new URL("../src/features/export_documents/components/item_tables.tsx", import.meta.url), "utf8");
   const card = src.slice(src.indexOf("export function AccessoryCard("));
   assert.match(card, /\+ 박스 추가/);
-  assert.match(card, /<option value="">\+<\/option>/);   // 박스 칸 안 [+] (물품 추가)
+  assert.match(card, /<option value="">\+ 물품<\/option>/);   // 박스 칸 안 [+ 물품] (물품 추가, 12/14 27차 글자 변경)
   assert.match(card, /span > 1 && box_info/);   // 물품 한 줄인 박스는 세로로 늘리지 않음
   assert.doesNotMatch(card, /이 박스에 물품 넣기/);
   assert.doesNotMatch(card, /acc_add_row/);   // 물품 추가는 박스 칸 안에서 (줄을 따로 쓰지 않음)

@@ -3,6 +3,7 @@
 // CI/PL 탭의 저장값(브라우저)과 제품 관리 통로를 읽기만 하고, CI/PL 값을 바꾸지 않는다.
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { accessory_lines, cipl_blockers, product_lines } from "@/features/export_documents/calc";
 import { country_name } from "@/features/export_documents/defaults";
 import { load_source, type SourceData } from "@/features/export_documents/source";
@@ -109,12 +110,19 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
     try { window.localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* 저장 못 해도 화면은 그대로 */ }
   }, [ui]);
 
+  // 12/14 26차(채채: 수출신고서 국가 드롭다운 삭제): 수출국은 CI/PL 송장의 수출국을 따라간다. 주소의 나라와 다르면 그 나라로 바꿔 연다
+  const router = useRouter();
+  const cipl_country = store?.doc.dest_country ?? null;
+  useEffect(() => {
+    if (cipl_country && cipl_country !== country) router.replace(`/export_declaration?country=${cipl_country}`, { scroll: false });
+  }, [cipl_country, country, router]);
+
   const products = useMemo(() => source?.products ?? [], [source]);
   const accessories = useMemo(() => source?.accessories ?? [], [source]);
   const lines = useMemo(() => (store ? product_lines(products, store.doc) : []), [products, store]);
   const acc = useMemo(() => (store ? accessory_lines(accessories, store.doc) : []), [accessories, store]);
 
-  if (!country) return <section className={`${s.card} ${s.notice}`}>수출국 미선택 — 상단 [국가 선택]에서 선택</section>;
+  if (!country) return <section className={`${s.card} ${s.notice}`}>수출국 미선택 — CI/PL 탭에서 수출국 선택</section>;
   if (source_error) {
     return (
       <section className={`${s.card} ${s.notice}`} role="alert">
@@ -131,16 +139,11 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
   const doc = store.doc;
   // CI/PL이 다른 수출국 기준으로 작성돼 있으면 바이어·도착지·금액이 이 나라 신고서와 맞지 않으므로 아무 값도 보여 주지 않는다
   if (doc.dest_country && doc.dest_country !== country) {
-    const name = { [doc.dest_country]: country_name(doc.dest_country), [country]: country_name(country) };
+    // 위 useEffect가 CI/PL 수출국으로 바꿔 여는 동안만 보인다
     return (
-      <section className={s.card}>
-        <div className={s.alert} role="alert">
-          <b>CI/PL 수출국 불일치</b> — CI/PL {name[doc.dest_country]} 기준 / 신고서 {name[country]}
-          <div className={s.row} style={{ marginTop: 8 }}>
-            <Link className={s.btn} href={`/export_declaration?country=${doc.dest_country}`}>{name[doc.dest_country]} 수출신고서 보기</Link>
-            <Link className={s.btn} href={cipl_href_for(country)}>{name[country]} 기준으로 CI/PL 작성하기</Link>
-          </div>
-        </div>
+      <section className={`${s.card} ${s.notice}`} role="status">
+        CI/PL 수출국({country_name(doc.dest_country)}) 기준으로 여는 중…
+        <div style={{ marginTop: 8 }}><Link className={s.btn} href={`/export_declaration?country=${doc.dest_country}`}>{country_name(doc.dest_country)} 수출신고서 보기</Link></div>
       </section>
     );
   }
@@ -254,8 +257,8 @@ export function DeclarationScreen({ country }: { country: CountryCode | null }) 
         {cipl_blocked && (
           <div className={s.alert} role="alert">
             <b>CI/PL 보완 필요 {blockers.length}건</b> — 해결 전 금액·수량·중량 칸 미표시
+            {/* 12/14 26차: 위 [CI/PL 수정]과 같은 단추라 여기 [CI/PL 탭으로]는 뺌 */}
             <ul>{blockers.map((x, i) => <li key={i}>{x}</li>)}</ul>
-            <Link className={s.btn} href={cipl_href()}>CI/PL 탭으로</Link>
           </div>
         )}
 

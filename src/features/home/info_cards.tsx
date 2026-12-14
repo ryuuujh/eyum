@@ -8,7 +8,7 @@ import { currencies, hq_timezone, strip_max } from "./home_constants";
 import { CityDialog, city_label } from "./city_dialog";
 import { CurrencyDialog } from "./currency_dialog";
 import { useHomePrefs } from "./home_store";
-import { date_key_in_zone, diff_from_seoul, diff_short, format_clock, format_date_ko, format_date_time_ko, day_part, is_dst } from "./home_time";
+import { date_key_in_zone, diff_from_seoul, diff_short, format_clock, format_date_ko, format_date_time_ko, is_dst } from "./home_time";
 import { RateDialog, type RatesResponse } from "./rate_detail";
 import { StripFit } from "./strip_fit";
 import { diff_text, zone_code } from "./strip_settings";
@@ -64,7 +64,8 @@ function rate_info(code: string, data: RatesResponse | null): RateInfo {
   const previous = data?.previous?.rates[code];
   // 전 영업일 대비 (오르면 빨강 ▲, 내리면 파랑 ▼). 비교 값이 있을 때만
   const change = typeof rate === "number" && typeof previous === "number" ? Math.round((rate - previous) * unit * 100) / 100 : null;
-  return { label: `${unit !== 1 ? `${unit} ` : ""}${code}`, name: meta?.name ?? "", value: typeof rate === "number" ? rate * unit : null, change };
+  // 2026-12-14(채채 요청): 기준 단위를 늘 보인다 (1 USD, 100 JPY)
+  return { label: `${unit} ${code}`, name: meta?.name ?? "", value: typeof rate === "number" ? rate * unit : null, change };
 }
 
 function RateValue({ info, has_data }: { info: RateInfo; has_data: boolean }) {
@@ -154,7 +155,7 @@ export function RatesCard({ selected: saved, on_change, save_error, on_settings 
     <section ref={card_ref} className={`${styles.card} ${styles.strip_card}`} aria-labelledby="home_rates_heading">
       <div className={styles.card_head}>
         <h2 id="home_rates_heading" title={basis}>
-          환율 <span className={styles.count}>{data ? `${mmdd(data.reference_date)} 고시` : "원화 기준"}</span>
+          환율 <span className={styles.count}>{data ? `${mmdd(data.reference_date)} 고시 · 원화 기준` : "원화 기준"}</span>
         </h2>
         <div className={styles.card_actions}>
           {state.status === "not_configured" && (
@@ -433,9 +434,8 @@ export function ClockCard({ timezones: saved, on_change, save_error, on_settings
           // 한국 칸은 시차 자리에 '기준' (다른 칸의 '1시간 느림'이 한국 기준이라는 표시, 칸이 비어 보이지 않게)
           // 한국과 시각이 같은 곳(일본 등)은 '같음' — 비워 두면 그 칸만 시차 자리가 비어 어색했음 (2026-12-10 담당자). 마우스를 올리면 '한국과 같음'
           const short_diff = now ? (is_seoul ? "기준" : code ? diff_text(zone, now) : diff_short(zone, now) || "같음") : "";
-          const part = now ? day_part(now, zone) : null;
           return (
-            <li key={zone} className={`${styles.strip_item} ${styles.clock_item}`} data-tone={part?.tone} title={now ? `${is_seoul ? "" : `${diff_from_seoul(zone, now)} · `}${format_date_ko(local_day)}${part ? ` · ${part.label}` : ""}` : undefined}>
+            <li key={zone} className={`${styles.strip_item} ${styles.clock_item}`} title={now ? `${is_seoul ? "" : `${diff_from_seoul(zone, now)} · `}${format_date_ko(local_day)}` : undefined}>
               {/* 넓은 화면은 한 줄: 이름 · 시차(칸이 좁으면 시차 숨김, 마우스를 올리면 보임) | 시각 + 하루 중 언제인지(낮·밤·주말 등) */}
               <span className={styles.strip_label}>
                 <span className={styles.city_name} data-code={code ? "" : undefined} title={code ? city_label(zone, custom) : undefined}>{city_name}</span>
@@ -448,11 +448,7 @@ export function ClockCard({ timezones: saved, on_change, save_error, on_settings
               </span>
               <span className={styles.clock_line}>
                 <span className={styles.strip_value}>{now ? format_clock(now, zone) : "--:--"}</span>
-                {part && (
-                  <span className={styles.clock_state} data-tone={part.tone} title="현지 시각 기준: 새벽 0~6시 · 아침 6~9시 · 낮 9~18시 · 저녁 18~22시 · 밤 22~24시, 토·일은 주말">
-                    {part.label}
-                  </span>
-                )}
+                {/* 12/14 30차(채채): 시각 옆 낮·새벽·주말 글자 삭제 */}
               </span>
               {editing && zone !== hq_timezone && <RemoveCity zone={zone} name={city_name} timezones={timezones} on_change={on_change} />}
             </li>

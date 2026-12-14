@@ -276,7 +276,7 @@
 }
 /* ---- 12/11 제품 관리 화면 규격 (Claude, UI 통일 규격 문서 https://claude.ai/artifact/AicdEjSjZkgE9boDkDjSAv). 손으로 쓴 부분: build_products_ui_css.py가 그대로 뒤에 붙인다.
    .scope(ProductsScreen 안)에서만 켜져서 같은 부품을 쓰는 다른 탭 화면은 바뀌지 않는다. 값은 src/components/ui/kit/tokens.ts와 같다. ---- */
-.scope{--color_primary:#38643f;--color_primary_tint:#e6efe7;--color_primary_border:#c9dccb;--color_border:#eceeed;--color_text:#1c211f;--color_muted:#5d6461;--radius_control:10px;font-family:"Noto Sans KR",var(--font_body);font-size:14px}
+.scope{--color_primary:#38643f;--color_primary_tint:#e6efe7;--color_primary_border:#c9dccb;--color_border:#eceeed;--color_text:#1c211f;--color_muted:#5d6461;--radius_control:10px;font-family:"eyum_noto_sans_kr","Noto Sans KR",var(--font_body);font-size:14px}
 /* 색: 파란 기운 회색을 홈과 같은 중립 회색으로 */
 .scope .bg-slate-50,.scope .hover__bg-slate-50:hover{background-color:#f7f8f7}
 .scope .bg-slate-100,.scope .hover__bg-slate-100:hover{background-color:#f1f2f1}
@@ -353,5 +353,10 @@
 .scope .k_modal .hover__bg-rose-700:hover{background-color:#8e3b31}
 /* 12/10: 제품 관리 화면에서만 바탕을 홈과 같은 연회색으로, 위 여백을 줄이고 100%에서 90% 크기로 보이게 */
 :global(.app_shell):has(.scope){background:#f1f2f1}
-:global(.main_content):has(.scope){padding:20px 28px 32px}
-.scope{zoom:.9}
+:global(.main_content):has(.scope){padding:30px 28px 32px}
+/* 12/13: 90%로 줄여 보던 것(zoom .9)을 없앰. 모든 탭이 규격 값 그대로(제목 22 · 본문 14)라 크기가 같다 */
+/* 12/14 좁은 화면(반응형): 800px 이하에서 본문 좌우 여백을 줄이고, 표 안 숫자(내용량 등 오른쪽 맞춤 칸)가 '180 / g'처럼 두 줄로 나뉘지 않게 */
+@media (max-width:800px){
+:global(.main_content):has(.scope){padding:20px 14px 28px}
+.scope td.text-right,.scope th.text-right{white-space:nowrap}
+}

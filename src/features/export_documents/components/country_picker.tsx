@@ -20,7 +20,8 @@ function with_country(code: string) {
   return `?${query}${window.location.hash}`;
 }
 
-export function CiplCountryPicker({ country }: { country: string | null }) {
+// 12/14 26차(채채: 수출신고서의 국가 드롭다운 삭제): readonly면 고르는 단추 대신 CI/PL 기준 수출국 글만 보인다 (기억한 국가로 다시 여는 동작은 같음)
+export function CiplCountryPicker({ country, readonly = false }: { country: string | null; readonly?: boolean }) {
   const router = useRouter();
   const [slot, set_slot] = useState<HTMLElement | null>(null);
   const [open, set_open] = useState(false);
@@ -41,7 +42,11 @@ export function CiplCountryPicker({ country }: { country: string | null }) {
   };
 
   // 고른 나라가 있으면 버튼 안에 그 이름을, 없으면 "국가 선택"을 쓴다 (12/08 요청: 버튼 밖에 따로 쓰지 않음)
-  const bar = (
+  const bar = readonly ? (
+    <span className={s.country_chip} aria-label={country ? `수출국 ${country_name(country)} (CI/PL 기준)` : "수출국 미정"}>
+      <small>수출국</small>{country ? country_name(country) : "CI/PL에서 선택"}
+    </span>
+  ) : (
     <button type="button" className={`${s.btn} ${s.btn_primary} ${s.country_btn}`} onClick={() => set_open(true)} aria-haspopup="dialog"
       aria-label={country ? `수출국 ${country_name(country)}, 국가 바꾸기` : "국가 선택"} title={country ? "수출국 바꾸기" : undefined}>
       {country ? country_name(country) : "국가 선택"}

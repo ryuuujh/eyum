@@ -1,8 +1,9 @@
 'use client';
-// 12/11 화면 규격: 목록 줄 끝은 버튼 대신 ⋯ 하나. 삭제는 ⋯ 안 빨간 글자 → 확인창(빨간 실행 버튼)
+// 12/11 화면 규격: 목록 줄 끝은 버튼 대신 아이콘 하나 → 확인창(빨간 실행 버튼). 12/14 채채: ⋯ 메뉴 대신 연한 휴지통 아이콘
 import { useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ConfirmDialog, MenuButton } from '@/components/ui/kit';
+import { ConfirmDialog } from '@/components/ui/kit';
+import styles from './product_row_menu.module.css';
 import { account_access_token } from '@/features/login_management/account_session';
 
 export function ProductRowMenu({ name, action, lines, note }: { name: string; action: (token?: string) => Promise<unknown>; lines: ReactNode[]; note: ReactNode }) {
@@ -23,7 +24,11 @@ export function ProductRowMenu({ name, action, lines, note }: { name: string; ac
   });
   return (
     <>
-      <MenuButton more items={[{ label: '휴지통으로 옮기기', danger: true, on_select: () => { set_error(''); set_open(true); } }]} />
+      <button type="button" className={styles.trash} aria-label={`${name} 휴지통으로 옮기기`} title="휴지통으로 옮기기" onClick={() => { set_error(''); set_open(true); }}>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 7h16M9.5 7V5h5v2M6.5 7l.8 12a1.5 1.5 0 0 0 1.5 1.4h6.4a1.5 1.5 0 0 0 1.5-1.4l.8-12M10 11v5.5M14 11v5.5" />
+        </svg>
+      </button>
       {open && (
         <ConfirmDialog title={`${name} 삭제`} danger busy={pending} confirm_label={pending ? '처리 중…' : '휴지통으로'}
           on_confirm={run} on_close={() => { if (!pending) set_open(false); }}>

@@ -4,6 +4,7 @@
 // 12/8 PR #42 리뷰: 서류 통로처럼 로그인한 팀원만 읽는다 → 브라우저에서 로그인 토큰으로 읽는다(useAccessories)
 import Link from 'next/link';
 import { cx, ui } from '@/components/ui';
+import { kit_button_class } from '@/components/ui/kit';
 import { DeleteButton } from '@/components/ui/modal';
 import { format_hs_code } from '@/features/products/hs_format';
 import type { AccessoryOption } from '../data';
@@ -37,7 +38,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
       <div className={cx("mb-3 flex items-center justify-between gap-3")}>
         <h2 className={cx("text-base font-bold")}>부속물품 {items && <span className={cx("k_tag ml-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600")}>{items.length}개</span>}</h2>
         {items && <div className={cx("flex flex-wrap items-center justify-end gap-2")}>
-          <Link href="/products/accessories/new" className={cx(ui.btnPrimary)}>+ 새 부속물품</Link>
+          {/* 12/14 채채: [+ 새 제품 등록]과 같은 크기 */}<Link href="/products/accessories/new" className={kit_button_class('primary')}>+ 새 부속물품</Link>
         </div>}
       </div>
       {!items ? (
@@ -45,7 +46,7 @@ export function AccessoryList({ stamp }: { stamp: string }) {
       ) : (
         <div className={cx("overflow-x-auto")}>
           <table className={cx("w-full min-w-[640px] text-sm")}>
-            <thead className={cx("bg-slate-50")}><tr><th className={cx(ui.th)}><ExportSelectionBulk kind="accessory" label="서류" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} /></th>{['물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
+            <thead className={cx("bg-slate-50")}><tr><th className={cx(ui.th)}><ExportSelectionBulk kind="accessory" label="" rows={items.flatMap((item) => item.options.map((option) => ({ id: option.optionId, selected: option.exportSelected })))} /></th>{['물품', 'HS', '확인 상태', ''].map((h, i) => <th key={i} className={cx(ui.th)}>{h}</th>)}</tr></thead>
             <tbody>
               {items.flatMap((a) => {
                 const opts = a.options;

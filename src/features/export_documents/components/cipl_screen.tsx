@@ -49,6 +49,9 @@ function save_error_text(e: unknown): string {
 }
 const DELETE_SHARED = "삭제하면 모든 팀원의 목록에서 사라집니다. 삭제할까요?";   // 저장 권한 공지(2026-12-10)의 확인 문구 그대로
 
+
+type WorksFilter = { q: string; kind: "" | "temp" | "saved"; country: string; sort: "new" | "old" | "name" };
+const EMPTY_WORKS_FILTER: WorksFilter = { q: "", kind: "", country: "", sort: "new" };
 export function CiplScreen({ country, initial_view, initial_draft }: { country: CountryCode | null; initial_view?: "CI" | "PL"; initial_draft?: string }) {
   const router = useRouter();
   const { profile, status: account_status, user_id } = useAccount();
@@ -84,6 +87,11 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   const [toast, set_toast] = useState("");
   const [ask, set_ask] = useState<Ask | null>(null);
   const [works_open, set_works_open] = useState(false);
+  // 12/14 26차(채채): [이전 작업] 창을 다른 탭 보관함처럼 검색·구분·국가·정렬 + 표로
+  const [works_filter, set_works_filter] = useState(EMPTY_WORKS_FILTER);
+  // 12/13 채채(UI 통일): [이전 작업]은 제목 줄(공통 위 줄의 #top_bar_tools, 수출국 단추 옆)에 띄운다. 자리를 찾기 전에는 원래 자리에 둔다
+  const [tool_slot, set_tool_slot] = useState<HTMLElement | null>(null);
+  useEffect(() => { queueMicrotask(() => set_tool_slot(document.getElementById("top_bar_tools"))); }, []);
   const [print_mode, set_print_mode] = useState<"CI" | "PL" | "BOTH" | "TPL" | null>(null);   // TPL = 업로드 양식
   // 업로드한 다른 양식 (이 화면에만 들고 있음 · 새로고침하면 사라짐). tpl_on = 미리보기에서 그 양식 탭을 보는 중
   const [tpl, set_tpl] = useState<Template | null>(null);
@@ -281,7 +289,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       try { w = saves ? (await saves.list_drafts()).find((d) => d.id === initial_draft) : undefined; } catch { failed = true; }
       const ok = w ? await load_draft(w) : false;
       if (!saves) show("로그인한 뒤 본인이 임시 저장한 문서를 이어서 열 수 있습니다.", 5000);
-      else if (failed) show("임시 저장 목록을 받지 못했습니다. [이전 작업]에서 다시 열어 주세요.", 5000);
+      else if (failed) show("임시 저장 목록을 받지 못했습니다. [보관함]에서 다시 열어 주세요.", 5000);
       else if (!w) show("이어서 열 문서를 찾지 못했습니다. 삭제됐거나 다른 계정이 임시 저장한 문서일 수 있습니다 (임시 저장은 본인만 열 수 있음).", 5000);
       router.replace(`/export_documents?country=${ok && w ? w.country : country}`, { scroll: false });
     })();
@@ -344,7 +352,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
   // 누락·불일치와 저장 불가 사유를 한 목록으로: 저장을 막는 줄을 먼저, 같은 품목·같은 내용의 안내는 한 번만 (12/04 요청: 두 상자가 겹쳐 번잡)
   const topic = (x: string) => {
     const i = x.indexOf(": "), who = i >= 0 ? x.slice(0, i) : "", what = i >= 0 ? x.slice(i + 2) : x;
-    const t = /입수/.test(what) ? "upc" : /박스 (순중량·총중량|중량) 미등록/.test(what) ? "ctn_kg" : /박스 수 0/.test(what) ? "ctn0" : /단가/.test(what) ? "price"
+    const t = /입수/.test(what) ? "upc" : /개당 순중량 미등록/.test(what) ? "unit_nw" : /박스 (순중량·총중량|중량) 미등록/.test(what) ? "ctn_kg" : /박스 수 0/.test(what) ? "ctn0" : /단가/.test(what) ? "price"
       : /^수량 0/.test(what) ? "qty0" : /^순중량 미입력/.test(what) ? "nw" : /^총중량 미입력/.test(what) ? "gw" : /제품 정보/.test(what) ? "fail" : what;
     return `${who}|${t}`;
   };
@@ -513,7 +521,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
         } else if (same_temp) kept_temp = true;
       }
     } catch (e) {
-      show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. [이전 작업]에서 최신 내용을 확인한 뒤 다시 저장하세요." : save_error_text(e), 6000);
+      show(e instanceof ResultConflictError ? "그 사이 다른 팀원이 이 결과를 고치거나 삭제했습니다. [보관함]에서 최신 내용을 확인한 뒤 다시 저장하세요." : save_error_text(e), 6000);
       void refresh_saves();
       return;
     }
@@ -543,7 +551,7 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       const sig = (d: DocData) => JSON.stringify([d.ci.map((x) => [x.desc, x.qty, x.price, x.amt]), d.pl.map((x) => [x.box, x.pack, x.nw, x.gw])]);
       if (sig(now) !== sig(w.snapshot)) {
         const tot = (d: DocData) => money_total(d.ci.reduce((a, x) => a + x.amt, 0), d.currency);
-        show(`제품 정보가 저장 당시와 달라 수량·금액을 다시 계산했습니다 (저장 당시 ${tot(w.snapshot)} → 현재 ${tot(now)}). 저장 당시 서류는 이전 작업에서 받으세요.`, 6000);
+        show(`제품 정보가 저장 당시와 달라 수량·금액을 다시 계산했습니다 (저장 당시 ${tot(w.snapshot)} → 현재 ${tot(now)}). 저장 당시 서류는 보관함에서 받으세요.`, 6000);
       }
     }
     if (missing.length) void dialog({ title: `불러온 문서의 품목 ${missing.length}건이 현재 수출 선택에 없습니다.`, text: `${missing.map((m) => `${m.kind === "product" ? "제품" : "부속물품"} ${m.name}`).join(", ")} — 제품 관리·부속물품 탭에서 다시 선택하거나, 이 서류에서 제외하세요. 처리 전까지 저장할 수 없습니다.`, ok: "확인", cancel: false });
@@ -573,35 +581,29 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
     set_store((prev) => prev && { ...prev, log: [log_entry(`${shared ? "저장 결과" : "임시 저장"} 삭제: ${w.title}`), ...prev.log].slice(0, 60) });
   }
 
-  // [이전 작업] 한 줄: 임시 저장(본인)과 저장 결과(팀 공유)를 같은 모양으로, 결과에는 저장한 사람·최근 수정한 사람을 붙인다
+  // [이전 작업] 한 줄: 임시 저장(본인)과 저장 결과(팀 공유)를 같은 표 줄로, 결과에는 저장한 사람·최근 수정한 사람을 붙인다 (12/14 26차: 카드 → 표)
   const work_row = (w: Draft | SharedResult) => {
     const shared = "revision" in w;
+    const who = shared ? `저장 ${w.mine ? "나" : w.created_by_name || "-"}${w.revision > 1 && w.updated_by_name ? ` · 최근 수정 ${w.updated_by_name}` : ""}` : "이 계정만";
     return (
-      <div key={w.id} className={s.work}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <b>{w.title}</b> <span className={`${s.badge} ${shared ? s.badge_good : s.badge_warn}`}>{shared ? "저장" : "임시 저장"}</span>
-          {shared && editing?.id === w.id && <span className={s.muted}> · 지금 불러온 결과</span>}
-          <div className={s.muted}>
-            {w.saved_at}{shared && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}
-            {shared && ` · 저장 ${w.mine ? "나" : w.created_by_name || "-"}${w.revision > 1 && w.updated_by_name ? ` · 최근 수정 ${w.updated_by_name}` : ""}`}
-          </div>
-          {w.snapshot && <div className={s.muted}>저장 당시: 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {money_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0), w.snapshot.currency)}</div>}
-          <dl>
-            <dt>국가</dt><dd>{country_name(w.country)}{w.doc.dest ? ` · ${w.doc.dest}` : ""}</dd>
-            <dt>바이어</dt><dd>{w.doc.buyer.company || "-"}</dd>
-            <dt>Invoice</dt><dd>{w.doc.inv_no || "-"}</dd>
-          </dl>
-        </div>
-        <div style={{ display: "grid", gap: 6 }}>
-          <button type="button" className={`${s.btn} ${s.btn_primary}`} onClick={() => void load_draft(w)}>불러오기</button>
+      <div key={w.id} className={s.wk_row} role="row">
+        <span role="cell" className={s.wk_title}>
+          <b>{w.title}</b>{shared && editing?.id === w.id && <span className={s.wk_now}>지금 불러옴</span>}
+          <small>{country_name(w.country)}{w.doc.dest ? ` · ${w.doc.dest}` : ""} · {w.doc.buyer.company || "바이어 미입력"}{w.doc.inv_no ? ` · ${w.doc.inv_no}` : ""}</small>
+          {w.snapshot && <small>저장 당시 수량 {w.snapshot.ci.reduce((a, x) => a + x.qty, 0).toLocaleString("en-US")} · 금액 {money_total(w.snapshot.ci.reduce((a, x) => a + x.amt, 0), w.snapshot.currency)}</small>}
+        </span>
+        <span role="cell"><span className={`${s.badge} ${shared ? s.badge_good : s.badge_warn}`}>{shared ? "저장" : "임시 저장"}</span></span>
+        <span role="cell" className={s.wk_when}>{w.saved_at}<small>{who}{shared && w.checked_by ? ` · 확인 ${w.checked_by}` : ""}</small></span>
+        <span role="cell" className={s.wk_acts}>
+          <button type="button" className={s.wk_open} onClick={() => void load_draft(w)}>불러오기</button>
           {w.snapshot && (
             <>
-              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 엑셀 받기" onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap, w.title).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>저장본 엑셀</button>
-              <button type="button" className={`${s.btn} ${s.btn_small}`} title="저장 당시 값으로 CI·PL PDF 저장" onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_name(w.title); set_print_mode("BOTH"); }}>저장본 PDF</button>
+              <button type="button" className={s.wk_link} aria-label={`${w.title} 저장 당시 엑셀 받기`} onClick={() => { const snap = w.snapshot!; void download_cipl_xlsx(snap, w.title).catch(() => show("엑셀 파일 생성에 실패했습니다.")); }}>엑셀</button>
+              <button type="button" className={s.wk_link} aria-label={`${w.title} 저장 당시 PDF 저장`} onClick={() => { set_works_open(false); set_print_data(w.snapshot!); set_print_name(w.title); set_print_mode("BOTH"); }}>PDF</button>
             </>
           )}
-          <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => void delete_draft(w)}>삭제</button>
-        </div>
+          <button type="button" className={`${s.wk_link} ${s.wk_del}`} aria-label={`${w.title} ${shared ? "저장 결과" : "임시 저장"} 삭제`} onClick={() => void delete_draft(w)}>삭제</button>
+        </span>
       </div>
     );
   };
@@ -883,16 +885,30 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           </div>
         )}
         {/* 원산지신고 문안을 넣었는지·왜 안 넣었는지 (화면에만). 업로드 양식에는 문안이 들어가지 않는다 */}
-        {fta && <div className={`${s.fta_note} ${fta.check ? s.fta_check : ""}`} role="status">
-          {fta.can_on && (
-            <label className={s.fta_toggle}>
-              <input type="checkbox" checked={fta.add}
-                onChange={(e) => { const on = e.target.checked; const name = fta.rule.fta; const scope = fta_scope(lines, acc); update((d) => { d.fta_decl_for = on ? name : null; d.fta_decl_scope = on ? scope : null; }, `원산지신고 문안 ${on ? "넣기" : "빼기"} (${name})`); }} />
-              원산지신고 문안 넣기
-            </label>
-          )}
-          {fta.note}{tpl && tpl_on && fta.add ? " 업로드 양식에는 문안이 들어가지 않으니 양식에 직접 적으세요." : ""}
-        </div>}
+        {/* 12/14 26차(채채: 줄바꿈돼 눈에 안 들어오고 탭 줄에 붙음): 협정 이름·상태를 머리 줄로, 설명은 문장마다 한 줄 */}
+        {fta && (() => {
+          const name = fta.rule.fta, at = fta.note.indexOf(`${name}: `);
+          const body = at >= 0 ? fta.note.slice(0, at) + fta.note.slice(at + name.length + 2) : fta.note;
+          const lines_of = `${body}${tpl && tpl_on && fta.add ? " 업로드 양식에는 문안이 들어가지 않으니 양식에 직접 적으세요." : ""}`
+            .split(/(?<=\.)\s+(?=[가-힣A-Z[])|\s+—\s+/).filter(Boolean);
+          const state = fta.add ? "문안 넣음" : fta.can_on ? "확인 후 넣기" : "문안 안 넣음";
+          return (
+            <div className={`${s.fta_note} ${fta.check ? s.fta_check : ""}`} role="status">
+              <div className={s.fta_head}>
+                <b>{name} 원산지신고</b>
+                <span className={`${s.fta_state} ${fta.add ? s.fta_state_on : ""}`}>{state}</span>
+                {fta.can_on && (
+                  <label className={s.fta_toggle}>
+                    <input type="checkbox" checked={fta.add}
+                      onChange={(e) => { const on = e.target.checked; const scope = fta_scope(lines, acc); update((d) => { d.fta_decl_for = on ? name : null; d.fta_decl_scope = on ? scope : null; }, `원산지신고 문안 ${on ? "넣기" : "빼기"} (${name})`); }} />
+                    원산지신고 문안 넣기
+                  </label>
+                )}
+              </div>
+              <ul className={s.fta_lines}>{lines_of.map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </div>
+          );
+        })()}
         {!(tpl && tpl_on) && <div className={s.doc_wrap}>{view === "CI" ? <CiPreview d={D} /> : <PlPreview d={D} />}</div>}
       </section>
 
@@ -908,7 +924,10 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
       )}
 
       <div className={s.row}>
-        <button type="button" className={s.btn} onClick={() => { set_works_open(true); void refresh_saves(); }}>이전 작업 ({drafts.length + results.length})</button>
+        {(() => {
+          const works_button = <button type="button" className={`${s.btn} ${s.works_btn}`} onClick={() => { set_works_open(true); void refresh_saves(); }}>보관함 ({drafts.length + results.length})</button>;
+          return tool_slot ? createPortal(works_button, tool_slot) : works_button;
+        })()}
         {editing && <span className={s.muted}>불러온 저장 결과: {editing.title}</span>}
         <div className={s.spacer} />
         <button type="button" className={s.btn} disabled={!saves} title={saves ? "이 계정에서만 보입니다" : "로그인한 뒤 저장할 수 있습니다."}
@@ -918,20 +937,57 @@ export function CiplScreen({ country, initial_view, initial_draft }: { country: 
           onClick={() => void save_draft("saved")}>저장</button>
       </div>
 
-      {works_open && (
-        <Modal title="이전 작업" wide onClose={() => set_works_open(false)}>
-          {!saves && <p className={s.muted}>로그인한 뒤 본인의 임시 저장과 팀이 저장한 결과를 볼 수 있습니다.</p>}
+      {/* 확인 창(불러오기·삭제)이 이 창 위에 떠야 해서 <dialog> 대신 겹 화면으로 (확인 창은 z-index 50) */}
+      {works_open && <div className={s.wk_overlay} onMouseDown={(e) => { if (e.target === e.currentTarget) set_works_open(false); }}
+        onKeyDown={(e) => { if (e.key === "Escape" && !ask) set_works_open(false); }}>
+      <div className={s.wk_dialog} role="dialog" aria-modal="true" aria-labelledby="cipl_works_title">
+        <div className={s.wk_head}>
+          <h2 id="cipl_works_title">보관함</h2>
+          <button type="button" className={s.wk_close} autoFocus onClick={() => set_works_open(false)}>닫기</button>
+        </div>
+        <div className={s.wk_body}>
+          {!saves && <p className={s.wk_empty}>로그인한 뒤 본인의 임시 저장과 팀이 저장한 결과를 볼 수 있습니다.</p>}
           {saves_error && <p className={s.muted} role="alert">{saves_error}</p>}
-          {saves && (
-            <>
-              <h3 className={s.works_head}>내 임시 저장 <span className={s.muted}>· 이 계정에서만 보입니다</span></h3>
-              {drafts.length ? drafts.map(work_row) : <p className={s.muted}>임시 저장한 문서가 없습니다.</p>}
-              <h3 className={s.works_head}>저장한 결과 <span className={s.muted}>· 혜윰 팀원 모두가 조회·불러오기·수정·삭제할 수 있습니다</span></h3>
-              {results.length ? results.map(work_row) : <p className={s.muted}>저장한 결과가 없습니다.</p>}
-            </>
-          )}
-        </Modal>
-      )}
+          {saves && (() => {
+            const f = works_filter, q = f.q.trim().toLowerCase();
+            const all: (Draft | SharedResult)[] = [...drafts, ...results];
+            const countries = [...new Set(all.map((w) => w.country))];
+            let list = all.filter((w) => (!f.kind || (f.kind === "saved") === ("revision" in w)) && (!f.country || w.country === f.country)
+              && (!q || [w.title, w.doc.buyer.company, w.doc.inv_no, w.doc.dest].some((x) => String(x ?? "").toLowerCase().includes(q))));
+            if (f.sort === "old") list = [...list].reverse();
+            if (f.sort === "name") list = [...list].sort((a, b) => a.title.localeCompare(b.title, "ko"));
+            const filtered = !!(f.q || f.kind || f.country || f.sort !== "new");
+            return (
+              <div className={s.wk_box}>
+                <div className={s.wk_filters}>
+                  <label className={s.wk_search}>
+                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M11 11l3.5 3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+                    <input type="search" value={f.q} placeholder="제목·바이어·Invoice 검색" aria-label="보관함 검색" onChange={(e) => set_works_filter({ ...f, q: e.target.value })} />
+                  </label>
+                  <select value={f.kind} aria-label="구분으로 찾기" onChange={(e) => set_works_filter({ ...f, kind: e.target.value as WorksFilter["kind"] })}>
+                    <option value="">전체 구분</option><option value="temp">임시 저장</option><option value="saved">저장</option>
+                  </select>
+                  <select value={f.country} aria-label="국가로 찾기" onChange={(e) => set_works_filter({ ...f, country: e.target.value })}>
+                    <option value="">전체 국가</option>
+                    {countries.map((c) => <option key={c} value={c}>{country_name(c)}</option>)}
+                  </select>
+                  <select value={f.sort} aria-label="정렬" onChange={(e) => set_works_filter({ ...f, sort: e.target.value as WorksFilter["sort"] })}>
+                    <option value="new">최근 저장 순</option><option value="old">오래된 순</option><option value="name">제목 순</option>
+                  </select>
+                </div>
+                <p className={s.wk_meta}>작업 <b>{list.length}</b>건 · 임시 저장은 이 계정만, 저장은 혜윰 팀원 모두 조회·수정{filtered && <> · <button type="button" onClick={() => set_works_filter(EMPTY_WORKS_FILTER)}>필터 초기화</button></>}</p>
+                {list.length ? (
+                  <div className={s.wk_table} role="table" aria-label="보관함 목록">
+                    <div className={`${s.wk_row} ${s.wk_th}`} role="row"><span role="columnheader">문서</span><span role="columnheader">구분</span><span role="columnheader">저장일</span><span role="columnheader">작업</span></div>
+                    {list.map(work_row)}
+                  </div>
+                ) : <p className={s.wk_empty}>{all.length ? "조건에 맞는 작업 없음" : "저장한 작업 없음"}</p>}
+              </div>
+            );
+          })()}
+        </div>
+      </div>
+      </div>}
 
       {ask && (
         <Modal title={ask.title} onClose={() => close_ask(ask.input !== undefined ? null : false)}>

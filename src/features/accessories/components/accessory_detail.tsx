@@ -71,7 +71,7 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
           <h2 className={cx("mb-1 text-base font-bold")}>HS · 중량 · 원산지</h2>
           {weights && <p className={cx(ui.hint)} style={{ marginTop: 0, marginBottom: 8 }}>HS를 저장함. 이어서 개당 순중량과 원산지 입력 필요.</p>}
           {weights_error && <p role="alert" className={cx("mb-2 text-sm text-rose-700")}>{weights_error}</p>}
-          <div className={cx("overflow-x-auto")}><table className={cx("w-full text-sm")} style={{ minWidth: 620 }}>
+          <div className={cx("overflow-x-auto")}><table className={`${cx("w-full text-sm")} m_card_table`} style={{ minWidth: 620 }}>
             <thead><tr className={cx("text-left text-slate-500")}>
               {a.options.length > 1 && <th className={cx(ui.td)} style={{ fontWeight: 500 }}>옵션</th>}
               <th className={cx(ui.td)} style={{ fontWeight: 500 }}>HS</th>
@@ -83,13 +83,13 @@ export function AccessoryDetail({ id, stamp, saved, weights, weights_saved, weig
             <tbody>
               {a.options.map((o) => (
                 <tr key={o.optionId} className={cx(ui.tr)}>
-                  {a.options.length > 1 && <td className={cx(ui.td)}>{o.optionName || '기본'}</td>}
-                  <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
-                  <td className={cx(ui.td)} style={{ whiteSpace: 'nowrap' }}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>{REVIEW_LABEL}{review_reason_of(o) && <span className={cx("text-slate-500")}> ({review_reason_of(o)})</span>}</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}
+                  {a.options.length > 1 && <td className={cx(ui.td)} data-label="옵션" data-head="" style={{ whiteSpace: 'nowrap' }}>{o.optionName || '기본'}</td>}
+                  <td className={cx(ui.td)} data-label="HS" style={{ whiteSpace: 'nowrap' }}>{o.hs6 && o.state !== 'on_hold' ? format_hs_code(o.hsk10 ?? o.hs6) : '—'}</td>
+                  <td className={cx(ui.td)} data-label="상태" style={{ whiteSpace: 'nowrap' }}>{o.state === 'needs_review' ? <span className={cx("text-amber-700")}>{REVIEW_LABEL}{review_reason_of(o) && <span className={cx("text-slate-500")}> ({review_reason_of(o)})</span>}</span> : o.state === 'on_hold' ? <span className={cx("text-amber-700")}>HS 보류</span> : <StatusText status={o.state} />}
                     {o.hsConfirmedBy && <span className={cx("text-slate-400")}> · {o.hsConfirmedBy} {o.hsCheckedAt}</span>}</td>
-                  <td className={cx(ui.td)}><input name={`unit_g_${o.optionId}`} type="text" inputMode="decimal" defaultValue={o.unitWeightG ?? ''} placeholder="예: 45" className={cx(ui.input)} style={{ width: 120 }} aria-label="개당 순중량" /></td>
-                  <td className={cx(ui.td)}><input name={`origin_${o.optionId}`} defaultValue={o.origin ?? ''} placeholder="예: 대한민국" className={cx(ui.input)} style={{ width: 120 }} aria-label="원산지" /></td>
-                  <td className={cx(ui.td)} style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><Link href={`/products/accessories/${a.id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallSecondary)}>{o.hs6 ? 'HS 다시 찾기' : 'HS 찾기'}</Link></td>
+                  <td className={cx(ui.td)} data-label="개당 순중량 (g)"><input name={`unit_g_${o.optionId}`} type="text" inputMode="decimal" defaultValue={o.unitWeightG ?? ''} placeholder="예: 45" className={cx(ui.input)} style={{ width: 120 }} aria-label="개당 순중량" /></td>
+                  <td className={cx(ui.td)} data-label="원산지"><input name={`origin_${o.optionId}`} defaultValue={o.origin ?? ''} placeholder="예: 대한민국" className={cx(ui.input)} style={{ width: 120 }} aria-label="원산지" /></td>
+                  <td className={cx(ui.td)} data-label="" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}><Link href={`/products/accessories/${a.id}/hs?option=${o.optionId}`} className={cx(ui.btnSmallSecondary)}>{o.hs6 ? 'HS 다시 찾기' : 'HS 찾기'}</Link></td>
                 </tr>
               ))}
             </tbody>

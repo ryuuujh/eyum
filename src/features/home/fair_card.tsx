@@ -96,11 +96,11 @@ export function FairCard({ today }: { today: string }) {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z M10 20.5a2 2 0 0 0 4 0" />
           </svg>
-          {notice_label}{(failed || feed?.notice_status) && <span aria-label="조회 상태 확인 필요">!</span>}
+          {notice_label}{(failed || feed?.notice_status) && <span className={styles.alert_dot} role="img" aria-label="조회 상태 확인 필요" />}
         </button>
         <button type="button" className={styles.all_button} disabled={!feed} aria-haspopup="dialog"
           aria-label="해외 식품박람회 전체 보기" title={schedule_issue || "전체 보기"} onClick={() => set_view({ tab: "schedule" })}>
-          전체 보기{schedule_issue && " !"}
+          전체 보기{schedule_issue && <span className={styles.alert_dot} role="img" aria-label="갱신 상태 확인 필요" />}
         </button>
       </div>
       {!feed && failed ? (

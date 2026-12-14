@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cx, ui } from '@/components/ui';
+import { AiBusy } from '@/components/ui/kit';
 import { format_hs_code } from '@/features/products/hs_format';
 import { accessory_hs_ai_opinion, ask_ai_hs, preview_accessory_hs, save_accessory_hs, type Pick } from '../actions';
 import { account_access_token, useAccount } from '@/features/login_management/account_session';
@@ -74,7 +75,8 @@ export function HsFinder({ target }: { target?: Target }) {
     try {
       const r = await preview_accessory_hs(q(attrs, m, p, a), await account_access_token().catch(() => undefined));
       if (r.blocked) { setHits([]); setMessage(r.blocked); return; }
-      const found = r.hits ?? [];
+      // 12/14: 같은 코드가 두 번 오면(검색 경로가 달라 겹침) 앞의 것만 둔다 — 화면 중복·React key 경고 방지
+      const found = (r.hits ?? []).filter((h, i, all) => all.findIndex((o) => o.hs6 === h.hs6 && o.hsk10 === h.hsk10) === i);
       setHits(found); setMeta({ question: r.question ?? null, broker: r.broker ?? null, material_used: r.material_used ?? null, use_used: r.use_used ?? null, ai_ready: !!r.ai_ready });
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)
       setSel(r.question?.required ? -1 : 0); setShowExtra(false); setByAttr(attrs);
@@ -130,7 +132,8 @@ export function HsFinder({ target }: { target?: Target }) {
             <input className={cx(ui.input)} value={name} disabled={!!target} placeholder="예: 제품 카탈로그, 에코백, 키링"
               onChange={(e) => { setName(e.target.value); setStep('name'); setAnswers([]); setPickedMaterial(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) search(false); }} />
           </label>
-          {!target && <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()} onClick={() => search(false)}>{pending && step === 'name' ? '찾는 중…' : 'HS 찾기'}</button>}
+          {!target && <button className={cx(ui.btnPrimary)} disabled={pending || !name.trim()} onClick={() => search(false)}>HS 찾기</button>}
+          {pending && step === 'name' && <span style={{ marginBottom: 10 }}><AiBusy text="HS 후보 찾는 중" /></span>}
         </div>
       </div>
 
@@ -141,8 +144,9 @@ export function HsFinder({ target }: { target?: Target }) {
           <Pills label="재질" items={material_items} value={material} onChange={setMaterial} />
           <Pills label="용도" items={PURPOSES} value={purpose} onChange={setPurpose} />
           <div className={cx("mt-4 flex justify-end gap-2")}>
+            {pending && <span style={{ alignSelf: 'center', marginRight: 4 }}><AiBusy text="HS 후보 찾는 중" /></span>}
             <button className={cx(ui.btnSecondary)} disabled={pending} onClick={() => finish(null)}>{hold_label}</button>
-            <button className={cx(ui.btnPrimary)} disabled={pending || (!material && !purpose)} onClick={() => search(true)}>{pending ? '찾는 중…' : '다시 찾기'}</button>
+            <button className={cx(ui.btnPrimary)} disabled={pending || (!material && !purpose)} onClick={() => search(true)}>다시 찾기</button>
           </div>
         </div>
       )}
@@ -175,8 +179,11 @@ export function HsFinder({ target }: { target?: Target }) {
             {(question || answers.length > 0) && (
               <div className={cx(`mt-2 rounded-md px-3 py-2 text-sm ${question?.required ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-700 ring-1 ring-slate-200'}`)}>
                 {answers.length > 0 && (
-                  <p className={cx("mb-1 text-xs")}>고른 답: <b>{answers.join(' → ')}</b>
-                    <button type="button" className={cx("ml-2 underline")} onClick={() => { setAnswers([]); setPickedMaterial(''); search(by_attr, material, purpose, []); }}>처음부터 다시 고르기</button></p>
+                  <div className={cx("mb-1 flex flex-wrap items-center gap-2 text-xs")}>
+                    <span className={cx("text-slate-500")}>고른 답</span>
+                    {answers.map((a, i) => <span key={`${i}${a}`} className={cx("rounded-full bg-primary_tint px-2.5 py-0.5 font-semibold text-primary")}>{a}</span>)}
+                    <button type="button" className={cx(ui.btnSmallSecondary)} disabled={pending} onClick={() => { setAnswers([]); setPickedMaterial(''); search(by_attr, material, purpose, []); }}>다시 고르기</button>
+                  </div>
                 )}
                 {question && (<>
                   <p><b>{question.required ? '먼저 답하기' : '더 정확하게'}</b> · {question.text}</p>
@@ -208,16 +215,22 @@ export function HsFinder({ target }: { target?: Target }) {
                 {!!engine.item_cases?.length && (
                   <div className={cx("mt-2")}>
                     <b className={cx("block text-xs text-slate-800")}>관세청 결정 사례: {engine.item_word}</b>
-                    <table className={cx("mt-1 w-full text-xs")}><tbody>
+                    {/* 12/14 22차: 표 머리 줄 추가, 줄 높이 줄임, 코드는 본문 글씨체(숫자 폭 고정) */}
+                    <table className={cx("mt-1 w-full text-xs")} style={{ borderCollapse: 'collapse', background: '#fff', borderRadius: 10, overflow: 'hidden' }}>
+                      <thead><tr style={{ background: '#f1f2f1', color: '#5d6461', textAlign: 'left' }}>
+                        <th scope="col" style={{ padding: '6px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>HS 코드</th>
+                        <th scope="col" style={{ padding: '6px 12px', fontWeight: 600, whiteSpace: 'nowrap' }}>사례 수</th>
+                        <th scope="col" style={{ padding: '6px 12px', fontWeight: 600 }}>결정 사례 품명</th>
+                      </tr></thead><tbody>
                       {engine.item_cases.map((g) => {
                         const at = hits.findIndex((h) => h.hsk10 === g.hsk10);
                         return (
                           <tr key={g.hsk10} className={cx("border-t border-slate-200 align-top")}>
-                            <td className={cx("whitespace-nowrap py-1 pr-2 font-mono")}>{at >= 0
+                            <td className={cx("whitespace-nowrap")} style={{ padding: '7px 12px', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{at >= 0
                               ? <button type="button" disabled={question?.required} className={cx("text-primary hover:underline")} onClick={() => setSel(at)}>{format_hs_code(g.hsk10)}</button>
                               : format_hs_code(g.hsk10)}</td>
-                            <td className={cx("whitespace-nowrap py-1 pr-2 text-slate-500")}>{g.count}건</td>
-                            <td className={cx("py-1 text-slate-600")}>{g.examples.map((e) => e.name).join(' · ')}{at < 0 && <span className={cx("ml-1 text-slate-400")}>{g.active === false ? '(지금 코드표에 없는 옛 코드)' : '(후보에 없음)'}</span>}</td>
+                            <td className={cx("whitespace-nowrap text-slate-500")} style={{ padding: '7px 12px' }}>{g.count}건</td>
+                            <td className={cx("text-slate-600")} style={{ padding: '7px 12px' }}>{g.examples.map((e) => e.name).join(' · ')}{at < 0 && <span className={cx("ml-1 text-slate-400")}>{g.active === false ? '(지금 코드표에 없는 옛 코드)' : '(후보에 없음)'}</span>}</td>
                           </tr>
                         );
                       })}
@@ -259,6 +272,12 @@ export function HsFinder({ target }: { target?: Target }) {
                           {r.lines.map((l) => <span key={l} className={cx("block")}>{l}</span>)}
                           {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("block")}>AI: {opinion.reason}</span>}
                         </span>
+                        {/* 12/14 반응형: 좁은 화면에선 오른쪽 근거 칸이 등록 단추 아래로 밀려서, 고른 후보 안에 근거 링크를 같이 보인다 */}
+                        {i === sel && (
+                          <span className="m_show hs_inline_links">
+                            {evidence_links(h.hs6, h.hsk10).map((l) => <a key={l.title} href={l.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{l.title} ↗</a>)}
+                          </span>
+                        )}
                       </span>
                     </label>
                   </li>
@@ -301,7 +320,7 @@ export function HsFinder({ target }: { target?: Target }) {
             </div>
             <p className={cx(ui.hint)}>한국 수출신고용 10자리라 수입국 코드와 관세율은 현지 바이어나 통관사에 확인 필요</p>
           </div>
-          {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
+          {cur && <aside className={!cur.cases.length && !cur.clip?.length ? 'm_hide' : undefined} style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>
             {cur.cases.length > 0 && (
               <div className={cx("mb-2 rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200")}>
@@ -317,7 +336,7 @@ export function HsFinder({ target }: { target?: Target }) {
             )}
             {evidence_links(cur.hs6, cur.hsk10).map((l) => (
               <a key={l.title} href={l.url} target="_blank" rel="noreferrer"
-                className={cx("mb-2 block rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200 hover:ring-primary")}>
+                className={`${cx("mb-2 block rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200 hover:ring-primary")} m_hide`}>
                 <b className={cx("block")}>{l.title} ↗</b><span className={cx("text-slate-600")}>{l.body}</span>
               </a>
             ))}

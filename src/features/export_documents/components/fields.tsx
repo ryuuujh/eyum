@@ -61,12 +61,11 @@ function SuggestField({ label, value, onCommit, placeholder, error, showErrorBad
     <div className={s.field}>
       <label htmlFor={id}>
         {label}
-        {bad && error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
       </label>
       <div className={s.combo} ref={wrap}>
         <input
           id={id} className={`${s.input} ${s.combo_input} ${bad ? s.missing : ""}`} value={draft} placeholder={placeholder} disabled={disabled} autoComplete="off"
-          title={bad ? error || undefined : undefined} aria-invalid={bad && error ? true : undefined}
+          aria-invalid={bad && error ? true : undefined}
           role="combobox" aria-expanded={open && options.length > 0} aria-controls={`${id}_list`} aria-autocomplete="list"
           aria-activedescendant={open && active >= 0 ? `${id}_o${active}` : undefined}
           onChange={(e) => { set_draft(e.target.value); set_open(true); set_active(-1); }}
@@ -96,6 +95,7 @@ function SuggestField({ label, value, onCommit, placeholder, error, showErrorBad
           </ul>
         )}
       </div>
+      {bad && error && showErrorBadge && <div className={s.field_err} role="alert">{error}</div>}
     </div>
   );
 }
@@ -111,19 +111,20 @@ function PlainField({ label, value, onCommit, placeholder, type = "text", error,
     <div className={s.field}>
       <label htmlFor={id}>
         {label}
-        {bad && error && showErrorBadge && <span className={`${s.badge} ${s.badge_fail}`}>{error}</span>}
       </label>
       {(() => {
         const input = (
           <input
             id={id} className={`${s.input} ${bad ? s.missing : ""} ${prefix ? s.affix_input : ""}`} type={type} value={draft} placeholder={placeholder} disabled={disabled}
-            title={bad ? error || undefined : undefined} aria-invalid={bad && error ? true : undefined}
+            aria-invalid={bad && error ? true : undefined}
             onChange={(e) => set_draft(e.target.value)}
             onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
           />
         );
         return prefix ? <div className={s.affix}><label htmlFor={id} className={s.affix_pre} title={prefix_title}>{prefix}</label>{input}</div> : input;
       })()}
+      {/* 12/14 26차: 형식 오류는 칸 아래 한 줄로 (제목 옆 빨간 알약·마우스 올림 풍선 대신) */}
+      {bad && error && showErrorBadge && <div className={s.field_err} role="alert">{error}</div>}
     </div>
   );
 }
@@ -232,7 +233,7 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
     if (draft === shown) { set_err(""); return; }
     if (!draft.trim()) { pick(null); return; }
     const d = parse_typed(draft);
-    if (!d) { set_err(`날짜 형식 확인 (예: 2026-12-04, ${draft} 미반영)`); set_draft(shown); return; }
+    if (!d) { set_err("날짜 형식 확인 · 예: 2026-12-04"); set_draft(shown); return; }
     set_err(""); set_draft(show_date(d));
     if (to_iso(d) !== value) onCommit(to_iso(d));
   };
@@ -253,10 +254,10 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
 
   return (
     <div className={s.field}>
-      <label htmlFor={id}>{label}{err && <span className={`${s.badge} ${s.badge_fail}`}>형식 확인</span>}</label>
+      <label htmlFor={id}>{label}</label>
       <div className={s.date_wrap} ref={wrap} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); set_open(false); input.current?.focus(); } }}>
         <input id={id} ref={input} className={`${s.input} ${s.date_input} ${err || (mark && !draft.trim()) ? s.missing : ""}`} value={draft} autoComplete="off"
-          title={err || undefined} aria-invalid={err ? true : undefined} role="combobox" aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}_cal`}
+          aria-invalid={err ? true : undefined} role="combobox" aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}_cal`}
           onChange={(e) => set_draft(e.target.value)} onClick={open_cal} onBlur={commit_typed}
           onKeyDown={(e) => { if (e.key === "Enter") { commit_typed(); set_open(false); } if (e.key === "ArrowDown" && !open) { e.preventDefault(); open_cal(); } }} />
         <button type="button" className={s.date_icon} aria-label={`${typeof label === "string" ? label : "날짜"} 달력 열기`} tabIndex={-1}
@@ -288,7 +289,20 @@ export function DateField({ label, value, onCommit }: { label: ReactNode; value:
           </div>
         )}
       </div>
-      {err && <div className={s.sub_name_fail} role="alert">{err}</div>}
+      {err && <div className={s.field_err} role="alert">{err}</div>}
     </div>
+  );
+}
+
+/** ⓘ 설명 (12/14 26차: 칸에 마우스를 올리면 뜨던 브라우저 기본 풍선 대신, 눌러도·올려도 보이는 앱 모양 설명) */
+// 12/14 27차(채채: 안내 상자가 좁고 줄바꿈이 어색함): 글을 배열로 주면 한 줄씩 점 목록으로
+export function InfoTip({ text, label = "설명", align = "left" }: { text: ReactNode | string[]; label?: string; align?: "left" | "right" }) {
+  return (
+    <span className={`${s.info} ${align === "right" ? s.info_right : ""}`}>
+      <button type="button" className={s.info_mark} aria-label={label}>i</button>
+      <span role="tooltip" className={s.info_tip}>
+        {Array.isArray(text) ? text.map((x) => <span key={x} className={s.info_line}>{x}</span>) : text}
+      </span>
+    </span>
   );
 }
