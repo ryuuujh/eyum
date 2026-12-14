@@ -5797,3 +5797,79 @@ html:has(.dialog[open]) {
 .top_archive {
   font-weight: 700;
 }
+
+/* ============ 12/14 26차 (채채: 원본·번역본 칸 바탕색이 다르고 하늘색이 안 어울림) ============
+   원본(PDF #e6e6e6)·번역본(#f4f6fa 푸른 회색) → 두 칸 모두 서비스 공통 회색 칸 #f1f2f1 */
+.pane_body,
+.pane_body:has(> .pdf_wrap),
+.pane_body:has(> .image_wrap),
+.pane[data-expanded] .pane_body:has(> .doc) {
+  background: #f1f2f1;
+}
+
+/* 작업 줄(파일 · 언어 · AI 번역 · 지우기 · 내보내기 · 저장): 단추 모양·높이를 다른 탭과 같은 38px 알약으로 맞춤 */
+.page .page .top_line { gap: 14px; padding: 14px 20px; }
+.page .top_line .top_sep { height: 24px; background: #eceeed; }
+.page .top_line .button,
+.page .top_line .button_primary,
+.page .top_line .button_ai,
+.page .top_line .button_clear {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 38px; min-height: 38px; padding: 0 16px; border-radius: 999px;
+  font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; box-shadow: none;
+}
+.page .top_line .button { border: 1px solid #dcdedc; background: #fff; color: #1c211f; }
+.page .top_line .button:hover:not(:disabled) { border-color: #38643f; background: #fff; color: #38643f; }
+.page .top_line .button[aria-expanded="true"] { border-color: #38643f; background: #fff; color: #38643f; }
+.page .top_line .button_primary { border: 1px solid #38643f; background: #38643f; color: #fff; }
+.page .top_line .button_primary:hover:not(:disabled) { border-color: #2e5435; background: #2e5435; }
+.page .top_line .button_ai { border: 1px solid #38643f; background: #fff; color: #38643f; }
+.page .top_line .button_ai:hover:not(:disabled) { background: #e6efe7; }
+.page .top_line .button_clear { width: 38px; padding: 0; border: 1px solid #dcdedc; background: #fff; color: #5d6461; }
+.page .top_line .button_clear:hover:not(:disabled) { border-color: #e7b4ae; color: #a3382c; }
+.page .top_line :is(.button, .button_primary, .button_ai, .button_clear):disabled { opacity: .45; }
+.page .top_line .export_menu_btn svg { margin-right: -2px; }
+/* 원본 언어 상자: 회색(꺼진 칸처럼 보임) 대신 번역 언어 칸과 같은 흰 칸, 고를 수 없으니 꺾쇠 없음 */
+.page .top_line .source_box { display: inline-flex; align-items: center; height: 38px; padding: 0 14px; border: 1px solid #dcdedc; border-radius: 10px; background: #f7f8f7; color: #1c211f; font-size: 13px; font-weight: 600; }
+.page .top_line .select { height: 38px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+.page .top_line .lang_arrow { color: #9aa19d; }
+.page .top_line .menu_down { border: 0; border-radius: 14px; box-shadow: 0 12px 32px rgb(28 33 31 / .16); }
+
+/* ============ 12/14 27차 (채채 캡처 3장) ============ */
+/* 원본·번역본 칸: 바탕이 화면 바탕과 같아 칸 경계가 안 보임 → 흰 카드 안에 회색 칸(모서리 14)으로 */
+.pane_head { border-bottom: 0; }
+.pane_stage { margin: 0 12px 12px; overflow: hidden; border-radius: 14px; }
+.pane_body,
+.pane_body:has(> .pdf_wrap),
+.pane_body:has(> .image_wrap),
+.pane[data-expanded] .pane_body:has(> .doc) {
+  background: #eceeed;
+}
+/* 파일 이름 옆 [변경] 밑줄 글자 → 테두리 작은 알약 [파일 변경] */
+.page .top_line .change_link {
+  display: inline-flex; align-items: center; height: 26px; margin-left: 4px; padding: 0 10px;
+  border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #38643f;
+  font-size: 12px; font-weight: 700; line-height: 1; text-decoration: none;
+}
+.page .top_line .change_link:hover { border-color: #38643f; background: #e6efe7; color: #38643f; }
+/* 번역본 ⓘ 색 뜻 풍선: 서비스 공통 안내 상자 모양·색으로 */
+.check_help_pop {
+  padding: 12px 14px; border: 1px solid #dcdedc; border-radius: 14px; background: #fff;
+  box-shadow: 0 8px 24px rgb(28 33 31 / .12); color: #1c211f; font-size: 12px; line-height: 1.55;
+}
+.check_help_row { align-items: center; gap: 10px; }
+.check_help_row b { width: auto; min-width: 4.5rem; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.check_help_row b[data-tone="red"] { background: #fcecec; color: #a3382c; }
+.check_help_row b[data-tone="amber"] { background: #f8eedb; color: #85601a; }
+.check_help_row b[data-tone="green"] { background: #e6efe7; color: #38643f; }
+.check_help_row b[data-tone="gray"] { background: #f1f2f1; color: #5d6461; }
+.check_help_foot { margin-top: 2px; padding-top: 8px; border-top: 1px solid #eceeed; color: #5d6461; font-size: 12px; }
+
+/* ============ 12/14 28차 (채채: 보관함 수정·삭제 모양을 다른 탭과 통일) ============
+   그림 단추 → 다른 탭(CI/PL 계좌 관리·라벨 이전 작업)과 같은 흰 바탕 테두리 글자 알약 */
+.text_action { display: inline-flex; flex: none; align-items: center; justify-content: center; height: 30px; padding: 0 10px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #5d6461; font: inherit; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; }
+.text_action:hover { border-color: #5d6461; color: #1c211f; }
+.text_action[data-danger] { border-color: #dcdedc; color: #5d6461; }
+.text_action[data-danger]:hover { border-color: #a3382c; background: #fcecec; color: #a3382c; }
+.tb_row { grid-template-columns: 1.75rem minmax(0, 2.4fr) minmax(0, 1fr) 5.5rem 7.25rem 4.25rem 14rem; }
+.tb_actions { gap: 6px; }

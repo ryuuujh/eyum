@@ -1103,3 +1103,16 @@
 .history .history_log_row > .evidence > summary { margin-top: 0; padding: 0 150px 0 0 !important; min-height: 0; line-height: 38px !important; }
 .history .history_log_row > .history_edit_start { grid-column: 2; grid-row: 1; position: relative; z-index: 1; margin: 0 !important; padding: 0; }
 .history .history_log_row > .history_edit_start button { height: 38px !important; min-height: 38px !important; }
+
+/* ============ 12/14 29차 (채채 참고 캡처: 나뉘는 곳은 테두리 상자로) ============
+   큰 흰 판 안에서 구역(질문 카드·검토 결과·서류·절차 체크리스트)을 각각 테두리 상자로. 단계 제목 줄은 상자 밖.
+   (918줄 '.review_section > .card' 테두리 없앰을 되돌림) */
+.review_section > .card { box-sizing: border-box; padding: 20px 24px; border: 1px solid #dcdedc; border-radius: 16px; background: #fff; box-shadow: none; }
+.review_section > .card + .card { margin-top: 14px; }
+/* 질문 카드: 오른쪽 '왜 이걸 묻나요?'는 옅은 회색 상자 + 테두리, 답변 선택지는 한 묶음(줄 사이 선) */
+.question_block .aside { padding: 16px 18px; border: 1px solid #eceeed; border-radius: 14px; background: #f7f8f7; }
+.question_block .aside > .answer_evidence { padding: 0; background: transparent; }
+.workspace .question_block .options { gap: 0; overflow: hidden; border: 1px solid #dcdedc; border-radius: 14px; background: #fff; }
+.workspace .question_block .options label { margin: 0; border: 0; border-radius: 0; }
+.workspace .question_block .options label + label { border-top: 1px solid #eceeed; }
+.workspace .question_block .options label + label:has(input:checked) { border-top-color: #eceeed; }

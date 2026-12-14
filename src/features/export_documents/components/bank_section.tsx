@@ -1,6 +1,6 @@
 "use client";
 // 은행 정보 카드 + 계좌 관리 창 (Claude, 12/01).
-// 부서·거래마다 쓰는 계좌가 다를 수 있어 여러 계좌를 미리 등록한다. 목록 순서가 우선순위이고, 1순위가 새 서류 기본값.
+// 부서·거래마다 쓰는 계좌가 다를 수 있어 여러 계좌를 미리 등록한다. 목록 맨 위가 새 서류 기본값 (화면 표시는 "기본", 12/14).
 // 작성할 때는 목록에서 고르면 그 계좌 값이 서류에 복사된다 (계좌를 나중에 고쳐도 이미 쓴 서류 값은 그대로).
 // PI에서 은행 정보는 읽지 않는다 (수출자 계좌는 회사 고정 정보 · 외부 파일 계좌 바꿔치기 위험).
 import { useState } from "react";
@@ -14,7 +14,7 @@ const BANK_FIELDS: [keyof Bank, string][] = [
   ["bank", "Bank"], ["branch", "Branch"], ["addr", "Bank Address"], ["name", "Account Name"], ["no", "Account No"], ["swift", "SWIFT CODE"],
 ];
 const tail = (no: string) => (no.replace(/\D/g, "").length > 4 ? `…${no.replace(/\D/g, "").slice(-4)}` : no);
-export const account_title = (a: BankAccount, i: number) => `${i + 1}순위 · ${a.label || "이름 없음"} · ${a.bank || "-"} ${tail(a.no)}`.trim();
+export const account_title = (a: BankAccount, i: number) => `${i === 0 ? "기본 · " : ""}${a.label || "이름 없음"} · ${a.bank || "-"} ${tail(a.no)}`.trim();
 
 type Props = {
   bank: Bank;
@@ -69,12 +69,10 @@ function AccountsModal({ accounts, current, onClose, onSave, onPick }: ModalProp
     if (!onSave(next)) { set_error("저장에 실패했습니다. 브라우저 저장 공간을 확인하세요."); return false; }
     set_list(next); set_error(""); return true;
   };
-  const move = (i: number, d: -1 | 1) => {
-    const j = i + d;
-    if (j < 0 || j >= list.length) return;
-    const next = [...list];
-    [next[i], next[j]] = [next[j], next[i]];
-    commit(next);
+  // 12/14 26차(채채: 위아래 순서 바꾸기가 왜 필요?): 순서는 '맨 위 = 새 서류 기본 계좌'에만 쓰여서 ↑↓ 대신 [기본으로] 하나로
+  const make_default = (i: number) => {
+    if (i <= 0) return;
+    commit([list[i], ...list.filter((_, j) => j !== i)]);
   };
   const save_edit = () => {
     if (!editing) return;
@@ -105,32 +103,42 @@ function AccountsModal({ accounts, current, onClose, onSave, onPick }: ModalProp
         </>
       ) : (
         <>
-          <p className={s.desc}>목록 순서가 우선순위입니다. 1순위 계좌가 새 서류에 기본으로 입력되며, [선택]을 누르면 이 서류에 해당 계좌가 입력됩니다.</p>
-          {list.length ? list.map((a, i) => (
-            <div key={a.id} className={s.work}>
-              <span className={`${s.badge} ${i === 0 ? s.badge_good : s.badge_warn}`}>{i + 1}순위</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <b>{a.label || "이름 없음"}</b>
-                <div className={s.muted}>{[a.bank, a.branch].filter(Boolean).join(" · ")} · {a.no} {a.swift ? `· ${a.swift}` : ""}</div>
-              </div>
-              <div className={s.row}>
-                {a.id === current
-                  ? <span className={`${s.badge} ${s.badge_good}`}>사용 중</span>
-                  : <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_primary}`} onClick={() => onPick(a)}>선택</button>}
-                <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={i === 0} aria-label={`${a.label} 우선순위 올리기`} onClick={() => move(i, -1)}>↑</button>
-                <button type="button" className={`${s.btn} ${s.btn_small}`} disabled={i === list.length - 1} aria-label={`${a.label} 우선순위 내리기`} onClick={() => move(i, 1)}>↓</button>
-                <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => { set_error(""); set_editing(a); }}>수정</button>
-                {deleting === a.id ? (
-                  <>
-                    <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_deleting(null)}>취소</button>
-                    <button type="button" className={`${s.btn} ${s.btn_small} ${s.btn_danger}`} onClick={() => { set_deleting(null); commit(list.filter((x) => x.id !== a.id)); }}>삭제 확인</button>
-                  </>
-                ) : (
-                  <button type="button" className={`${s.btn} ${s.btn_small}`} onClick={() => set_deleting(a.id)}>삭제</button>
-                )}
-              </div>
+          {/* 12/14 27차 보완(채채: 동그라미로 고를 수 있는데 [사용] 칸이 따로 있을 이유가 없음) → 맨 앞 동그라미 = 이 서류에 쓸 계좌.
+              기본 계좌(새 서류 자동 입력)는 용도 옆 '기본' 표시 + 관리 칸 [기본으로] */}
+          <p className={s.bank_lead}>동그라미: 이 서류에 쓸 계좌 · 기본: 새 서류에 자동 입력</p>
+          {list.length ? (
+            <div className={s.wk_table} role="table" aria-label="등록 계좌 목록">
+              <div className={`${s.bank_row} ${s.wk_th}`} role="row"><span role="columnheader">선택</span><span role="columnheader">용도</span><span role="columnheader">은행 · 계좌</span><span role="columnheader">관리</span></div>
+              {list.map((a, i) => (
+                <div key={a.id} className={`${s.bank_row} ${a.id === current ? s.bank_row_on : ""}`} role="row">
+                  <span role="cell" className={s.bank_default}>
+                    <input type="radio" name="bank_pick" checked={a.id === current} aria-label={`${a.label || "이름 없음"} 이 서류에 사용`} onChange={() => onPick(a)} />
+                  </span>
+                  <span role="cell" className={s.wk_title}>
+                    <b>{a.label || "이름 없음"}{i === 0 && <span className={`${s.badge} ${s.badge_good} ${s.bank_badge}`}>기본</span>}</b>
+                  </span>
+                  <span role="cell" className={s.wk_title}>
+                    <span>{[a.bank, a.branch].filter(Boolean).join(" · ") || "-"}</span>
+                    <small>{a.no}{a.swift ? ` · ${a.swift}` : ""}</small>
+                  </span>
+                  <span role="cell" className={s.wk_acts}>
+                    {deleting === a.id ? (
+                      <>
+                        <button type="button" className={s.bank_tool} onClick={() => set_deleting(null)}>취소</button>
+                        <button type="button" className={`${s.bank_tool} ${s.bank_tool_del}`} onClick={() => { set_deleting(null); commit(list.filter((x) => x.id !== a.id)); }}>삭제 확인</button>
+                      </>
+                    ) : (
+                      <>
+                        {i > 0 && <button type="button" className={s.bank_tool} aria-label={`${a.label} 기본 계좌로`} onClick={() => make_default(i)}>기본으로</button>}
+                        <button type="button" className={s.bank_tool} aria-label={`${a.label} 수정`} onClick={() => { set_error(""); set_editing(a); }}>수정</button>
+                        <button type="button" className={s.bank_tool} aria-label={`${a.label} 삭제`} onClick={() => set_deleting(a.id)}>삭제</button>
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
             </div>
-          )) : <p className={s.muted}>등록된 계좌가 없습니다.</p>}
+          ) : <p className={s.wk_empty}>등록된 계좌 없음. [계좌 추가]로 자주 쓰는 계좌를 넣어 두면 서류마다 고를 수 있음</p>}
           {error && <p className={s.sub_name_fail} style={{ fontSize: 13 }}>{error}</p>}
           <div className={s.dialog_foot}>
             <span className={s.dialog_note}>계좌 정보는 이 브라우저에만 저장됩니다.</span>

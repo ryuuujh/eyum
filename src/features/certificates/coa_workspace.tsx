@@ -1224,7 +1224,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               <div className={styles.work_file_text}>
                 <span className={styles.file_line}>
                   <span className={styles.file_name}>{original.file_name}</span>
-                  <button type="button" className={styles.change_link} onClick={() => void change_file()}>변경</button>
+                  {/* 12/14 27차(채채: 밑줄 [변경]이 잘 안 보임) → 테두리 작은 알약 [파일 변경] */}
+                  <button type="button" className={styles.change_link} onClick={() => void change_file()}>파일 변경</button>
                 </span>
                 <span className={styles.field_note}>
                   {type_label(original.mime)}{original.pages ? ` · ${original.pages}쪽` : ""} · {format_day(original.created_at)} 업로드
@@ -1272,17 +1273,16 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
                 </svg>
               </button>
               <span ref={export_ref} className={styles.menu_wrap}>
-                <button type="button" className={styles.button} aria-expanded={show_export} onClick={() => set_show_export((value) => !value)} disabled={Boolean(busy)}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
-                  </svg>
-                  다운로드
+                {/* 12/14 26차(채채: 다운로드 문구 통일): 라벨링 탭과 같은 [내보내기 ⌄] + 형식 이름만 */}
+                <button type="button" className={`${styles.button} ${styles.export_menu_btn}`} aria-haspopup="menu" aria-expanded={show_export} onClick={() => set_show_export((value) => !value)} disabled={Boolean(busy)}>
+                  내보내기
+                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
                 </button>
                 {show_export && (
                   <span className={`${styles.menu} ${styles.menu_down}`} role="menu">
                     {/* 번역본 내보내기 (원본 파일 내려받기는 보관함에서) */}
-                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("pdf")}>PDF 내보내기</button>
-                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("docx")}>Word(.docx) 내보내기</button>
+                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("pdf")}>PDF (.pdf)</button>
+                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("docx")}>Word (.docx)</button>
                   </span>
                 )}
               </span>

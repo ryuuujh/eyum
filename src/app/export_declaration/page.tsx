@@ -10,7 +10,8 @@ export default async function ExportDeclarationPage({ searchParams }: WorkspaceP
   const country = is_country_code(raw) ? raw : null;
   return (
     <FeatureScreen slug="export_declaration" searchParams={searchParams} show_heading={false}>
-      <CiplCountryPicker country={country} />
+      {/* 12/14 26차: 수출국은 CI/PL에서만 고르고 여기는 보여 주기만 (CI/PL 송장의 수출국을 따라감) */}
+      <CiplCountryPicker country={country} readonly />
       {/* 12/09: 기업 요청 — 대시보드 안에서 왼쪽 안내 · 오른쪽 실제 UNI-PASS (새 창 없이) */}
       <UnipassSplit>
         <DeclarationScreen country={country} />
