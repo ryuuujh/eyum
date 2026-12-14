@@ -1,5 +1,5 @@
 import "server-only";
-import { dates, food, plain, specialized } from "./fair_sources";
+import { food, notice_period, plain, specialized } from "./fair_sources";
 import type { FairNotice } from "./food_fairs";
 
 const at_path = "https://global.at.or.kr/expo/front/ocl/";
@@ -64,9 +64,9 @@ async function collect_pages<T>(read: (page: number) => Promise<Page<T>>) {
 }
 
 function period_of(text: string) {
-  const [start, deadline] = dates(text);
-  if (!start || !deadline || start > deadline) throw new Error("모집 기간 확인 필요");
-  return { start, deadline, period: start + " ~ " + deadline };
+  const range = notice_period(text);
+  if (!range?.start || !range.deadline) throw new Error("모집 기간 확인 필요");
+  return { ...range, period: range.start + " ~ " + range.deadline };
 }
 
 function clean_html(html: string) {
@@ -81,13 +81,11 @@ function parse_at(row: string): FairNotice | null {
   if (!id || !title) throw new Error("aT 모집 내용 누락");
   if (/>\s*마감\s*<|class=["']state fin/.test(row) || /취소|협단체|수산물|임산물/.test(plain(row)) || specialized.test(title)) return null;
   const times = [...row.matchAll(/<time\b[^>]*datetime=["'](\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})[^"']*["']/gi)];
-  const range = period_of(times.map(([, day]) => day).join(" ~ "));
-  const [opens_at, closes_at] = times.map(([, day, time]) => Date.parse(day + "T" + time + ":00+09:00"));
-  if (!Number.isFinite(opens_at) || !Number.isFinite(closes_at) || opens_at >= closes_at) throw new Error("aT 접수 시각 오류");
+  const range = period_of(times.slice(0, 2).map(([, day, time]) => day + " " + time).join(" ~ "));
   const kind = /종합/.test(title) ? "종합박람회 한국관" : "국제식품박람회";
   return {
     source: "aT", title, category: "참가 모집", agency: "한국농수산식품유통공사",
-    ...range, opens_at, closes_at, url: at_path + "view.do?oclId=" + id,
+    ...range, url: at_path + "view.do?oclId=" + id,
     summary: kind + " 참가업체 모집 · " + range.deadline + " " + times[1][2] + " 마감(한국 시각)",
   };
 }
@@ -207,29 +205,5 @@ export async function load_sme_notices(read: ReadText, _today?: string, checks?:
   return read_notices(result, sme_id, (row) => sme_notice(row, read), checks);
 }
 
-function notice_name(title: string) {
-  return title.toLowerCase().replace(/^\[모집공고[^\]]*\]/, "").replace(/(20\d\d)년/g, "$1")
-    .replace(/\(농식품 수출지원사업 모집\)/g, "").replace(/[^a-z0-9가-힣]/g, "")
-    .replace(/(?:참가|참여)?(?:업체|기업|사)?모집(?:공고|안내)?/g, "");
-}
-
-// 주관처 두 곳은 같은 전시라도 별도의 신청 창구일 수 있다. 기업마당 재게시본만 비교한다.
-function same_application(a: FairNotice, b: FairNotice) {
-  if ((a.source === "기업마당") === (b.source === "기업마당")) return false;
-  return a.category === b.category && notice_name(a.title) === notice_name(b.title) &&
-    ((a.deadline !== null && a.deadline === b.deadline) || (a.start !== undefined && a.start === b.start));
-}
-
-export function merge_notices(notices: FairNotice[]) {
-  const by_url = new Map<string, FairNotice>();
-  for (const item of notices) {
-    const previous = by_url.get(item.url);
-    if (!previous || previous.stale || !item.stale) by_url.set(item.url, item);
-  }
-  // 마감이 연장된 최신 공고를 이전 원문이 지우지 않도록 최신 여부를 먼저 비교한다.
-  const unique = [...by_url.values()];
-  const fresh = unique.filter((item) => !item.stale);
-  const preferred = unique.filter((item) => !item.stale || !fresh.some((other) => same_application(item, other)));
-  return preferred.filter((item) => item.source !== "기업마당" ||
-    !preferred.some((other) => same_application(item, other)));
-}
+// 홈 API와 열어 둔 공고 창이 같은 우선순위로 판정한다.
+export { merge_notices } from "./food_fairs";

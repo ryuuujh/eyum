@@ -21,25 +21,43 @@ function date_key(year: string, month: string, day: string) {
 // 구분자가 있는 날짜는 월·일을 한 자리까지 허용한다. 붙여 쓴 숫자는 YYYYMMDD만 읽는다.
 const date_pattern = /\b(20\d{2})(?:[./-]\s*(\d{1,2})[./-]\s*(\d{1,2})|(\d{2})(\d{2}))\b/g;
 
-export function dates(text: string) {
-  const matches = [...text.matchAll(date_pattern)];
-  return matches.map(([, year, month, day, mm, dd]) => date_key(year, month ?? mm, day ?? dd));
+function matched_date([, year, month, day, mm, dd]: RegExpMatchArray) {
+  return date_key(year, month ?? mm, day ?? dd);
 }
 
-function notice_period(period: string) {
-  const parts = dates(period);
-  if (parts.includes(null)) return null;
+export function dates(text: string) {
+  return [...text.matchAll(date_pattern)].map(matched_date);
+}
+
+// 접수 기간에서 날짜 바로 뒤에 적힌 시각만 한국 시각으로 읽는다. 시각이 없으면 임의로 채우지 않는다.
+const optional_time = /(?:\.?\s*(?:\([월화수목금토일]\)\s*)?(\d{1,2}):(\d{2})(?!\d))?/;
+const notice_stamp = new RegExp(date_pattern.source + optional_time.source, "g");
+type NoticePeriod = Pick<FairNotice, "start" | "deadline" | "opens_at" | "closes_at">;
+
+export function notice_period(period: string): NoticePeriod | null {
+  const parts = [...period.matchAll(notice_stamp)].map((match) => {
+    const date = matched_date(match);
+    const [hour, minute] = match.slice(-2);
+    const at = !date || !hour ? undefined : Date.parse(date + "T" + hour.padStart(2, "0") + ":" + minute + ":00+09:00");
+    return { date, at };
+  });
+  if (parts.some(({ date, at }) => !date || (at !== undefined && !Number.isFinite(at)))) return null;
   const first = parts[0];
   const last = parts.at(-1);
   const ongoing = /상시|소진|별도|추후|공고문|수시|마감\s*시/.test(period);
-  if (!first) return ongoing ? { deadline: null } : null;
-  if (parts.length > 1) return last && first <= last ? { start: first, deadline: last } : null;
+  if (!first?.date || !last?.date) return ongoing ? { deadline: null } : null;
+  const start = { start: first.date, ...(first.at === undefined ? {} : { opens_at: first.at }) };
+  const end = { deadline: last.date, ...(last.at === undefined ? {} : { closes_at: last.at }) };
+  if (parts.length > 1) {
+    if (first.date > last.date || (first.at !== undefined && last.at !== undefined && first.at >= last.at)) return null;
+    return { ...start, ...end };
+  }
 
   // 날짜가 하나면 '부터'와 '까지'가 어느 쪽에 붙는지 본다. '예산 소진 시까지'는 종료일이 아니다.
-  const text = period.replace(date_pattern, "날짜").replace(/\s+/g, "").replace("날짜.", "날짜");
+  const text = period.replace(notice_stamp, "날짜").replace(/\s+/g, "").replace("날짜.", "날짜");
   const until = /(?:[~∼～]|마감일?[:：]?)날짜|날짜(?:까지|마감)/.test(text);
   const from = /날짜(?:부터|[~∼～]|접수시작)|시작일?[:：]?날짜/.test(text);
-  return !until && (from || ongoing) ? { start: first, deadline: null } : { deadline: first };
+  return !until && (from || ongoing) ? { ...start, deadline: null } : end;
 }
 
 export const food = /식품|푸드|농수산물|쌀가공|가공식|떡볶이|스낵|식음료|food|f\s*&\s*b\b|thaifex|anuga|sial\b|fha\b/i;

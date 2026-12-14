@@ -6,12 +6,18 @@ import styles from "./fair_card.module.css";
 import { EmptyState } from "./empty_state";
 import { HomeDialog } from "./home_dialog";
 import { country_name, hq_timezone } from "./home_constants";
-import { active_fairs, active_notices, fair_day, fair_id, fair_period, is_fair_soon, type FairFeed, type FoodFair } from "./food_fairs";
+import { format_clock } from "./home_time";
+import {
+  active_fairs, fair_day, fair_id, fair_period, is_fair_soon, notice_window, visible_notices,
+  type FairFeed, type FairNotice, type FoodFair,
+} from "./food_fairs";
 
 type FairView = { tab: "schedule" | "notices"; selected?: string };
+const refresh_interval = 30 * 60_000;
 
 function useFairFeed(today: string) {
   const [feed, set_feed] = useState<FairFeed | null>(null);
+  const [now, set_now] = useState(Date.now);
   const [failed, set_failed] = useState(false);
   const [attempt, set_attempt] = useState(0);
   useEffect(() => {
@@ -32,11 +38,12 @@ function useFairFeed(today: string) {
       } catch {
         if (!request.signal.aborted) set_failed(true);
       } finally {
+        if (!request.signal.aborted) set_now(Date.now());
         pending = false;
       }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 30 * 60_000);
+    const timer = window.setInterval(refresh, refresh_interval);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       request.abort();
@@ -44,7 +51,17 @@ function useFairFeed(today: string) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [today, attempt]);
-  return { feed, failed, retry: () => { set_failed(false); set_attempt((n) => n + 1); } };
+  // 외부 재조회 없이도 열어 둔 창에서 다음 접수 시작·마감 시각에 대표 공고를 바꾼다.
+  useEffect(() => {
+    if (!feed) return;
+    const sources = feed.notices.flatMap((item) => [item, ...(item.other_sources ?? [])]);
+    const times = sources.flatMap((item) => [item.opens_at, item.closes_at]);
+    const next = Math.min(...times.filter((time): time is number => time !== undefined && time > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => set_now(Date.now()), Math.min(next - Date.now(), refresh_interval));
+    return () => window.clearTimeout(timer);
+  }, [feed, now]);
+  return { feed, now, failed, retry: () => { set_failed(false); set_attempt((n) => n + 1); } };
 }
 
 const short_names: Record<string, string> = {
@@ -62,10 +79,10 @@ function fair_place(item: FoodFair) {
 }
 
 export function FairCard({ today }: { today: string }) {
-  const { feed, failed, retry } = useFairFeed(today);
+  const { feed, now, failed, retry } = useFairFeed(today);
   const [view, set_view] = useState<FairView | null>(null);
   const fairs = active_fairs(feed?.fairs ?? [], today);
-  const notices = active_notices(feed?.notices ?? [], today);
+  const notices = visible_notices(feed?.notices ?? [], today, now);
   const notice_unavailable = failed || (feed?.notice_status && !notices.length);
   const notice_label = !feed || notice_unavailable ? "공고" : "공고 " + notices.length + "건";
   const schedule_issue = failed ? "박람회 갱신 실패" : feed?.schedule_status;
@@ -106,14 +123,47 @@ export function FairCard({ today }: { today: string }) {
         </div>
       )}
       {feed && view && (
-        <FairDialog initial={view} today={today} feed={{ ...feed, fairs, notices }} failed={failed} close={() => set_view(null)} />
+        <FairDialog initial={view} today={today} now={now} feed={{ ...feed, fairs, notices }} failed={failed} close={() => set_view(null)} />
       )}
     </section>
   );
 }
 
-function FairDialog({ initial, today, feed, failed, close }: {
-  initial: FairView; today: string; feed: FairFeed; failed: boolean; close: () => void;
+function notice_id(item: FairNotice) {
+  // 대표 출처가 바뀌어도 펼쳐 둔 상세를 유지한다.
+  return [item.url, ...(item.other_sources ?? []).map((other) => other.url)].sort().join(" ");
+}
+
+function NoticeDetails({ item, today, now }: { item: FairNotice; today: string; now: number }) {
+  if (!item.other_sources) return (
+    <>
+      {item.summary && <p>{item.summary}</p>}
+      <a href={item.url} target="_blank" rel="noopener noreferrer">{item.source} 공고 원문 보기 ↗</a>
+    </>
+  );
+  const sources = item.source === "기업마당" ? [...item.other_sources, item] : [item, ...item.other_sources];
+  return (
+    <>
+      <p className={styles.advice}>출처별 마감 정보가 다릅니다. 신청 전 주관기관 원문에서 접수 가능 여부를 확인하세요.</p>
+      {sources.map((source) => {
+        const status = notice_window(source, today, now);
+        const time = source.closes_at === undefined ? "시각 미표기" : format_clock(new Date(source.closes_at), hq_timezone) + " (한국 시각)";
+        return (
+          <div key={source.url} className={styles.deadline}>
+            <a href={source.url} target="_blank" rel="noopener noreferrer">{source.source} 공고 원문 보기 ↗</a>
+            <span>{source.deadline ? source.deadline.replaceAll("-", ".") + " · " + time : "마감일 미표기"}
+              {status !== "기간 내" && <strong> · {status}</strong>}
+            </span>
+          </div>
+        );
+      })}
+      {item.summary && <p>{item.summary}</p>}
+    </>
+  );
+}
+
+function FairDialog({ initial, today, now, feed, failed, close }: {
+  initial: FairView; today: string; now: number; feed: FairFeed; failed: boolean; close: () => void;
 }) {
   const [tab, set_tab] = useState(initial.tab);
   const [selected, set_selected] = useState(initial.selected);
@@ -137,7 +187,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
     timeZone: hq_timezone, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
   });
 
-  function entry(id: string, tag: string, title: string, sub: string, date: string | null, details: ReactNode) {
+  function entry(id: string, tag: string, title: string, sub: string, date: string | null, details: ReactNode, pending = "확인 필요") {
     const expanded = selected === id;
     return (
       <li key={id} className={styles.entry} ref={expanded ? expanded_row : null} aria-current={expanded || undefined}>
@@ -147,7 +197,7 @@ function FairDialog({ initial, today, feed, failed, close }: {
           <span className={styles.caption}><strong>{title}</strong><span>{sub}</span></span>
           <span className={date ? styles.remaining : styles.remaining + " " + styles.pending}
             data-soon={date && is_fair_soon(today, date)}>
-            {date ? (schedule ? "" : "마감 ") + fair_day(today, date) : "확인 필요"}
+            {date ? (schedule ? "" : "마감 ") + fair_day(today, date) : pending}
           </span>
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m3 6 5 5 5-5" /></svg>
         </button>
@@ -194,13 +244,11 @@ function FairDialog({ initial, today, feed, failed, close }: {
             <>
               <p className={styles.hint}>참가 모집 {booth_count}건 · 홍보 지원 {notices.length - booth_count}건</p>
               <ul className={styles.entries}>
-                {notices.map((item) => entry(item.url, item.category, item.title,
-                  item.agency + " · " + item.period + (item.stale ? " · 이전 공고" : ""),
-                  item.deadline,
-                  <>
-                    <p>{item.summary}</p>
-                    <a href={item.url} target="_blank" rel="noopener noreferrer">{item.source} 공고 원문 보기 ↗</a>
-                  </>,
+                {notices.map((item) => entry(notice_id(item), item.category, item.title,
+                  (item.other_sources ? item.source : item.agency) + " · " + item.period + (item.stale ? " · 이전 공고" : ""),
+                  item.other_sources ? null : item.deadline,
+                  <NoticeDetails item={item} today={today} now={now} />,
+                  item.other_sources ? "출처별 마감 확인" : "확인 필요",
                 ))}
               </ul>
               <p className={styles.hint}>신청 자격과 접수 가능 여부는 공고 원문에서 확인하세요.</p>

@@ -1,8 +1,8 @@
 import "server-only";
 import { diff_days, today_key } from "./home_time";
-import { active_fairs, active_notices, fair_id, fair_series_key, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
+import { active_fairs, visible_notices, fair_id, fair_series_key, type FairFeed, type FairNotice, type FoodFair } from "./food_fairs";
 import { bizinfo, find_plans, notice_url, organizer_period, parse_event, parse_notice, parse_plan, plan_download } from "./fair_sources";
-import { load_at_notices, load_kotra_notices, load_sme_notices, merge_notices, type NoticeBatch, type NoticeChecks } from "./fair_notices";
+import { load_at_notices, load_kotra_notices, load_sme_notices, type NoticeBatch, type NoticeChecks } from "./fair_notices";
 
 // 2026-12-14 주최사에서 확인한 일정. 해당 출처를 못 읽을 때만 기한이 남은 항목을 보완한다.
 const istanbul: FoodFair = {
@@ -177,8 +177,8 @@ async function get_notices() {
   const fresh: FairNotice[] = [];
   const previous: FairNotice[] = [];
   const checked: string[] = [];
-  const today = today_key();
   const now = Date.now();
+  const today = today_key(new Date(now));
   for (const { data, stale, checked: stamp } of results) {
     if (!data) continue;
     if (stamp) checked.push(stamp);
@@ -189,9 +189,8 @@ async function get_notices() {
     else fresh.push(...data.items);
   }
 
-  // 마감된 이전 자료는 비교에서 제외한다. 최신 원문의 마감·접수 시각은 재게시본보다 우선한다.
-  const retained = active_notices(previous, today, now).map((item) => ({ ...item, stale: true }));
-  const items = active_notices(merge_notices([...fresh, ...retained]), today, now);
+  const retained = previous.map((item) => ({ ...item, stale: true }));
+  const items = visible_notices([...fresh, ...retained], today, now);
   const issues: string[] = [];
   for (const { source, data, stale, access_denied } of results) {
     const showing_previous = items.some((item) => item.source === source && item.stale);

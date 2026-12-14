@@ -11,7 +11,7 @@ export type FoodFair = {
   tentative?: boolean;
 };
 
-export type FairNotice = {
+type NoticeSource = {
   source: "기업마당" | "aT" | "중소기업 해외전시포털" | "KOTRA";
   title: string;
   category: "참가 모집" | "홍보 지원";
@@ -20,11 +20,16 @@ export type FairNotice = {
   period: string;
   start?: string;
   deadline: string | null;
-  // aT는 한국 시각으로 접수 시작·종료 시각까지 제공한다.
+  // 원문이 한국 시각으로 접수 시작·종료 시각까지 제공한 경우에만 쓴다.
   opens_at?: number;
   closes_at?: number;
   stale?: boolean;
   url: string;
+};
+
+export type FairNotice = NoticeSource & {
+  // 정상 조회한 같은 모집 중 마감 정보가 다른 원문. 별도의 공고로 집계하지 않는다.
+  other_sources?: NoticeSource[];
 };
 
 export type FairFeed = {
@@ -72,9 +77,55 @@ export function active_fairs(fairs: FoodFair[], today: string) {
     .sort((a, b) => a.start.localeCompare(b.start) || a.name.localeCompare(b.name, "ko"));
 }
 
+export function notice_window(item: NoticeSource, today: string, now: number) {
+  if ((item.start && item.start > today) || (item.opens_at !== undefined && item.opens_at > now)) return "접수 전";
+  if ((item.deadline && item.deadline < today) || (item.closes_at !== undefined && item.closes_at <= now)) return "마감";
+  return "기간 내";
+}
+
+function notice_name(title: string) {
+  return title.toLowerCase().replace(/^\[모집공고[^\]]*\]/, "").replace(/(20\d\d)년/g, "$1")
+    .replace(/\(농식품 수출지원사업 모집\)/g, "").replace(/[^a-z0-9가-힣]/g, "")
+    .replace(/(?:참가|참여)?(?:업체|기업|사)?모집(?:공고|안내)?/g, "");
+}
+
+// 주관처 두 곳은 같은 전시라도 별도의 신청 창구일 수 있다. 기업마당 재게시본만 비교한다.
+function same_application(a: FairNotice, b: FairNotice) {
+  if ((a.source === "기업마당") === (b.source === "기업마당")) return false;
+  return a.category === b.category && notice_name(a.title) === notice_name(b.title) &&
+    ((a.deadline !== null && a.deadline === b.deadline) || (a.start !== undefined && a.start === b.start));
+}
+
+export function merge_notices(notices: FairNotice[]) {
+  const by_url = new Map<string, FairNotice>();
+  for (const item of notices) {
+    const previous = by_url.get(item.url);
+    if (!previous || previous.stale || !item.stale) by_url.set(item.url, item);
+  }
+  // 마감이 연장된 최신 공고를 이전 원문이 지우지 않도록 최신 여부를 먼저 비교한다.
+  const unique = [...by_url.values()];
+  const fresh = unique.filter((item) => !item.stale);
+  const preferred = unique.filter((item) => !item.stale || !fresh.some((other) => same_application(item, other)));
+  return preferred.filter((item) => item.source !== "기업마당" ||
+    !preferred.some((other) => same_application(item, other)));
+}
+
 export function active_notices(notices: FairNotice[], today: string, now = Date.now()) {
-  return notices.filter((item) =>
-    (!item.start || item.start <= today) && (!item.deadline || item.deadline >= today) &&
-    (item.opens_at === undefined || item.opens_at <= now) && (item.closes_at === undefined || item.closes_at > now))
+  return notices.filter((item) => notice_window(item, today, now) === "기간 내")
     .sort((a, b) => (a.deadline ?? "상시").localeCompare(b.deadline ?? "상시", "ko"));
+}
+
+export function visible_notices(notices: FairNotice[], today: string, now = Date.now()): FairNotice[] {
+  // 창을 열어 둔 사이 대표 공고가 마감돼도 남은 원문으로 다시 판단할 수 있게 한다.
+  const sources = notices.flatMap(({ other_sources, ...source }) => [source, ...(other_sources ?? [])]);
+  const visible = merge_notices(active_notices(sources, today, now));
+
+  // 기간 밖의 원문은 마감 정보 대조에만 쓴다. 이전 자료는 정상 조회한 기한과 섞지 않는다.
+  const fresh = [...new Map(sources.filter((item) => !item.stale).map((item) => [item.url, item])).values()];
+  return visible.map((item) => {
+    if (item.stale) return item;
+    const other_sources = fresh.filter((other) => same_application(item, other) &&
+      (item.deadline !== other.deadline || item.closes_at !== other.closes_at));
+    return other_sources.length ? { ...item, other_sources } : item;
+  });
 }

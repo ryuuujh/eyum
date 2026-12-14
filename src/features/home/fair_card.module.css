@@ -252,6 +252,20 @@ dialog.fair_dialog::backdrop { background: rgb(28 49 54 / 34%); }
 }
 
 .details a { display: inline-block; margin-top: .375rem; font-weight: 600; }
+.advice, .deadline strong { color: #87510c; }
+.deadline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .125rem .75rem;
+  padding-block: .375rem;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.deadline a { margin-top: 0; }
+.deadline + .deadline { border-top: 1px solid #dbece1; }
+.deadline + p { margin-top: .375rem; }
 .hint, .warning { padding: .625rem; }
 .entries + .hint { border-top: 1px solid #e8eeeb; padding-top: .875rem; }
 .warning { color: #87510c; }
