@@ -64,11 +64,12 @@ export function PageHeader({ back, title, sub, actions, titleAction, titleBefore
 }
 
 // ---- 가로 탭 (밑줄형). count가 있으면 이름 옆에 작게 ----
-export function TabBar<K extends string>({ tabs, value, onChange, className = 'mt-6' }: { tabs: { key: K; label: string; count?: string }[]; value: K; onChange: (k: K) => void; className?: string }) {
+// stack_on_mobile: 좁은 화면(800px 이하)에서 옆으로 넘기지 않고 위아래 목록으로 (반응형 12/14, 제품 등록 탭 5개)
+export function TabBar<K extends string>({ tabs, value, onChange, className = 'mt-6', stack_on_mobile = false }: { tabs: { key: K; label: string; count?: string }[]; value: K; onChange: (k: K) => void; className?: string; stack_on_mobile?: boolean }) {
   return (
-    <div className={cx(`${className} flex gap-6 overflow-x-auto border-b border-slate-200 text-sm`)}>
+    <div className={`${cx(`${className} flex gap-6 overflow-x-auto border-b border-slate-200 text-sm`)}${stack_on_mobile ? ' m_tab_stack' : ''}`}>
       {tabs.map((t) => (
-        <button key={t.key} type="button" onClick={() => onChange(t.key)}
+        <button key={t.key} type="button" onClick={() => onChange(t.key)} aria-current={value === t.key ? 'true' : undefined}
           className={cx(`-mb-px whitespace-nowrap border-b-2 pb-2.5 font-semibold ${value === t.key ? 'border-primary text-primary' : 'border-transparent text-slate-500'}`)}>
           {t.label}{t.count && <span className={cx(`ml-2 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${value === t.key ? 'bg-primary_tint text-primary' : 'bg-slate-100 text-slate-500'}`)}>{t.count}</span>}
         </button>

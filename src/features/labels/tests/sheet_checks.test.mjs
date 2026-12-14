@@ -62,7 +62,7 @@ test('화면 연결: 줄 옆 표시는 인쇄·PDF 복사본에서 지워지는 
   assert.ok(!ws.includes('checks={split_checks.panel}')&&ws.includes('checks={{rows:split_checks.rows,state:context?.output_checks,on_pick:pick_sheet_check}}'));
   const form=src('components/production_form.tsx');
   assert.ok(!form.includes('<legend>출력 전 확인</legend>')&&!form.includes('sheet_checks'),'2026-12-11: 왼쪽 출력 전 확인 상자 삭제');
-  assert.ok(sheet.includes("{badge('nutrition')}"),'영양정보 패널 옆 [확인](SG 패널 생략)');
+  assert.ok(sheet.includes("{badges('nutrition')}"),'영양정보 패널 옆 [확인](SG 패널 생략)');
   assert.ok(ws.includes('pick_output_check(out_checks,context.output_checks,id,on)'),'묶음(라디오) 처리는 전체 확인 목록 기준');
   assert.ok(ws.includes('const check_problems=output_check_problems(out_checks,context?.output_checks)'),'최종 저장 차단은 전체 확인 기준 그대로');
 });

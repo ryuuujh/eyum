@@ -584,3 +584,61 @@ button.sheet_review_tag:hover, button.sheet_review_tag[aria-expanded="true"] { b
   }
   .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { position: sticky; top: 2px; z-index: 5; margin-bottom: 12px; }
 }
+
+/* 좁은 화면 (반응형, 12/14 채채 "라벨 필수 사항 다 채우면 접기, 고칠 땐 펼치기" · "미리보기 머리 줄 깨짐")
+   - 다 채운 입력 카드는 머리 줄만 남김([펼치기]로 다시 열기)
+   - 미리보기 머리 줄: 1줄 [개별포장|외박스] 꽉 차게, 2줄 오른쪽 [내보내기][임시저장] */
+@media (max-width: 800px) {
+  .card_head .fold_state { margin-left: auto; padding: 0 10px; height: 24px; align-items: center; border-radius: 999px; background: #eef3ef; color: #38643f; font-size: 12px; font-weight: 700; }
+  .card_head .fold_btn { height: 30px; padding: 0 12px; border: 1px solid #dcdedc; border-radius: 999px; background: #fff; color: #1c211f; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .card > .card_head > * { white-space: nowrap; flex: none; }
+  .card > .card_head > .btn_small { order: 3; }
+  .card > .card_head > .fold_btn { margin-left: auto; }
+  .card > .card_head > .fold_state + .fold_btn { margin-left: 0; }
+  .card[data-folded] > :not(.card_head) { display: none !important; }
+  .card[data-folded] > .card_head { margin-bottom: 0; }
+  .card[data-folded] > .card_head > .btn_small { display: none; }
+
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head,
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar { display: contents; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > .segment { grid-column: 1 / -1; grid-row: 1; display: flex; margin-bottom: 10px; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > .segment > button { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .workspace .split > .right:has(> .sheet_actions) > .preview_head > .toolbar > :not(.segment) { grid-column: 1; grid-row: 2; justify-self: end; margin-bottom: 14px; }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > :is(button, a) { grid-row: 2; }
+  .workspace .split > .right:has(> .sheet_actions) > .sheet_actions > .muted { grid-row: 3; }
+}
+
+/* 좁은 화면 (반응형, 12/14 채채 캡처 "분리 출력 면적 on/off 이상해"): 끄면 두 칸이 나란히, 켜면 아래로 떨어져 배치가 바뀌던 것.
+   늘 위아래로 고정: [라벨 부착 면적 가로×세로] → [분리 출력 면적 ……… 스위치] → (켜면) 제품 정보·영양 정보 줄 */
+@media (max-width: 800px) {
+  .workspace .split .area_group { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 14px; }
+  .workspace .split .area_group > .area_field { display: grid; gap: 6px; }
+  .workspace .split .split_switch { justify-content: space-between; width: 100%; }
+  .workspace .split .area_parts { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; }
+  .workspace .split .area_part_row { display: grid; grid-template-columns: 4.5rem auto 1fr; align-items: center; gap: 8px; }
+  .workspace .split .area_part_row > span:first-child { color: var(--color_muted); font-size: 12px; font-weight: 600; }
+  .workspace .split .area_inputs { color: var(--color_muted); }
+}
+
+/* 좁은 화면 · 보관함 창 (반응형, 12/14 채채 캡처 "보관함에서 깨진다"): 창은 화면 폭에 맞추고,
+   필터는 검색 한 줄 + 고르기 두 칸씩, 표는 줄마다 카드(제품 이름 → 포장·상태·저장일 → [열기][지우기]) */
+@media (max-width: 800px) {
+  .works_dialog { width: calc(100vw - 16px); max-width: calc(100vw - 16px); max-height: calc(100dvh - 24px); margin: auto; border-radius: 20px; }
+  .works_head { padding: 14px 16px; }
+  .works_dialog .works_panel { padding: 12px 16px 18px; }
+  .works_filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .works_filters > .works_search { grid-column: 1 / -1; }
+  .works_table .works_row.works_th { display: none; }
+  .works_table .works_row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 12px 14px; }
+  .works_table .works_row > .works_name { flex: 1 0 100%; }
+  .works_table .works_row > .works_actions { flex: 1 0 100%; justify-content: flex-end; margin-top: 4px; }
+  .works_table .works_row > span { font-size: 12px; }
+}
+
+/* 12/14 35차: 미리보기 줄 = 글 왼쪽 + 확인 표시 오른쪽 끝 모음(채채: 글 끝마다 붙어 들쭉날쭉). 인쇄·PDF 복사본은 표시 묶음(lang=ko)이 빠져 :has가 풀린다. */
+.sheet p:has(> .line_badges) { display: flex; align-items: flex-start; gap: .5rem; }
+.line_text { flex: 1; min-width: 0; }
+.line_badges { display: inline-flex; flex: none; gap: 4px; padding-top: .1em; }
+.line_badges .check_badge { margin-left: 0; }
+/* 12/14 35차: 한국어 뜻 풍선이 글 중간에서 시작하면 폭이 좁아 세로로 길어짐 → 내용만큼 가로로, 최대 26rem */
+.workspace .sheet .tip { width: max-content; min-width: 0; max-width: min(26rem, calc(100vw - 2rem)); word-break: keep-all; overflow-wrap: break-word; }

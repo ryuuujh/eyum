@@ -10500,3 +10500,606 @@ li:last-child > .work_link {
 .up2.up2.up2 .up2_now { margin: .125rem 0; }
 /* 12/14 채채: 일정 메모에 줄을 바꿔 적었으면 다가오는 일정에도 줄바꿈 그대로(최대 3줄, 넘치면 …) */
 .up2.up2.up2 .up2_memo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.45; }
+
+/* ================= 좁은 화면 · 모바일 B안 (2026-12-14 채채, 캔버스 'HOME 모바일 시안' B안) =================
+   800px 이하: 환율·현지 시각 카드 아래에 [일정][메모][이어서 할 작업] 탭(mobile_home.tsx MobileTabs).
+   - 일정 탭: 이번 주 한 줄(WeekStrip) + 다가오는 일정. [월 달력 보기]를 누르면 월 캘린더가 이번 주 줄 아래에 열린다.
+   - 메모 탭: 메모 카드 / 이어서 할 작업 탭: 이어서 할 작업 카드.
+   넓은 화면은 이 구역의 탭·이번 주 줄을 숨기기만 하고 다른 규칙은 건드리지 않는다.
+   위의 '좁은 화면 규칙'(@media not all로 꺼 둔 것)은 그대로 두고 여기서 새로 정한다.
+   2026-12-14 2차: 핸드폰 가로(높이 500px 이하·가로 방향)도 같은 배치. 넓은 배치는 높이가 모자라 캘린더가 찌그러짐. */
+.m_tabs,
+.m_week {
+  display: none;
+}
+
+@media (max-width: 800px), (max-height: 500px) and (orientation: landscape) {
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    zoom: normal;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    height: auto;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row > .strip_card {
+    flex-wrap: wrap;
+    min-width: 0;
+    height: auto;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .main_column,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .side_column,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .bottom_row {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    height: auto;
+    min-height: 0;
+    grid-template-columns: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row > .main_column,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row > .side_column {
+    display: contents;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .card {
+    min-width: 0;
+    height: auto;
+    max-height: none;
+  }
+
+  /* 탭: 회색 바탕 위 흰 알약 (높이 38) */
+  .m_tabs {
+    display: flex;
+    gap: .25rem;
+    padding: .25rem;
+    border-radius: 999px;
+    background: #e3e6e3;
+  }
+
+  .m_tab {
+    flex: 1;
+    min-height: 2.375rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: #5d6461;
+    font: inherit;
+    font-size: .8125rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .m_tab[aria-selected="true"] {
+    background: #fff;
+    color: #1c211f;
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgb(28 33 31 / 10%);
+  }
+
+  .m_tab:focus-visible {
+    outline: 3px solid #e6efe7;
+    outline-offset: 1px;
+  }
+
+  /* 이번 주 한 줄 */
+  .m_week {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    padding: 1rem;
+    border-radius: 1.5rem;
+    background: #fff;
+  }
+
+  .m_week_head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+  }
+
+  .m_week_title {
+    margin: 0;
+    color: #1c211f;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+
+  .m_week_actions {
+    display: flex;
+    gap: .375rem;
+  }
+
+  .m_pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .3125rem;
+    min-height: 2.375rem;
+    padding: 0 .875rem;
+    border: 1px solid #dcdedc;
+    border-radius: 999px;
+    background: #fff;
+    color: #1c211f;
+    font: inherit;
+    font-size: .8125rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .m_pill[data-tone="primary"] {
+    border-color: #38643f;
+    background: #38643f;
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .m_days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: .25rem;
+  }
+
+  .m_day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .25rem;
+    min-height: 4rem;
+    padding: .5rem 0;
+    border: 0;
+    border-radius: .875rem;
+    background: #f1f2f1;
+    color: #1c211f;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .m_day[data-weekday="sun"] .m_day_num { color: #a9553c; }
+  .m_day[data-weekday="sat"] .m_day_num { color: #4a6ea8; }
+
+  .m_day[data-today] {
+    background: #38643f;
+  }
+
+  .m_day[data-today] .m_day_name,
+  .m_day[data-today] .m_day_num {
+    color: #fff;
+  }
+
+  .m_day_name {
+    color: #5d6461;
+    font-size: .6875rem;
+  }
+
+  .m_day_num {
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  .m_day_dots {
+    display: flex;
+    gap: .1875rem;
+    height: .375rem;
+  }
+
+  .m_dot {
+    width: .375rem;
+    height: .375rem;
+    border-radius: 999px;
+    background: var(--type_dot, #38643f);
+  }
+
+  .m_day[data-today] .m_dot {
+    box-shadow: 0 0 0 1px #fff;
+  }
+
+  /* 탭마다 보이는 카드 */
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="schedule"]) .m_week,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="schedule"]) .upcoming_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="schedule"]) .calendar_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="notes"]) .notes_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="work"]) .bottom_row {
+    display: none;
+  }
+
+  /* 월 캘린더는 [월 달력 보기]를 눌렀을 때만, 이번 주 줄 바로 아래 */
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-month-open]) .calendar_card {
+    display: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card { order: 1; }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card { order: 2; }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .notes_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .bottom_row { order: 3; }
+
+  /* 위쪽 규칙들이 .top_row를 7번 겹쳐 쓰는 등 우선순위가 높아, 이 구역은 .dashboard를 8번 겹쳐 그보다 위에 둔다 */
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row > .strip_card {
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem .75rem;
+    height: auto;
+    min-height: 0;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row > .strip_card .strip_fit {
+    flex: 1 1 100%;
+    order: 3;
+    min-width: 0;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row > .strip_card .state_line {
+    flex: 1 1 100%;
+    order: 4;
+    margin: 0;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .notes_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .work_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card {
+    min-height: 34rem;
+  }
+
+  /* 월 달력 (12/14 채채 2차): [일정 등록]은 위 머리 줄 하나만, 색 안내는 달력 아래에 두 줄 격자로 */
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card .button_primary_small {
+    display: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card .cal_legend {
+    order: 10;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .375rem .5rem;
+    margin: .25rem 0 0;
+    padding-top: .625rem;
+    border-top: 1px solid #eceeed;
+  }
+
+  /* 일정 등록·메모 작성 등 HOME 창 (12/14 채채 2차): 칸이 창 폭을 넘지 않게, 업무 유형 2열, 날짜 줄의 '1일'은 아래 줄로 */
+  .dialog.dialog.dialog.dialog.dialog.dialog .form_grid > * {
+    min-width: 0;
+  }
+
+  .dialog.dialog.dialog.dialog.dialog.dialog .type_grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dialog.dialog.dialog.dialog.dialog.dialog .date_line {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    row-gap: .25rem;
+  }
+
+  .dialog.dialog.dialog.dialog.dialog.dialog .date_line > :nth-child(4) {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+/* ================= 좁은 화면 · 환율·현지 시각 두 칸 요약 (2026-12-14 채채, 캔버스 '환율·현지 시각 4안' 중 3안) =================
+   왼쪽 환율, 오른쪽 현지 시각을 한 카드 안에 작은 목록으로 나란히. 넘기지 않아도 다 보이고 카드 높이가 줄어든다.
+   누르면 상세 창이 열리는 동작·편집 단추는 그대로. 넓은 화면은 건드리지 않는다.
+   위쪽 규칙이 .top_row를 19번까지 겹쳐 써서, 여기서는 24번 겹쳐 이긴다. */
+@media (max-width: 800px), (max-height: 500px) and (orientation: landscape) {
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 0;
+    height: auto;
+    min-height: 0;
+    padding: .875rem 1rem;
+    border-radius: 1.5rem;
+    background: var(--color_surface, #fff);
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row > .strip_card {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: .25rem;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row > .strip_card + .strip_card {
+    padding-left: .875rem;
+    border-left: 1px solid #eceeed;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row > .strip_card:first-child {
+    padding-right: .875rem;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .card_head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .25rem;
+    min-height: 1.75rem;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .card_head h2 {
+    font-size: .8125rem;
+    color: #5d6461;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .card_head h2 .count {
+    display: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_fit {
+    flex: none;
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_list {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0;
+    width: 100%;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_list > .strip_item {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    gap: .375rem;
+    width: 100%;
+    min-width: 0;
+    overflow: visible;
+    height: auto;
+    min-height: 0;
+    padding: .25rem 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item > .rate_open {
+    display: flex;
+    align-items: baseline;
+    gap: .375rem;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .strip_label {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    gap: .375rem;
+    width: auto;
+    min-width: 2.25rem;
+    font-size: .75rem;
+    font-weight: 600;
+    color: #5d6461;
+    white-space: nowrap;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .strip_name,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .rate_amount,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .clock_diff,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .clock_full,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .clock_state {
+    display: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .strip_value,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .strip_empty {
+    font-size: .875rem;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .strip_empty {
+    font-size: .75rem;
+    font-weight: 600;
+    color: #5d6461;
+  }
+
+  /* 전일 대비 화살표 · 시차(−1시간)는 줄 오른쪽 끝 */
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .strip_item .rate_change {
+    margin-left: auto;
+    font-size: .6875rem;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .clock_item {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .clock_item > .strip_label {
+    display: contents;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .clock_item .city_name {
+    order: 1;
+    min-width: 1.75rem;
+    font-size: .75rem;
+    font-weight: 600;
+    color: #5d6461;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .clock_item > .clock_line {
+    order: 2;
+    display: flex;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .clock_item .clock_short {
+    order: 3;
+    display: inline;
+    justify-self: end;
+    margin: 0;
+    font-size: .6875rem;
+    color: #5d6461;
+    transform: none;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .state_line,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row.top_row .card_note {
+    margin: .25rem 0 0;
+    font-size: .6875rem;
+    line-height: 1.4;
+  }
+}
+
+/* 좁은 화면 · 다가오는 식품 박람회 카드 (12/14 홈에 새로 생긴 카드): [일정] 탭에서만, 다가오는 일정 아래에 */
+@media (max-width: 800px), (max-height: 500px) and (orientation: landscape) {
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row .fair_slot.fair_slot {
+    order: 3;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    padding: 1rem;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="schedule"]) .middle_row .fair_slot.fair_slot {
+    display: none;
+  }
+}
+
+/* 좁은 화면 · [다가오는 일정][식품 박람회] 작은 탭 (12/14 채채: 둘을 쌓지 말고 탭으로) — mobile_home.tsx SideTabs */
+.m_side_tabs {
+  display: none;
+}
+
+@media (max-width: 800px), (max-height: 500px) and (orientation: landscape) {
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .m_side_tabs {
+    order: 2;
+    display: flex;
+    gap: 1.25rem;
+    padding: 0 .25rem;
+    border-bottom: 1px solid #e1e3e1;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard:not([data-mobile-tab="schedule"]) .m_side_tabs {
+    display: none;
+  }
+
+  .m_side_tab {
+    margin-bottom: -1px;
+    padding: .5rem .125rem .625rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: #5d6461;
+    font: inherit;
+    font-size: .875rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .m_side_tab[aria-selected="true"] {
+    border-bottom-color: #38643f;
+    color: #1c211f;
+    font-weight: 800;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .upcoming_card.upcoming_card,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .middle_row .fair_slot.fair_slot {
+    order: 3;
+  }
+
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard[data-side-tab="upcoming"] .middle_row .fair_slot.fair_slot,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard[data-side-tab="fairs"] .upcoming_card.upcoming_card {
+    display: none;
+  }
+}
+
+/* 좁은 화면 · 월 달력은 점만 (반응형, 12/14 채채 "주간에 나오는 것처럼 점만 두는 게 어때?")
+   막대·시간·제목·공휴일 이름·[+]·[+n]은 숨기고, 날짜 아래 그날 일정 유형 색 점(최대 3개).
+   일정 있는 날짜 숫자 단추는 칸 전체를 눌러도 열리게 넓힘(그날 일정 목록) */
+.m_cal_dots {
+  display: none;
+}
+@media (max-width: 800px), (max-height: 500px) and (orientation: landscape) {
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_card {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar {
+    height: auto !important;
+    min-height: 0 !important;
+    flex: none;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_week {
+    flex: none;
+    height: 3.25rem;
+    min-height: 0;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_day {
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: .3125rem;
+    padding: .375rem 0 0;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_day .day_number {
+    min-width: 1.625rem;
+    height: 1.625rem;
+    line-height: 1.625rem;
+    padding: 0;
+    text-align: center;
+    font-size: .8125rem;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_day button.day_number::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_bars,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_day .holiday_label,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_day .more_button,
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .calendar_day .day_add {
+    display: none !important;
+  }
+  .dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard.dashboard .m_cal_dots {
+    display: flex;
+    gap: .1875rem;
+    height: .375rem;
+  }
+}

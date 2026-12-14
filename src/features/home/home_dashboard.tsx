@@ -19,6 +19,7 @@ import { StripSettingsDialog } from "./strip_settings";
 import { NotesCard } from "./notes_card";
 import { UpcomingCard } from "./upcoming_card";
 import { WorkItemsCard } from "./work_items_card";
+import { MobileTabs, SideTabs, WeekStrip, type MobileTab, type SideTab } from "./mobile_home";
 
 function subscribe_minute(callback: () => void) {
   const id = window.setInterval(callback, 30_000);
@@ -36,6 +37,9 @@ const design_min_rem = 56;
 const sidebar_open_rem = 14.75;
 /** 이보다 더 줄이면 글자를 읽기 어려워, 그 아래로는 줄이지 않고 스크롤로 본다 */
 const min_zoom = 0.6;
+/** 이 폭 이하는 모바일 배치(탭)로 본다. 공통 틀(globals.css)이 사이드바를 위 메뉴로 바꾸는 폭과 같다 */
+// 핸드폰 가로(높이 500px 이하)도 같은 배치 (home.module.css 끝 모바일 B안 구역과 같은 조건)
+const narrow_query = "(max-width: 800px), (max-height: 500px) and (orientation: landscape)";
 
 /** 확대하거나 창이 좁아 본문 폭이 최소 폭보다 작아지면, 대시보드 전체를 그 비율만큼 줄여 항상 한 화면에 맞춘다
  *  (2026-12-09 담당자 요청: 확대·축소해도 100%와 같은 배치, 스크롤 없이 한 화면). 넉넉하면 아무것도 하지 않는다.
@@ -58,6 +62,12 @@ function useFitZoom() {
       }
     };
     const apply = () => {
+      // 좁은 화면(800px 이하, 2026-12-14 반응형)은 한 줄로 쌓아 세로로 스크롤하므로 줄이지 않는다 (home.module.css 끝 '좁은 화면' 구역)
+      if (window.matchMedia(narrow_query).matches) {
+        extra_width = 0;
+        set_zoom(1);
+        return;
+      }
       // ① 폭: 본문 폭이 최소 폭보다 좁으면 그 비율로
       const style = getComputedStyle(parent);
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -107,6 +117,10 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
   const [day, set_day] = useState<string | null>(null);
   // 그날 일정 창에서 연 상세는 닫으면 그 창으로 돌아간다 (2026-12-12 채채)
   const [back_day, set_back_day] = useState<string | null>(null);
+  // 좁은 화면(800px 이하)에서 고른 탭과 월 달력 펼침 (넓은 화면에는 영향 없음, 2026-12-14 모바일 B안)
+  const [mobile_tab, set_mobile_tab] = useState<MobileTab>("schedule");
+  const [side_tab, set_side_tab] = useState<SideTab>("upcoming");
+  const [month_open, set_month_open] = useState(false);
   const [pref_error, set_pref_error] = useState<{ field: keyof HomePrefs; message: string } | null>(null);
 
   const filtered = useMemo(
@@ -146,7 +160,7 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
   }
 
   return (
-    <div className={styles.dashboard} ref={fit_ref}>
+    <div className={styles.dashboard} ref={fit_ref} data-mobile-tab={mobile_tab} data-side-tab={side_tab} data-month-open={month_open ? "" : undefined}>
       {/* 화면에는 보이지 않는 제목 (스크린 리더용) */}
       <h1 className={styles.sr_only}>홈</h1>
 
@@ -164,6 +178,16 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           />
         )}
       </div>
+
+      <MobileTabs tab={mobile_tab} on_change={set_mobile_tab} />
+      <WeekStrip
+        today={today}
+        events={shown}
+        month_open={month_open}
+        on_toggle_month={() => set_month_open((open) => !open)}
+        on_open_day={set_day}
+        on_create={(date) => set_form({ event: null, date, key: Date.now() })}
+      />
 
       <div className={styles.middle_row}>
         <div className={styles.main_column}>
@@ -184,6 +208,7 @@ export function HomeDashboard({ export_country }: { export_country: string | nul
           </div>
         </div>
         <div className={styles.side_column}>
+          <SideTabs tab={side_tab} on_change={set_side_tab} />
           <UpcomingCard items={upcoming} today={today} status_text={event_status} on_open={open_detail} all_events={all_shown} originals={events.value} />
           <NotesCard default_country={export_country} author={author} />
           <FairCard today={today} />

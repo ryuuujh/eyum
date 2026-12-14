@@ -13,6 +13,7 @@ import { cx, Table, ui } from '@/components/ui';
 import { PageHead, kit_button_class } from '@/components/ui/kit';
 import { ProductsScreen } from '@/components/ui/products_screen';
 import { DownloadMenu } from './download_menu';
+import { MobileMore } from '@/components/mobile_more';
 import { OriginStatementLink } from '@/features/export_documents/components/origin_statement_link';
 import { ExportToggle } from '../export_toggle';
 import { LABEL_ITEMS, LABEL_PACK_LABEL } from '@/features/products/types';
@@ -56,8 +57,11 @@ export default async function ProductDetailPage({ params, searchParams }: { para
         actions={<>
           {/* 12/9 채채: 수출 대상은 제품 이름 왼쪽 체크, 복사해서 새로 등록 단추는 뺌 */}
           {/* 12/11 화면 규격: 주 버튼은 맨 끝 */}
-          <OriginStatementLink code={p.code} className={kit_button_class('secondary')} />
-          <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
+          {/* 12/14 반응형: 좁은 화면에서는 원산지 확인서·내려받기를 [⋯] 안으로 (넓은 화면은 그대로) */}
+          <MobileMore>
+            <OriginStatementLink code={p.code} className={kit_button_class('secondary')} />
+            <DownloadMenu code={p.code} summaryParts={[...SUMMARY_PARTS]} />
+          </MobileMore>
           <Link href={`/products/${p.code}/edit?upload=1`} className={kit_button_class('primary')}>자료 올리기</Link>
         </>}
       />

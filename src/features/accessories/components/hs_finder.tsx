@@ -75,7 +75,8 @@ export function HsFinder({ target }: { target?: Target }) {
     try {
       const r = await preview_accessory_hs(q(attrs, m, p, a), await account_access_token().catch(() => undefined));
       if (r.blocked) { setHits([]); setMessage(r.blocked); return; }
-      const found = r.hits ?? [];
+      // 12/14: 같은 코드가 두 번 오면(검색 경로가 달라 겹침) 앞의 것만 둔다 — 화면 중복·React key 경고 방지
+      const found = (r.hits ?? []).filter((h, i, all) => all.findIndex((o) => o.hs6 === h.hs6 && o.hsk10 === h.hsk10) === i);
       setHits(found); setMeta({ question: r.question ?? null, broker: r.broker ?? null, material_used: r.material_used ?? null, use_used: r.use_used ?? null, ai_ready: !!r.ai_ready });
       // 먼저 답해야 하는 질문이 있으면 후보를 미리 고르지 않는다 (PR #12 리뷰 4)
       setSel(r.question?.required ? -1 : 0); setShowExtra(false); setByAttr(attrs);
@@ -271,6 +272,12 @@ export function HsFinder({ target }: { target?: Target }) {
                           {r.lines.map((l) => <span key={l} className={cx("block")}>{l}</span>)}
                           {opinion && h.hsk10 === opinion.hsk10 && <span className={cx("block")}>AI: {opinion.reason}</span>}
                         </span>
+                        {/* 12/14 반응형: 좁은 화면에선 오른쪽 근거 칸이 등록 단추 아래로 밀려서, 고른 후보 안에 근거 링크를 같이 보인다 */}
+                        {i === sel && (
+                          <span className="m_show hs_inline_links">
+                            {evidence_links(h.hs6, h.hsk10).map((l) => <a key={l.title} href={l.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{l.title} ↗</a>)}
+                          </span>
+                        )}
                       </span>
                     </label>
                   </li>
@@ -313,7 +320,7 @@ export function HsFinder({ target }: { target?: Target }) {
             </div>
             <p className={cx(ui.hint)}>한국 수출신고용 10자리라 수입국 코드와 관세율은 현지 바이어나 통관사에 확인 필요</p>
           </div>
-          {cur && <aside style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
+          {cur && <aside className={!cur.cases.length && !cur.clip?.length ? 'm_hide' : undefined} style={{ position: 'sticky', top: '1rem', alignSelf: 'start' }}>
             <div className={cx("mb-2 text-sm font-semibold text-slate-700")}>근거 확인 <span className={cx("font-normal text-slate-400")}>(누르면 새 창)</span></div>
             {cur.cases.length > 0 && (
               <div className={cx("mb-2 rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200")}>
@@ -329,7 +336,7 @@ export function HsFinder({ target }: { target?: Target }) {
             )}
             {evidence_links(cur.hs6, cur.hsk10).map((l) => (
               <a key={l.title} href={l.url} target="_blank" rel="noreferrer"
-                className={cx("mb-2 block rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200 hover:ring-primary")}>
+                className={`${cx("mb-2 block rounded-md bg-white px-4 py-3 text-sm ring-1 ring-slate-200 hover:ring-primary")} m_hide`}>
                 <b className={cx("block")}>{l.title} ↗</b><span className={cx("text-slate-600")}>{l.body}</span>
               </a>
             ))}

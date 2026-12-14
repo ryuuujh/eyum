@@ -496,7 +496,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
         </div>
       )}
 
-      <TabBar className="mt-2" tabs={TABS.map(([k, label]) => ({ key: k, label, count: empty_by_tab[k] > 0 ? `빈 칸 ${empty_by_tab[k]}` : '다 채움' }))} value={tab} onChange={setTab} />
+      <TabBar className="mt-2" tabs={TABS.map(([k, label]) => ({ key: k, label, count: empty_by_tab[k] > 0 ? `빈 칸 ${empty_by_tab[k]}` : '다 채움' }))} value={tab} onChange={setTab} stack_on_mobile />
 
       <div id="product-form-panel" tabIndex={-1} className={cx("mt-4 rounded-lg bg-white px-5 py-4 ring-1 ring-slate-200")}>
         {tab === 'basic' && (

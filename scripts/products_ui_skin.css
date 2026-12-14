@@ -79,3 +79,8 @@
 :global(.app_shell):has(.scope){background:#f1f2f1}
 :global(.main_content):has(.scope){padding:30px 28px 32px}
 /* 12/13: 90%로 줄여 보던 것(zoom .9)을 없앰. 모든 탭이 규격 값 그대로(제목 22 · 본문 14)라 크기가 같다 */
+/* 12/14 좁은 화면(반응형): 800px 이하에서 본문 좌우 여백을 줄이고, 표 안 숫자(내용량 등 오른쪽 맞춤 칸)가 '180 / g'처럼 두 줄로 나뉘지 않게 */
+@media (max-width:800px){
+:global(.main_content):has(.scope){padding:20px 14px 28px}
+.scope td.text-right,.scope th.text-right{white-space:nowrap}
+}

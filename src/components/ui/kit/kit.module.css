@@ -152,3 +152,10 @@ select.input { appearance: none; padding-right: 32px; cursor: pointer;
 
 /* 12/13 10차: 드롭다운 공통 목록 모양(globals.css)을 쓰되, 꺾쇠는 칸 배경 그림 그대로 */
 select.input::picker-icon { display: none; }
+
+/* 좁은 화면(반응형, 12/14 채채 "글자 줄이고 할 작업만"): 목록 화면(뒤로 가기 없는 머리)의 설명 한 줄은 숨김. 상세 화면의 제품 요약 줄은 그대로 */
+@media (max-width: 800px) {
+  :not(:has(> .back)) > .head .desc {
+    display: none;
+  }
+}

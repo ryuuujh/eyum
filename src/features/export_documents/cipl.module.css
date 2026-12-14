@@ -440,3 +440,26 @@
 .bank_row { grid-template-columns: 3rem minmax(0, 1fr) minmax(0, 1.5fr) 14rem; }
 .bank_row_on { background: #f3f7f3; }
 .bank_badge { margin-left: 6px; font-size: 11px; vertical-align: 1px; }
+
+/* ================= 좁은 화면 (반응형, 12/14) =================
+   미리보기 서류 표(최소 760px)를 화면 폭에 맞춰 줄여 보여 준다 (인쇄·내보내기는 그대로) */
+@media screen and (max-width: 860px) { .doc_wrap > .xf { zoom: .82; } }
+@media screen and (max-width: 700px) { .doc_wrap > .xf { zoom: .64; } }
+@media screen and (max-width: 560px) { .doc_wrap > .xf { zoom: .47; } }
+@media screen and (max-width: 430px) { .doc_wrap > .xf { zoom: .41; } }
+
+/* 좁은 화면(반응형, 12/14 채채 "글자 줄이고 할 작업만"): PI 불러오기 카드는 설명 없이 제목 · [파일 선택] 한 줄 */
+@media (max-width: 800px) {
+  .pi {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: 12px 16px;
+  }
+
+  .pi .muted {
+    display: none;
+  }
+}
+
+/* 12/14 35차: ⓘ 글자를 기울인 명조 대신 서비스 기본 글씨체로 */
+.info_mark { font-family: inherit; font-style: normal; font-weight: 700; font-size: 10px; line-height: 1; }

@@ -245,6 +245,13 @@ export function CalendarCard({
                       <span className={styles.day_number} aria-label={`${format_date_ko(day)}${is_today ? " 오늘" : ""}`}>{d}</span>
                     )}
                     {day_holidays.length > 0 && <HolidayLabel holidays={day_holidays} />}
+                    {/* 좁은 화면(반응형 12/14 채채 "주간처럼 점만"): 막대·글자 대신 그날 일정 유형 색 점. 넓은 화면은 CSS로 숨김 */}
+                    <span className={styles.m_cal_dots} aria-hidden="true">
+                      {segments
+                        .filter((segment) => index >= segment.start_col && index < segment.start_col + segment.span)
+                        .slice(0, 3)
+                        .map((segment) => <span key={segment.event.id} className={styles.m_dot} style={type_color_vars(color_of(segment.event.event_type))} />)}
+                    </span>
                     {hidden[index] > 0 && (
                       <button type="button" className={styles.more_button} onClick={() => on_open_day(day)} aria-label={`${format_date_ko(day)} 일정 ${hidden[index]}건 더 보기`}>
                         +{hidden[index]}

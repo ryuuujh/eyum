@@ -288,7 +288,9 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
     set_open(null);
     set_check({ key, top: r.bottom - w.top + 6, left: Math.max(0, Math.min(r.left - w.left, w.width - width)) });
   };
-  const badge = (key: string) => checks?.rows[key]?.length ? <> <CheckBadge checks={checks.rows[key]} state={checks.state} active={check?.key === key} on_open={open_check(key)} /></> : null;
+  const badge = (key: string) => checks?.rows[key]?.length ? <CheckBadge key={key} checks={checks.rows[key]} state={checks.state} active={check?.key === key} on_open={open_check(key)} /> : null;
+  // 12/14 35차(채채: 확인 표시가 글 끝마다 붙어 들쭉날쭉): 줄 글은 왼쪽, 확인 표시는 줄 오른쪽 끝에 모아 세운다. 인쇄·PDF 복사본은 lang=ko라 통째로 빠진다.
+  const badges = (...keys: string[]) => keys.some(k => checks?.rows[k]?.length) ? <span className={styles.line_badges} lang="ko">{keys.map(badge)}</span> : null;
   const heading = (title: string, colon = true, hint?: string) => <Heading title={title} colon={colon} hint={hint} />;
   const open_row = open ? rows.find(row => row.key === open.key) : undefined;
   // 12/7: 번역 전 주의 문구(사용자가 쓴 원문)는 정상 번역문처럼 보이지 않게 보류 색으로 보인다(원문은 그대로 유지).
@@ -299,19 +301,19 @@ export function LabelSheet({ rows, country_code, nutrition, edit, checks }: { ro
   const fit = (event: { target: EventTarget | null }) => { if (wrap.current) fit_tip_at(event.target, wrap.current); };
   return <div ref={wrap} className={styles.sheet_wrap} onMouseOver={fit} onFocus={fit}>
     <div className={styles.sheet} data-label-sheet="" lang={country_code === 'fr' ? 'fr' : 'en'}>
-      {name && <p className={styles.sheet_name}>{view(name)}{badge('product_name')}</p>}
+      {name && <p className={styles.sheet_name}><span className={styles.line_text}>{view(name)}</span>{badges('product_name')}</p>}
       {/* 12/3 박진혁: 표시 의무가 확인되지 않은 선택 문구(주의 문구)는 비어 있으면 미리보기에서 줄을 숨긴다. 입력은 왼쪽 "주의 문구 (선택)".
         초안 줄(보류 상태)과 출력 보류 조건은 그대로이고, 엑셀에는 지금처럼 줄이 남는다. */}
     {storage_after_date(rows, country_code).filter(row => row.key !== 'product_name' && !(merged && row.key === 'operator') && !(outer_qty && (row.key === 'unit_quantity' || row.key === 'net_weight')) && !(optional_row_keys.includes(row.key) && !row.text.trim()) && !(row.key === 'allergens' && (Boolean(ingredients_row) || (row.status === 'candidate' && !row.text.trim())))).map(row => row.key === 'nutrition' && nutrition && !row.text ? <div key={row.key} className={styles.sheet_nutrition} data-label-part="nutrition">
-        <p>{heading(nutrition.title, false, nutrition_title_tip)} {!nutrition.column && <span className={styles.sheet_basis}>{nutrition.basis}</span>}{!nutrition.display_ready && <> <ReviewTag reasons={nutrition.reasons} /></>}{badge('nutrition')}</p>
+        <p><span className={styles.line_text}>{heading(nutrition.title, false, nutrition_title_tip)} {!nutrition.column && <span className={styles.sheet_basis}>{nutrition.basis}</span>}{!nutrition.display_ready && <> <ReviewTag reasons={nutrition.reasons} /></>}</span>{badges('nutrition')}</p>
         <table>{nutrition.column && <thead><tr><td /><th scope="col">{nutrition.column}</th></tr></thead>}<tbody>{nutrition.rows.map(n => <tr key={n.key}><th scope="row" className={n.sub ? styles.nut_sub : undefined}><span className={styles.hint}>{n.name}<span role="tooltip" lang="ko" className={styles.tip}>{nutrition_name_tip(n.ko)}</span></span></th><td>{n.value ?? <span data-label-pending="">{placeholder}</span>}</td></tr>)}</tbody></table>
       </div> : outer_qty && row.key === 'count' ? <p key="outer_contents" className={styles.sheet_line}>
-        {heading(country_code === 'fr' ? 'Contenu' : 'Contents', true, heading_tip(row.label_ko, outer_qty.unit.label_ko))} {view(row)} × {view(outer_qty.unit)}{badge('count')}{badge('unit_quantity')}
+        <span className={styles.line_text}>{heading(country_code === 'fr' ? 'Contenu' : 'Contents', true, heading_tip(row.label_ko, outer_qty.unit.label_ko))} {view(row)} × {view(outer_qty.unit)}</span>{badges('count', 'unit_quantity')}
       </p> : outer_qty && row.key === 'gross' ? <p key="outer_weights" className={styles.sheet_line}>
-        {heading('G.W.', false, heading_tip(row.label_ko))} {view(row)} / {heading('N.W.', false, heading_tip(outer_qty.net.label_ko))} {view(outer_qty.net)}{badge('gross')}{badge('net_weight')}
+        <span className={styles.line_text}>{heading('G.W.', false, heading_tip(row.label_ko))} {view(row)} / {heading('N.W.', false, heading_tip(outer_qty.net.label_ko))} {view(outer_qty.net)}</span>{badges('gross', 'net_weight')}
       </p> : <p key={row.key} className={styles.sheet_line}>
-        {self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading(`${row.title} / ${operator.title}`, true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.title, true, heading_tip(row.label_ko))} </>}{view(row)}{badge(row.key)}
-        {row.key === 'ingredients' && allergen_tail && <> {view(allergen_tail)}{badge('allergens')}</>}
+        <span className={styles.line_text}>{self_titled(row) ? null : <>{merged && row.key === 'importer' && operator ? heading(`${row.title} / ${operator.title}`, true, heading_tip(row.label_ko, operator.label_ko)) : heading(row.title, true, heading_tip(row.label_ko))} </>}{view(row)}
+        {row.key === 'ingredients' && allergen_tail && <> {view(allergen_tail)}</>}</span>{badges(row.key, ...(row.key === 'ingredients' && allergen_tail ? ['allergens'] : []))}
       </p>)}
     </div>
     {check && checks?.rows[check.key] && <CheckPopup open={check} checks={checks.rows[check.key]} state={checks.state} on_pick={checks.on_pick} on_close={close_check}

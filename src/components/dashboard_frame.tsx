@@ -6,7 +6,7 @@ import { SidebarAccount } from "../features/login_management/sidebar_account";
 import { features, workspace_href } from "../lib/workspace_navigation";
 import type { Country, Feature } from "../lib/workspace_navigation";
 import { CountrySelect } from "./country_select";
-import { SidebarToggle } from "./sidebar_toggle";
+import { SidebarBackdrop, SidebarDrawerClose, SidebarToggle } from "./sidebar_toggle";
 
 const common_pages = features.filter((feature) => !feature.country_scoped && feature.slug !== "login_management");
 const country_tasks = features.filter((feature) => feature.country_scoped);
@@ -39,6 +39,11 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
           <SidebarToggle />
         </div>
         <nav id="sidebar_menu" aria-label="업무 메뉴">
+          {/* 800px 이하 서랍 메뉴의 머리 줄(로고 · 닫기). 넓은 화면에서는 globals.css가 숨긴다 (12/14 반응형) */}
+          <div className="drawer_head">
+            <Image className="brand_logo" src="/images/eyum_wordmark.png" alt={dashboard_name} width={94} height={24} style={{ display: "block" }} />
+            <SidebarDrawerClose />
+          </div>
           <Link href={workspace_href("/", country)} aria-label="홈" title="홈" aria-current={active ? undefined : "page"}>
             <svg className="menu_icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 10.5 12 3l9 7.5V21h-6v-8H9v8H3z" />
@@ -86,6 +91,7 @@ export function DashboardFrame({ country, active, children }: FrameProps) {
           </div>
         </nav>
       </aside>
+      <SidebarBackdrop />
       <header className="top_bar" data-empty={top_empty ? "" : undefined}>
         {/* 위 줄 = 제목 줄 (12/13 겉모양만 변경: 'E:YUM by Hyeyum > 탭' 경로 대신 탭 이름). 홈과 제품 관리는 이름을 적지 않는다.
             오른쪽 자리(#top_bar_tools, 국가 선택)와 줄 높이는 그대로라 각 탭이 끼워 넣는 버튼은 전과 같이 동작한다 */}

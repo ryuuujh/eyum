@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { SidebarProvider } from "../components/sidebar_toggle";
+import { TitleTooltip } from "../components/title_tooltip";
 import { TabNoteButton } from "../features/home/tab_note_button";
 import { AccountProvider } from "../features/login_management/account_session";
 import { LoginGate } from "../features/login_management/login_gate";
@@ -24,6 +25,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             {/* 각 탭 오른쪽 아래 메모 아이콘 (HOME 담당, HOME·내 계정 화면에는 안 보임). 코드는 src/features/home/에서 관리 */}
             <TabNoteButton />
           </LoginGate>
+          {/* 마우스를 올리면 뜨는 설명(title)을 브라우저 기본 풍선 대신 서비스 모양으로 (12/14 35차) */}
+          <TitleTooltip />
         </AccountProvider>
       </body>
     </html>

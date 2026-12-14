@@ -26,5 +26,5 @@ test('미리보기: 네 줄이 다 있을 때만 두 줄로 합침 · 개별 내
   assert.match(sheet, /'G\.W\.'[\s\S]*\{view\(row\)\} \/ [\s\S]*'N\.W\.'/);
   const line = sheet.split('\n').find(l => l.includes("'Contenu' : 'Contents'"));
   assert.doesNotMatch(line, /packs/i, '화면 줄에 packs 없음');
-  for (const k of ['count', 'unit_quantity', 'gross', 'net_weight']) assert.match(sheet, new RegExp(`badge\\('${k}'\\)`), `${k} [확인] 표시 유지`);
+  for (const k of ['count', 'unit_quantity', 'gross', 'net_weight']) assert.match(sheet, new RegExp(`badges?\\([^)]*'${k}'`), `${k} [확인] 표시 유지`);
 });

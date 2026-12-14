@@ -142,6 +142,10 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const [areas,set_areas]=useState<Record<string,{w:string;h:string;parts?:{info:{w:string;h:string};nutrition:{w:string;h:string}}}>>({});
   // 2026-12-11(최유진, 담당자 요청): 포장별 분리 출력 켜짐 여부. 값이 없으면 A·B 면적이 하나라도 있을 때 켜진 것으로 본다.
   const [split_open,set_split_open]=useState<Record<string,boolean>>({});
+  // 2026-12-14(채주현, 반응형): 좁은 화면에서 라벨 필수 사항을 다 채웠으면 카드를 접어 미리보기가 바로 보이게 한다. 고칠 때 [펼치기].
+  // 처음 연 작업(key)이 이미 다 채워져 있으면 접힌 채로 시작, 입력하다 다 채운 경우엔 [접기]를 눌러 접는다(입력 중 갑자기 접히지 않게). 넓은 화면은 접지 않음(CSS).
+  const [prod_fold,set_prod_fold]=useState<Record<string,boolean>>({});
+  const [fold_seen,set_fold_seen]=useState<string|null>(null);
   // 2026-12-12(담당자 요청): 주의 문구 [체크]를 켰는지(라벨·포장 구분별). 값이 없으면 문구가 있을 때 켜진 것으로 본다.
   const [note_open,set_note_open]=useState<Record<string,boolean>>({});
   const request = useRef<AbortController | null>(null);
@@ -284,6 +288,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
   const mark_dirty=(k:string|null=key)=>{if(k){bump_edit_version(edit_versions.current,k);set_dirty(old=>old[k]?old:{...old,[k]:true});}};
   // 12/3 PM 결정: [저장]은 라벨 필수 사항의 빨간 칸이 없을 때만 누를 수 있다.
   const missing=context?required_missing(context,selected?.date_period,Boolean(label_area)):[];
+  if(key&&context&&fold_seen!==key){set_fold_seen(key);set_prod_fold(old=>key in old?old:{...old,[key]:missing.length===0});}
+  const prod_done=Boolean(context)&&missing.length===0;
+  const prod_folded=Boolean(key&&prod_done&&prod_fold[key]);
   // 12/3 박진혁: [저장]은 빈 필수 칸(missing)뿐 아니라 명확한 입력 오류(날짜 순서·사업자 소재국 등)가 있어도 막는다. 임시저장은 그대로 허용.
   // 저장은 확인 담당자 기록일 뿐 법적 승인·실제 부착용 출력 허용이 아니다(출력 모델 legal_approval·print_ready는 계속 false).
   // 12/6(E12): 소재국 기본값 KR만 남은 수출자는 입력한 것으로 보지 않는다(workspace_state의 exporter_entered).
@@ -833,7 +840,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     {busy&&<p role="status" className={styles.muted}>제품 데이터를 확인하고 있습니다.</p>}
     <div className={styles.split}>
       <div className={styles.left}>
-        {context&&key&&<section className={styles.card} aria-labelledby="label_production_title">
+        {context&&key&&<section className={styles.card} aria-labelledby="label_production_title" data-folded={prod_folded?'':undefined}>
           {/* 12/3 화면 정리(PM): 요약 줄·입력 접힘·생산분 전환·생산분 입력 검토(검토 사항의 "생산분·책임사업자"와 중복)를 없애고 입력칸을 바로 보여 준다. */}
           {/* 2026-12-11(최유진, 담당자 요청): 카드 제목은 화면에서 빼고(화면 읽기용 제목만 유지),
               [입력 초기화]는 카드 맨 아래 오른쪽으로 옮겼다. */}
@@ -841,6 +848,8 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
           <div className={styles.card_head}>
             <h2 id="label_production_title" className={styles.card_title}>라벨 필수 사항</h2>
             <button type="button" className={styles.btn_small} disabled={!contexts[key]} onClick={reset_production}>입력 초기화</button>
+            {prod_folded&&<span className={`m_show ${styles.fold_state}`}>모두 입력</span>}
+            {prod_done&&<button type="button" className={`m_show ${styles.fold_btn}`} aria-expanded={!prod_folded} onClick={()=>set_prod_fold(old=>({...old,[key]:!prod_folded}))}>{prod_folded?'펼치기':'접기'}</button>}
           </div>
           {incomplete_context&&<p className={styles.warn}>생산분 입력 상태를 확인할 수 없습니다. 입력을 초기화한 뒤 다시 입력하세요.</p>}
           {/* 2026-12-13(담당자 결정): 다른 포장 입력을 이어받았다는 안내 문장을 뺐다. 이어받기 동작(처음 포장을 바꿀 때 한 번 복사)은 그대로다. */}

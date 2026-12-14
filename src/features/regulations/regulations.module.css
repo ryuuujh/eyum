@@ -1122,3 +1122,10 @@
 .review_section > .card { border-color: #e3e6e4; box-shadow: 0 2px 4px rgb(28 33 31 / 6%), 0 10px 28px rgb(28 33 31 / 10%); }
 .question_block .aside { border-color: #e6e9e7; box-shadow: inset 0 1px 2px rgb(28 33 31 / 4%); }
 .workspace .question_block .options { box-shadow: 0 1px 2px rgb(28 33 31 / 4%), 0 3px 10px rgb(28 33 31 / 4%); }
+
+/* 좁은 화면(반응형, 12/14 채채 "글자 줄이고 할 작업만"): 구역 제목 아래 설명 한 줄(예: '1차 스크리닝 · HS 상태와 품목코드 검토 결과')은 숨김. 넓은 화면 그대로 */
+@media (max-width: 800px) {
+  .section_heading p {
+    display: none;
+  }
+}

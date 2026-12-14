@@ -49,6 +49,7 @@ import {
 } from "./coa_storage";
 import { deliver_ai_result } from "./coa_ai_job";
 import styles from "./coa.module.css";
+import { MobileMore } from "../../components/mobile_more";
 
 type Work = { blocks: DocBlock[]; country: string | null; label: string; ai_model: string | null };
 type AiInfo = { enabled: boolean; model: string; reason: string | null };
@@ -188,6 +189,19 @@ function DeleteMessage({ name, detail, warn }: { name: string; detail: string; w
   );
 }
 
+/** 좁은 화면 전용 [원본][번역본] 탭 (넓은 화면에서는 CSS가 숨긴다) */
+function PaneTabs({ view, on_change }: { view: "source" | "target"; on_change: (view: "source" | "target") => void }) {
+  return (
+    <div className={styles.pane_tabs} role="tablist" aria-label="원본·번역본 보기">
+      {([["source", "원본"], ["target", "번역본"]] as const).map(([key, label]) => (
+        <button key={key} type="button" role="tab" className={styles.pane_tab} aria-selected={view === key} onClick={() => on_change(key)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   const account = useAccount();
   const author = account.profile?.name ?? "";
@@ -285,6 +299,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     return () => window.removeEventListener("keydown", on_key, true);
   }, []);
   const [busy, set_busy] = useState("");
+  // 좁은 화면(62rem 이하, 원본·번역본이 위아래로 쌓이는 폭)에서는 [원본][번역본] 탭으로 하나씩 본다 (12/14 채채, 반응형). 넓은 화면은 지금처럼 나란히
+  const [pane_view, set_pane_view] = useState<"source" | "target">("source");
   const [message, set_message] = useState<Message>(null);
   const close_message = useCallback(() => set_message(null), []);
 
@@ -563,6 +579,12 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
   // 번역 중인 성적서·언어: 그 번역본을 보고 있으면 번역본 칸 가운데에, 다른 것을 보고 있으면 위 진행 줄에 보인다
   const [ai_job, set_ai_job] = useState<{ id: string; lang: string; title: string } | null>(null);
   const job_here = Boolean(ai_job && original && ai_job.id === original.id && ai_job.lang === target_lang);
+  // AI 번역이 시작되면 [번역본] 탭으로 넘겨 진행 상황을 보여 준다 (렌더 중 상태 맞추기: 이전 값과 다를 때 한 번만)
+  const [job_seen, set_job_seen] = useState(job_here);
+  if (job_seen !== job_here) {
+    set_job_seen(job_here);
+    if (job_here) set_pane_view("target");
+  }
 
   async function post_ai(form: FormData) {
     const controller = new AbortController();
@@ -1181,7 +1203,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             </label>
           </section>
           {message && !message.toast && <MessageBox message={message} on_close={() => set_message(null)} />}
-          <div className={`${styles.compare} ${styles.compare_first}`}>
+          <PaneTabs view={pane_view} on_change={set_pane_view} />
+          <div className={`${styles.compare} ${styles.compare_first}`} data-view={pane_view}>
             {[
               { title: "원본", kind: "source", note: "새로 등록하거나 보관함에서 연 CoA 표시" },
               { title: "번역본", kind: "target", note: "원본과 같은 양식의 번역본 표시" },
@@ -1267,27 +1290,30 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
             <span className={styles.top_sep} aria-hidden="true" />
 
             <div className={styles.top_actions_line}>
-              <button type="button" className={styles.button_clear} onClick={close_work} disabled={Boolean(busy)} aria-label="작업 화면 비우기">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-                </svg>
-              </button>
-              <span ref={export_ref} className={styles.menu_wrap}>
-                {/* 12/14 26차(채채: 다운로드 문구 통일): 라벨링 탭과 같은 [내보내기 ⌄] + 형식 이름만 */}
-                <button type="button" className={`${styles.button} ${styles.export_menu_btn}`} aria-haspopup="menu" aria-expanded={show_export} onClick={() => set_show_export((value) => !value)} disabled={Boolean(busy)}>
-                  내보내기
-                  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
+              {/* 12/14 반응형: 좁은 화면에서는 비우기·내보내기·임시저장을 [⋯] 안으로, [저장]만 밖에 (넓은 화면은 그대로) */}
+              <MobileMore>
+                <button type="button" className={styles.button_clear} onClick={close_work} disabled={Boolean(busy)} aria-label="작업 화면 비우기">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+                  </svg>
                 </button>
-                {show_export && (
-                  <span className={`${styles.menu} ${styles.menu_down}`} role="menu">
-                    {/* 번역본 내보내기 (원본 파일 내려받기는 보관함에서) */}
-                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("pdf")}>PDF (.pdf)</button>
-                    <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("docx")}>Word (.docx)</button>
-                  </span>
-                )}
-              </span>
-              <span className={styles.top_sep} aria-hidden="true" />
-              <button type="button" className={styles.button} onClick={save_draft} disabled={Boolean(busy) || !has_blocks || (!dirty && Boolean(saved))}>임시저장</button>
+                <span ref={export_ref} className={styles.menu_wrap}>
+                  {/* 12/14 26차(채채: 다운로드 문구 통일): 라벨링 탭과 같은 [내보내기 ⌄] + 형식 이름만 */}
+                  <button type="button" className={`${styles.button} ${styles.export_menu_btn}`} aria-haspopup="menu" aria-expanded={show_export} onClick={() => set_show_export((value) => !value)} disabled={Boolean(busy)}>
+                    내보내기
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
+                  </button>
+                  {show_export && (
+                    <span className={`${styles.menu} ${styles.menu_down}`} role="menu">
+                      {/* 번역본 내보내기 (원본 파일 내려받기는 보관함에서) */}
+                      <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("pdf")}>PDF (.pdf)</button>
+                      <button type="button" role="menuitem" disabled={!has_blocks} onClick={() => do_export("docx")}>Word (.docx)</button>
+                    </span>
+                  )}
+                </span>
+                <span className={styles.top_sep} aria-hidden="true" />
+                <button type="button" className={styles.button} onClick={save_draft} disabled={Boolean(busy) || !has_blocks || (!dirty && Boolean(saved))}>임시저장</button>
+              </MobileMore>
               <button type="button" className={styles.button_primary} onClick={approve} disabled={Boolean(busy) || !has_any_target(work.blocks) || (saved?.status === "approved" && !dirty && !unconfirmed_pages.length)}>
                 저장
               </button>
@@ -1332,7 +1358,8 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
               </span>
             </div>
           )}
-          <div className={`${styles.compare} ${styles.compare_tall}`}>
+          <PaneTabs view={pane_view} on_change={set_pane_view} />
+          <div className={`${styles.compare} ${styles.compare_tall}`} data-view={pane_view}>
 {file_pending(original) ? (
               // 팀 보관함: 원본 파일을 받아 오는 동안
               <section className={styles.pane} aria-label="원본 (불러오는 중)">

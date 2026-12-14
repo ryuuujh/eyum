@@ -412,3 +412,19 @@
   .pending ol button > span { grid-area: 2 / 2; }
   .pending ol strong { grid-area: 1 / 3 / 3 / 4; }
 }
+
+/* 좁은 화면 (반응형, 12/14 채채 캡처 "줄바꿈 수정"): 이름 칸이 판정 알약·준비 상태 칸에 밀려 4~5줄로 접히던 것.
+   한 행 = 이름 한 줄(전체 폭) → 판정 알약·담당자 → 표시 → 준비 상태. 열 제목 줄은 숨김 */
+@media (max-width: 800px) {
+  .group .col_head { display: none; }
+  .group .row_line { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .group .row > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .45rem; padding: .6rem .1rem .35rem; }
+  .group .row > summary > .row_name { flex: 1 0 100%; }
+  .group .row > summary > .status { margin-inline-start: 1rem; }
+  .group .row > summary > .row_owner { flex: 1 1 auto; padding-inline-start: 0; grid-column: auto; }
+  .group .row > summary > .row_marks { flex: 1 0 100%; padding-inline-start: 1rem; }
+  .group .row_line > .ready_cell, .group .row_line > .row_evidence { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: .4rem; min-height: 0; padding: 0 0 .6rem 1.1rem; }
+  .group .row_line > .ready_cell::before { content: "준비 상태"; color: var(--reg_muted); font-size: .72rem; font-weight: 650; }
+  .group .row_line > .row_evidence::before { content: "증빙"; color: var(--reg_muted); font-size: .72rem; font-weight: 650; }
+  .toggle_rows + .filters button, .filters button { white-space: nowrap; }
+}
