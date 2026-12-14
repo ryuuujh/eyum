@@ -6,6 +6,9 @@ import { eu_doc, eurlex_txt, source_urls } from './source_urls.ts';
 // 대조한 판본과 항목별 범위는 ../legal_review.md에 기록한다. 원문 대조일은 담당자의 최신성 확인일과 구분한다.
 // 대조 범위나 판정 기준 변경 시 최신 항목을 맨 앞에 추가한다. 법령 공포·시행일과 앱 대조일은 별개다.
 export const evidence_history = [
+  { revision:'labels-evidence-20261214-r6', compared_at:'2026-12-14',
+    fr:'등록 표시 함량의 원료별 누락 확인 및 공유 구성품의 완제품 기준 함량 보류',
+    sg:'등록 표시 함량의 원료별 누락 확인 및 공유 구성품의 완제품 기준 함량 보류' },
   { revision:'labels-evidence-20261214-r5', compared_at:'2026-12-14',
     fr:'조리 동작·알레르기 부정·표시 함량, 등록 열량 대조와 섭취 상태별 강조 근거 확인',
     sg:'조리 동작·알레르기 부정·표시 함량, 등록 열량 대조와 판매 상태별 강조 근거 확인' },

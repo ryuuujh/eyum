@@ -14,7 +14,7 @@ import { create_work_store, type SavedWork, type WorkState } from './label_stora
 export type WorkMode = 'mock' | 'db';
 export type WorkInfo = { product_code: string; product_name: string; reviewer?: string };
 // 저장 실패 사유: storage(저장 공간·DB 오류) · network(네트워크·서버) · conflict(다른 PC·탭에서 더 최근에 저장됨) · not_signed_in · account_changed(저장 중 계정이 바뀜) · invalid(요청 거절)
-export type WorkFailure = 'storage' | 'network' | 'conflict' | 'not_signed_in' | 'account_changed' | 'invalid' | 'not_deployed' | 'permission';   // not_deployed = 저장 함수·표가 아직 적용되지 않음(저장 기능 준비 중), permission = 권한 거절
+export type WorkFailure = 'storage' | 'network' | 'conflict' | 'source_changed' | 'source_unavailable' | 'not_signed_in' | 'account_changed' | 'invalid' | 'not_deployed' | 'permission';
 // 12/8(발견 사항 39): 화면이 한 작업 키에 연결해 둔 임시저장 = 고유 ID + revision. 저장·최종 저장 때 둘 다 보내 DB가 지금 임시저장과 모두 같을 때만 덮어쓴다(revision만 비교하면 정리된 옛 임시저장과 새 임시저장이 같은 revision 1일 때 오래된 화면이 새 것을 덮는다). 모의 저장소는 DB 순번이 없어 연결이 항상 null이다.
 export type WorkLink = { id: string; revision: number };
 // 12/8(발견 사항 44): 삭제 요청이 확인해야 하는 "내가 본 상태". 임시저장은 작업 키·상태·revision이 모두 지금 DB의 행과 같을 때만 지운다(오래된 목록에서 다른 창이 갱신한 최신 초안을 지우지 않게). 최종 저장 이력은 상태·작업 키만 확인한다.
@@ -53,6 +53,8 @@ export type WorkRepository = {
 export class AccountChangedError extends Error { constructor() { super('account_changed'); } }
 
 export const failure_messages: Record<WorkFailure, string> = {
+  source_changed: '결과 저장 안 함 · 제품 원자료가 바뀌었거나 다른 작업에서 수정 중입니다. 입력은 유지됩니다. 최신 제품 정보를 다시 불러와 검토하세요.',
+  source_unavailable: '결과 저장 안 함 · 제품 원자료 버전을 확인할 수 없습니다. 임시저장 후 DB 적용 여부를 확인하고 제품을 다시 불러오세요.',
   storage: '저장 실패(저장 공간 또는 저장소 오류) · 입력 내용은 화면에 유지',
   network: '저장 실패(네트워크·서버 연결 오류) · 입력 내용은 화면에 유지 · 계정 미저장',
   conflict: '저장 안 함 · 다른 PC·탭 또는 다른 팀원이 더 최근에 저장(또는 삭제) · [이전 작업]에서 최신 저장본 불러온 후 재진행 · 화면 입력 유지',

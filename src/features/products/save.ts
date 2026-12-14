@@ -21,6 +21,7 @@ import { can_confirm_with_source, review_snapshot, review_source, type ReviewSna
 import { build_detail_view, type TodoItem } from './view';
 import { merge_product_edits } from './merge_product_edits';
 import { keep_changed_components } from './component_edit_payload';
+import { shared_percentage_errors } from './shared_percentages';
 import { ko_texts_matching, needs_ko_fill, needs_ko_swap, save_ko_texts, type KoTexts } from './ko_text';
 import { TrashHistoryMissing, get_history_snapshot, get_trashed_products, list_history, record_history, settle_history, restore_trashed, purge_trashed, PurgeNotReady, trash_product } from './history';
 import { detached_components, history_base, rows_from_snapshot } from './history_view';
@@ -103,6 +104,8 @@ async function save_product_attempt(f: ProductForm, token?: string, baseline?: P
     statuses: [...(before?.statuses ?? []), ...shared.flatMap((l) => l.statuses)],
   } : before;
   const r = keep_changed_components(to_rows(f, before, new Date(), prev_base), f, prev_base ? to_form(prev_base) : null);
+  const percentage_errors = await shared_percentage_errors(client, before, r);
+  if (percentage_errors.length) return { ok: false, errors: percentage_errors };
   const field_key = ({ entity_type, entity_id, field_key }: Pick<ProductDetail['statuses'][number], 'entity_type' | 'entity_id' | 'field_key'>) =>
     `${entity_type}:${entity_id}:${field_key}`;
   const prior_statuses = new Map(prev_base?.statuses.map((row) => [field_key(row), row]));
@@ -436,6 +439,8 @@ export async function restore_version(code: string, history_id: string, base?: s
     if (same) return { ok: false, errors: [`그때 이름(${same.name_ko})을 지금 다른 제품이 쓰고 있어 되돌리지 않음. 그 제품 이름을 먼저 바꾸기`], duplicate: { code: same.code, name: same.name_ko } };
   }
   const rows = rows_from_snapshot(h.snapshot, now, detached);
+  const percentage_errors = await shared_percentage_errors(client, now, rows, true);
+  if (percentage_errors.length) return { ok: false, errors: percentage_errors };
   // 쓰는 순간에도 DB가 다시 확인한다: 구성품(다시 연결할 것 포함) · 확인 상태가 읽은 뒤 바뀌었으면 저장하지 않는다
   // (6차: 되돌리기와 [확정]이 겹치면 둘 다 성공인데 확정이 '확인 필요'로 돌아가던 것)
   const component_revisions = [...now.components.map((c) => c.component), ...detached.map((l) => l.component)]

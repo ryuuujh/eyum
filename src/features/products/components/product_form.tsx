@@ -267,7 +267,7 @@ function Multi({ label, k, cols, names, value, set, sep = '×', tracked = true, 
   );
 }
 
-export type LibraryItem = { id: string; name: string; usedBy: { code: string; name: string }[]; form: CompForm; hints: StatusHint };
+export type LibraryItem = { id: string; name: string; usedBy: { code: string; name: string }[]; form: CompForm; hints: StatusHint; used_in_trash?: boolean };
 
 type ProductFormProps = { initial: Form; hints: StatusHint; library?: LibraryItem[]; initialTab?: FormTab; startWithUpload?: boolean;
   /** 복사해서 새로 등록할 때 원래 제품 (12/8 채채: 또떡 GF) */
@@ -307,8 +307,10 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
   const [pick, setPick] = useState('');
   const others = (id: string) => library.find((l) => l.id === id)?.usedBy.filter((u) => u.code !== f.code) ?? [];
   const available = library.filter((l) => !f.comps.some((c) => c.id === l.id));
+  const has_whole_percentage = (part: CompForm) => Object.values(part.ingredient_percentages ?? {}).some(entry => entry.basis === '완제품 기준');
+  const separate = (l: LibraryItem) => (l.usedBy.length > 0 || l.used_in_trash) && has_whole_percentage(l.form);
   const add_from_library = (id: string) => {
-    const l = library.find((x) => x.id === id); if (!l) return;
+    const l = library.find((x) => x.id === id); if (!l || separate(l)) return;
     setF((x) => ({ ...x, comps: [...x.comps.filter((c) => c.name.trim() || c.amount.trim() || !c.isNew), { ...l.form }] }));
     setHints((h) => ({ ...h, ...l.hints }));
     setPick('');
@@ -537,7 +539,7 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                 {available.length > 0 && (
                   <select value={pick} onChange={(e) => add_from_library(e.target.value)} className={cx("rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700")}>
                     <option value="">기존 구성품 불러오기 ▾</option>
-                    {available.map((l) => <option key={l.id} value={l.id}>{l.name}{l.usedBy.length ? ` (${l.usedBy.map((u) => u.name).join(', ')})` : ''}</option>)}
+                    {available.map((l) => <option key={l.id} value={l.id} disabled={separate(l)}>{l.name}{separate(l) ? ' · 완제품 함량 있음, 새 구성품으로 등록' : l.usedBy.length ? ` (${l.usedBy.map((u) => u.name).join(', ')})` : ''}</option>)}
                   </select>
                 )}
               </div>
@@ -588,7 +590,9 @@ function ProductFormFields({ initial, hints: initialHints, library = [], initial
                   )}
                   <Row label="원재료 (라벨 순서)" full tag={tag('ingredients', c.ingredients)}>
                     <textarea className={cx(ct('ingredients', c.ingredients))} style={{ height: '8rem', minWidth: 0, resize: 'none' }} value={c.ingredients} placeholder={'한 줄에 하나, 라벨 순서대로\n쌀가루(태국산)\n하위 원료는 대괄호: 설탕 [유기농사탕수수당(아르헨티나산)]\n영문을 같이 쓰려면: 쌀가루(태국산) / Rice flour'} onChange={(e) => set_c(i, { ingredients: e.target.value })} />
-                    <IngredientPercentages comp={c} shared={others(c.id).length > 0} onChange={(ingredient_percentages) => set_c(i, { ingredient_percentages })} />
+                    {(f.isNew || !initial.comps.some(part => part.id === c.id)) && library.some(l => l.id === c.id && separate(l))
+                      ? <p role="alert" className={cx('mt-2 text-sm text-amber-900')}>원본 제품에 완제품 기준 함량이 있어 이 구성품을 함께 쓸 수 없습니다. 새 구성품을 추가해 해당 제품 기준으로 입력하고 복사한 구성품을 빼세요.</p>
+                      : <IngredientPercentages comp={c} shared={others(c.id).length > 0 || library.some(l => l.id === c.id && l.used_in_trash)} onChange={(ingredient_percentages) => set_c(i, { ingredient_percentages })} />}
                     <AllergenChecks comp={c} onChange={(allergen_checks) => set_c(i, { allergen_checks })} suggest={suggest_allergens} />
                   </Row>
                   <Row label="동물성 원료" tag={tag('animal_ingredient', c.animal_ingredient)}>

@@ -41,6 +41,8 @@ export type SharedProduct = {
   code: string;
   name_ko: string;
   updated_at: string | null;
+  label_source_revision?: string | null;
+  shared_percentage_ids?: string[];
   for: UseTab | null;          // 어느 탭용으로 걸렀는지 (null = 전체)
   external: boolean;           // true면 내부용 칸(단가 등)과 비공개 제조사 이름을 뺌
   summary: { total: number; usable: number; needs_check: number; missing: number };
@@ -101,6 +103,10 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
   const external = !!opt.external;
   const internal_label = tab === '라벨' && !external;
   const view = build_detail_view(d);
+  // 이전 DB 행도 다른 제품의 표시값으로 승인하지 않는다. 편집 원본은 그대로 두고 공유 응답만 보류한다.
+  const held = new Set(d.shared_percentage_ids);
+  const ingredients = held.size ? d.ingredients.map(i => held.has(i.component_id) && i.pct_basis === '완제품 기준'
+    ? { ...i, labeled_pct: null, pct_basis: null } : i) : d.ingredients;
   const comp_by_id = new Map(d.components.map((pc) => [pc.component.id, pc.component]));
   const export_keys = new Set(EXPORT_FIELDS.map((f) => f.key));
 
@@ -158,6 +164,7 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
   }
   return {
     item_type: 'food', item_id: d.product.id,
+    ...(internal_label && d.label_source_revision !== undefined ? { label_source_revision: d.label_source_revision } : {}),
     code: d.product.code, name_ko: d.product.name_ko, updated_at: (d.product as unknown as { updated_at?: string }).updated_at ?? null,
     for: tab, external,
     summary: {
@@ -174,11 +181,12 @@ export function to_shared(d: ProductDetail, opt: { for?: UseTab | null; external
         animal_ingredient_detail: pc.component.animal_ingredient_detail ?? null,
         animal_ingredient_status: animal_status.get(pc.component.id) ?? 'missing',
       } : {}),
-      ingredients: tree(d.ingredients.filter((i) => i.component_id === pc.component.id), d.statuses),
+      ingredients: tree(ingredients.filter((i) => i.component_id === pc.component.id), d.statuses),
       nutrition: pc.nutrition ? { basis: pc.component.nutrition_basis, values: Object.fromEntries(NUTRIENT_KEYS.map((k) => [k, pc.nutrition![k] != null && pc.nutrition![k]! >= 0 ? pc.nutrition![k] : null])), source: pc.component.nutrition_source } : null,
     })),
     nutrition: calc_nutrition(d.components, d.product.servings_per_pack),
     ...(internal_label ? { ...label_serving(d.product), claims: d.product.claims ?? null } : {}),
+    ...(internal_label && held.size ? { shared_percentage_ids: [...held].sort() } : {}),
     nutrition_items: NUTRITION_ITEMS,
     packs: packs_of(d),
     label_texts: d.labelTexts
@@ -224,7 +232,7 @@ function packs_of(d: ProductDetail): SharedPacks {
 
 /** 다른 탭용: 제품 하나 (없으면 null) */
 export async function get_shared_product(code: string, opt: { for?: UseTab | null; external?: boolean } = {}) {
-  const d = await get_product_detail(code);
+  const d = await get_product_detail(code, { label_revision: opt.for === '라벨' && !opt.external });
   return d ? to_shared(d, opt) : null;
 }
 

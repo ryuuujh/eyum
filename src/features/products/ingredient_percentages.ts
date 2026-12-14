@@ -7,19 +7,47 @@ export type PercentageInputs = Record<string, PercentageInput>;
 const identity = (i: Ingredient) => [i.name, i.origin || '', i.name_en || '', i.ins_no || '', i.additive_function || ''];
 const title = (i: Ingredient) => i.name + (i.origin ? ' (' + i.origin + ')' : '') + (i.name_en ? ' / ' + i.name_en : '');
 
+// 완전히 같은 상위 원료 아래의 서로 다른 배합은 화면 줄번호로 구별할 수 없다.
+// 상위·하위 모두 같은 묶음에 연결한다. 이전 위치 기반 키는 중복 원료에 추정하여 옮기지 않는다.
+export function compound_paths(list: Ingredient[]) {
+  const roots = new Map<string, Ingredient[]>();
+  const children = new Map<string, Ingredient[]>();
+  for (const item of list) {
+    const groups = item.parent_id ? children : roots;
+    const key = item.parent_id || JSON.stringify(identity(item));
+    const group = groups.get(key) ?? [];
+    group.push(item);
+    groups.set(key, group);
+  }
+  const paths = new Map<string, {key:string; label:string}>();
+  for (const group of roots.values()) {
+    if (group.length < 2 || !group.some(i => children.has(i.id))) continue;
+    for (const root of group) {
+      const kids = (children.get(root.id) ?? []).sort((a,b) => a.seq - b.seq);
+      const path = {key: JSON.stringify([identity(root), kids.map(identity)]),
+        label: title(root) + (kids.length ? ' [' + kids.map(title).join(', ') + ']' : '')};
+      paths.set(root.id, path);
+      for (const kid of kids) paths.set(kid.id, path);
+    }
+  }
+  return paths;
+}
+
 // 입력 중 원재료를 다시 해석하면 임시 ID가 바뀐다. 상위 원료와 원산지·영문명까지 일치할 때만 잇는다.
 // 동일한 줄의 개수가 달라지면 이전 값의 대상이 모호해진다. 담당자가 지우기 전까지 별도 표시한다.
 export function percentage_rows(list: Ingredient[]) {
+  const compounds = compound_paths(list);
   const ordered = list.filter(i => !i.parent_id).sort((a,b) => a.seq - b.seq)
     .flatMap(parent => [parent, ...list.filter(i => i.parent_id === parent.id).sort((a,b) => a.seq - b.seq)]);
   const by_id = new Map(list.map(i => [i.id, i]));
   const totals = new Map<string, number>();
   const rows = ordered.map(item => {
     const parent = item.parent_id && by_id.get(item.parent_id);
-    const path = JSON.stringify([parent ? identity(parent) : null, identity(item)]);
+    const compound = compounds.get(item.id);
+    const path = JSON.stringify([parent ? identity(parent) : null, identity(item), ...(compound ? [compound.key] : [])]);
     const nth = (totals.get(path) ?? 0) + 1;
     totals.set(path, nth);
-    const name = (parent ? title(parent) + ' › ' : '') + title(item);
+    const name = parent ? (compound?.label ?? title(parent)) + ' › ' + title(item) : compound?.label ?? title(item);
     return { item, path, name, nth };
   });
   return rows.map(({item, path, name, nth}) => {

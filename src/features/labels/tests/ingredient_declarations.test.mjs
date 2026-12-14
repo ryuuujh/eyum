@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { ingredient_review, ingredient_substitution } from '../services/ingredient_translation.ts';
 import { food_description } from '../services/food_description.ts';
 import { country_review, confirm_country_check } from '../services/country_review.ts';
+import { edit_draft } from '../services/label_generator.ts';
+import { make_saved_draft, restore_draft } from '../services/draft_storage.ts';
 
 const raw = (name,detail={}) => ({name, origin:null, allergens:[], children:[], ...detail});
 const comp = (name,amount,ingredients) => ({name,amount,unit:'g',quantity:1,ingredients_confirmed:true,ingredients});
@@ -23,6 +25,83 @@ for(const country of ['sg','fr']){
     name+': '+rice+' '+pct+' ('+thai+') / Sauce: '+blend+' ['+water+', '+sugar+' '+sub+']';
   const result=(product,ingredients=line(),origin=country_name,product_name=cake)=>
     ingredient_review(country,product,[{key:'product_name',text:product_name},{key:'ingredients',text:ingredients},{key:'origin',text:origin}]);
+  const omissions=r=>r.checks.filter(c=>c.id.startsWith('ingredient_quantity_omitted_'));
+
+  test(country+' 원료별 등록 함량이 없어지면 다른 수치와 분리해 경로·기준·생략 근거를 확인한다',()=>{
+    const p=input();
+    assert.deepEqual(omissions(result(p)),[]);
+    const all=result(p,line(cake,'',''));
+    assert.deepEqual(all.errors,[]);
+    const missing=omissions(all);
+    assert.equal(missing.length,2);
+    assert.match(missing[0].title,/가래떡.*원재료 1.*누락/);
+    assert.match(missing[0].label,/쌀.*72%.*완제품 기준.*생략 사유.*근거/);
+    assert.match(missing[1].title,/소스.*원재료 1\.2.*누락/);
+    assert.match(missing[1].label,/설탕.*12\.5%.*구성품 기준/);
+    assert.match(missing[1].basis,fr?/제22조/:/싱가포르/);
+    const partial=result(p,line(cake,''),country_name,rice+' 72%');
+    assert.equal(omissions(partial).length,1,'다른 줄의 수치로 원재료 경로의 누락을 자동 해제하지 않음');
+    assert.match(ingredient_review(country,p,[]).errors.join(),/원재료 목록/);
+    p.components[1].ingredients[0].pct_basis=null;
+    assert.match(result(p,line(cake,'')).errors.join(),/함량 기준/);
+    p.components[1].ingredients[0].labeled_pct=null;
+    assert.equal(omissions(result(p,line(cake,''))).length,0,'등록값이 없는 원료에는 표시를 요구하지 않음');
+  });
+
+  test(country+' 동명 구성품과 하위 원료는 경로별로 확인하고 다른 경로의 값으로 대체하지 않는다',()=>{
+    const item=n=>raw('설탕',{labeled_pct:n,pct_basis:'구성품 기준'});
+    const p=input();
+    p.components=[comp('소스',10,[item(25)]),comp('소스',50,[raw('혼합물',{children:[item(25),item(5)]})])];
+    const ingredients='Sauce: '+blend+' ['+sugar+' 25%, '+sugar+'] / Sauce: '+sugar;
+    const r=result(p,ingredients,country_name,sugar+' 25%');
+    assert.deepEqual(r.errors,[]);
+    assert.equal(omissions(r).length,2);
+    assert.match(omissions(r)[0].title,/소스 \(2\).*1\.2/);
+    assert.match(omissions(r)[0].label,/5%/);
+    assert.match(omissions(r)[1].title,/소스 \(1\).*원재료 1/);
+    assert.equal(new Set(r.checks.map(c=>c.id)).size,r.checks.length);
+    assert.ok(r.checks.some(c=>c.label.includes('여러 경로')));
+    assert.match(result(p,ingredients,country_name,sugar+' 99%').errors.join(),/식품명.*함량/);
+    assert.match(result(p,ingredients.replace('25%','5%')).errors.join(),/1\.1.*함량/);
+  });
+
+  test(country+' 수정·저장·재개 뒤 함량 누락은 재확인하고 틀린 수치는 확인으로 풀 수 없다',()=>{
+    const product=input();
+    const draft={country,pack:'unit',key:'demo',edited:false,source_signature:JSON.stringify(product),
+      rows:[{key:'ingredients',status:'candidate',text:line()}]};
+    const x={country,pack:draft.pack,product,rows:draft.rows,input:{},nutrients:{basis:'100g',unrounded:{},reasons:[],differences:[]}};
+    const check=()=>country_review(x);
+    const confirm=()=>{for(const c of check().checks)x.input.country_answers=confirm_country_check(check(),c.id,true);};
+    const reopen=text=>{
+      const current={draft:edit_draft(draft,'ingredients',text),evidence_revision:'test',schema_version:1,legal_approval:false,print_ready:false};
+      const saved=JSON.parse(JSON.stringify(make_saved_draft(draft,current,new Date())));
+      const restored=restore_draft(saved,draft.key,draft.source_signature,current.evidence_revision);
+      x.rows=restored.saved.current.draft.rows;
+      x.input=JSON.parse(JSON.stringify(x.input));
+    };
+    confirm();
+    assert.deepEqual(check().problems,[]);
+    reopen(line(cake,'',''));
+    assert.deepEqual(check().checked,[]);
+    assert.equal(omissions(check()).length,2);
+    assert.match(check().problems.join(),/등록 표시 함량 누락/);
+    const [first,second]=omissions(check());
+    x.input.country_answers=confirm_country_check(check(),first.id,true);
+    reopen(line(cake,'',''));
+    assert.ok(check().checked.includes(first.id));
+    assert.ok(!check().checked.includes(second.id));
+    assert.ok(check().problems.some(p=>p.includes(second.title)));
+    confirm();
+    assert.deepEqual(check().problems,[]);
+    product.components[0].ingredients[0].children[1].labeled_pct=10;
+    assert.deepEqual(check().checked,[],'등록 근거 변경 시 이전 생략 확인 무효');
+    reopen(line(cake,'75%','10%'));
+    confirm();
+    assert.match(check().errors.join(),/75%.*72%/);
+    reopen(line(cake,'72%','10%'));
+    confirm();
+    assert.deepEqual(check().problems,[]);
+  });
 
   test(country+' 함량은 구성품 순서와 하위 경로, 기준과 수치를 각각 비교한다',()=>{
     const p=input();

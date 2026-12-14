@@ -36,6 +36,7 @@ function to_work(row: FullRow): SavedWork | null {
 // 오류 분류: 권한(42501)·충돌(40001)·검사 거절(23514·22023 등)·네트워크 그 밖은 저장소 오류.
 export function classify_work_error(error: unknown): WorkFailure {
   const e = (error ?? {}) as { code?: string; message?: string; details?: string; status?: number };
+  if (e.message === 'label_source_changed') return 'source_changed';
   if (e.code === '40001') return 'conflict';
   // 12/8(34): 저장 함수·표가 아직 적용되지 않았거나(오류 문장에 label_work_save·label_works가 보일 때만) 서명이 달라 찾지 못한 경우 → 저장 기능 준비 중. 이름이 없으면 단정하지 않는다.
   const store_kind = classify_store_error(error, ['label_work_save', 'label_works']);
@@ -116,6 +117,9 @@ export function supabase_work_repository(client: SupabaseClient, user_id: string
         await ensure();
         const reviewer = info.reviewer?.trim() ?? '';
         if (state === 'final' && !reviewer) return { ok: false, reason: 'invalid' };
+        if (state === 'final' && !JSON.parse(current.draft.source_signature)?.label_source_revision) {
+          return { ok: false, reason: 'source_unavailable' };
+        }
         const saved: SavedDraft = make_saved_draft(original, current, now, area_input);
         // 12/10(유정현 확정): 이미 저장된 결과 저장본을 고치는 저장이면 새 행이 아니라 그 행을 갱신한다(최초 작성자 보존·수정자·수정 시각 기록·revision 충돌 검사는 DB 함수가 한다).
         const update_shared = state === 'final' && shared_base != null;

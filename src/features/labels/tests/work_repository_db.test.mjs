@@ -19,6 +19,38 @@ const t0=new Date('2026-12-08T01:00:00Z');
 const lk=r=>({id:r.work.id,revision:r.work.revision});   // 12/8(39): 저장 결과의 임시저장 ID·revision(다음 저장의 기준)
 const parts_area={w:'130',h:'190',parts:{info:{w:'130',h:'150'},nutrition:{w:'90',h:'70'}}};
 
+test('DB 버전 미적용·옛 제품 응답은 임시저장만 허용하고 저장된 임시본을 보존한다',async()=>{
+  for (const version of [null,undefined]) {
+    const {db,repo1}=setup(),product=demo_product();
+    product.source.label_source_revision=version;
+    const a=ctx(product);
+    const temp=await repo1.save('temp',info,a.original,a.output(),t0,undefined,null);
+    assert.ok(temp.ok);
+    const final=await repo1.save('final',{...info,reviewer:'검토자'},a.original,a.output(),t0,undefined,lk(temp));
+    assert.deepEqual(final,{ok:false,reason:'source_unavailable'});
+    assert.deepEqual(db.label_works.map(w=>w.state),['temp']);
+  }
+});
+
+test('최신 조회 이후 원자료 충돌은 신규·수정 저장에서 기존 저장본 충돌과 구별한다',async()=>{
+  const {db,repo1}=setup(),a=ctx(demo_product()),review={...info,reviewer:'검토자'};
+  const saved=await repo1.save('final',review,a.original,a.output(),t0,undefined,null);
+  assert.ok(saved.ok);
+  const calls=[];
+  db.inject=async op=>{
+    if(op.kind!=='rpc')return null;
+    calls.push([op.name,JSON.parse(op.args.p_saved.current.draft.source_signature).label_source_revision]);
+    return {code:'P0001',message:'label_source_changed'};
+  };
+  for(const base of [null,lk(saved)]){
+    const result=await repo1.save('final',review,a.original,a.output(),t0,undefined,null,base);
+    assert.deepEqual(result,{ok:false,reason:'source_changed'});
+    assert.match(failure_messages[result.reason],/원자료/);
+  }
+  assert.deepEqual(calls,[['label_work_save','a'.repeat(32)],['label_work_update_final','a'.repeat(32)]]);
+  assert.deepEqual(db.label_works.map(w=>w.revision),[1]);
+});
+
 for(const c of countries)for(const k of packs)test(`${c} ${k}: 임시저장 → 같은 작업 갱신(revision) → 목록·열기, 저장본의 모든 정보(원본·수정본·면적 A·B·A+B)가 그대로 복원된다`,async()=>{
  const {repo1,repo2}=setup(),a=ctx(demo_product(),c,k);
  const edited=a.output(edit_draft(a.original,'precaution','Tenir au sec'));

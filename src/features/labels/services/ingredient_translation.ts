@@ -168,6 +168,10 @@ export function corrected_ingredients(ai:AiResult,text:string,product?:MappedPro
 type Row={key:string;text:string;ai?:{checks?:number}};
 export function ingredient_review(country:Country, product:MappedProduct, rows:readonly Row[]):ReturnType<typeof ingredient_law>{
   const errors:string[]=[], checks:ReturnType<typeof ingredient_law>['checks']=[];
+  for (const id of product.source?.shared_percentage_ids ?? []) {
+    const name = product.components.find(c => c.id === id)?.name ?? '공유 구성품';
+    errors.push(name+' · 여러 제품에 연결된 완제품 기준 표시 함량은 사용할 수 없습니다. 제품 관리에서 구성품을 분리하거나 함량 기준을 정리하세요.');
+  }
   const declarations=ingredient_declarations(country,product,rows);
   errors.push(...declarations.errors);
   declarations.reviews.forEach(({row,label},i)=>{
@@ -178,7 +182,14 @@ export function ingredient_review(country:Country, product:MappedProduct, rows:r
     checks.push({id:'ingredient_declaration_'+i,row,title:origin?'원산지 문구 대조':'식품명 함량 대조',label,basis,url});
   });
   const row=rows.find(r=>r.key==='ingredients');
-  if(!row || !product.components.some(c=>c.ingredients.length))return {errors,checks};
+  if(!product.components.some(c=>c.ingredients.length))return {errors,checks};
+  if(!row){
+    // 일부 검사에서는 식품명 등 한 줄만 전달한다. 등록 함량이 있는데 목록 전체가
+    // 없는 경우에는 경로를 대조할 수 없으므로 생략 확인만으로 해제하지 않는다.
+    const registered=(items:Ingredient[]):boolean=>items.some(i=>i.labeled_pct!=null||registered(i.children??[]));
+    if(product.components.some(c=>registered(c.ingredients)))errors.push('등록 표시 함량을 대조할 원재료 목록이 없습니다. 원재료 줄을 확인하세요.');
+    return {errors,checks};
+  }
   const sections=ingredient_sections(row.text);
   if(!sections || sections.length!==product.components.length){
     errors.push('원재료 구성품 수 또는 구분 확인 필요 · 구성품은 /, 원료는 쉼표, 하위 원료는 [ ]로 구분하세요.');
@@ -192,7 +203,14 @@ export function ingredient_review(country:Country, product:MappedProduct, rows:r
   function quantity(where:string,id:string,text:string,item?:Ingredient,nested=false){
     const result=ingredient_quantity(text,item,nested||product.components.length>1);
     if(result.error)errors.push(where+' · '+result.error);
-    if(result.review)checks.push({id:'ingredient_quantity_'+id,row:'ingredients',title:where+' · 표시 함량 기준',label:result.review,...source});
+    if(result.review){
+      const guidance=result.omitted&&country==='fr'
+        ? {basis:'EU 1169/2011 제22조 · 부속서 VIII',url:eurlex_html(eu_doc.eu_1169_consolidated)+'#anx_VIII'}
+        :source;
+      checks.push({id:(result.omitted?'ingredient_quantity_omitted_':'ingredient_quantity_')+id,
+        row:'ingredients',title:where+(result.omitted?' · 등록 표시 함량 누락 확인':' · 표시 함량 기준'),
+        label:result.review,...guidance});
+    }
   }
   if(row.ai?.checks===3)checks.push({id:'ingredient_back_review',row:'ingredients',title:'이전 저장본의 원재료 역번역',
     label:'일반 원료 대조 도입 전 저장본입니다. 원재료명과 한국어 역번역을 제품 관리 원문과 직접 대조했습니다.',...source});

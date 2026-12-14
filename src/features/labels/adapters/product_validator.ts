@@ -8,6 +8,8 @@ export type Component = JsonObject & { id?: string; name: string; amount: number
 export type ProductResponse = JsonObject & { item_type: 'food'; item_id: string; code: string; name_ko: string; for: '라벨'; external: boolean; fields: SharedField[]; components: Component[]; summary: JsonObject; nutrition: JsonObject;
   servings_per_pack?: number | null; serving_measure?: { value:number; unit:'g'|'mL' };
   claims?: string | null;
+  label_source_revision?: string | null;
+  shared_percentage_ids?: string[];
   nutrition_items: JsonObject[]; packs: JsonObject & { unit: JsonObject; outer: JsonObject; pallet: JsonObject }; label_texts: JsonObject[] };
 const states = new Set(['confirmed', 'needs_check', 'missing', 'on_hold', 'not_applicable']);
 export const nutrient_keys = ['kcal','sodium_mg','carb_g','sugar_g','fat_g','sat_fat_g','trans_fat_g','cholesterol_mg','protein_g','fiber_g'] as const;
@@ -33,6 +35,8 @@ function ingredients(v: unknown,path:string,depth=0) {
 export function validate_product(input: unknown): ProductResponse {
   const p=object(input,'응답'); if(p.item_type!=='food'||p.for!=='라벨')fail('제품 종류 또는 라벨 조회 구분');
   if (p.servings_per_pack != null) number(p.servings_per_pack,'servings_per_pack');
+  if (p.label_source_revision !== undefined && (p.external ||
+      (p.label_source_revision !== null && !/^[0-9a-f]{32}$/.test(text(p.label_source_revision,'label_source_revision'))))) fail('label_source_revision');
   if (p.claims !== undefined) {
     if (p.external) fail('외부 응답에 포장 대조 정보 포함');
     nullable_text(p.claims,'claims');
@@ -59,6 +63,12 @@ export function validate_product(input: unknown): ProductResponse {
       nullable_text(c.animal_ingredient_detail,n+'.animal_ingredient_detail');
     }
     ingredients(c.ingredients,n+'.ingredients'); if(c.nutrition!==null){const a=object(c.nutrition,n+'.nutrition'); if(a.basis!=='100g'&&a.basis!=='100mL')fail(n+'.basis'); nutrients(a.values,n+'.values'); nullable_text(a.source,n+'.source');}
+  }
+  if (p.shared_percentage_ids !== undefined) {
+    if (p.external) fail('외부 응답에 공유 함량 정보 포함');
+    for (const id of array(p.shared_percentage_ids,'shared_percentage_ids')) {
+      if (!identities.has('id:'+text(id,'shared_percentage_ids'))) fail('연결되지 않은 공유 함량 구성품');
+    }
   }
   for(const f of p.fields as SharedField[])if(f.scope==='component'&&identities.get(f.component_id ? 'id:'+f.component_id : 'name:'+f.component)!==f.component)fail('연결되지 않은 구성품 '+f.key);
   const n=object(p.nutrition,'nutrition'); nutrients(n.total,'nutrition.total'); nutrients(n.perServing,'nutrition.perServing'); if(n.per100g!==null)nutrients(n.per100g,'nutrition.per100g'); nullable_number(n.totalWeightG,'nutrition.totalWeightG'); for(const r of array(n.heldReasons,'heldReasons'))text(r,'heldReasons'); if(n.eu!==null){const e=object(n.eu,'eu');nullable_number(e.kj,'eu.kj');nullable_number(e.salt_g,'eu.salt_g');}

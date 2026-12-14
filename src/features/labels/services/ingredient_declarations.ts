@@ -6,7 +6,7 @@ import { countries_in, country_code_exact } from './ai_checks.ts';
 // @ts-expect-error -- Node 직접 실행용 확장자
 import { ingredient_names } from './ingredient_glossary.ts';
 
-type Message = {error?:string; review?:string};
+type Message = {error?:string; review?:string; omitted?:boolean};
 type Item = {item:Ingredient; name:string};
 type Row = {key:string; text:string};
 const percentage=/(?<![\d.,+\-−])\d+(?:[.,]\d+)?\s*%/gu;
@@ -22,11 +22,21 @@ function read_percent(text:string){
 
 // 구성품 제목에는 원재료별 등록값을 대입하지 않는다. 배합비나 투입 중량에서 표시 함량을 추정하지 않는다.
 export function ingredient_quantity(text:string,item?:Ingredient,ambiguous=false):Message {
-  if(!text.includes('%'))return {};
+  const value=item?.labeled_pct, basis=item?.pct_basis;
+  if(!text.includes('%')){
+    if(!item || value==null&&basis==null)return {};
+    if(value==null||!Number.isFinite(value)||value<=0||value>100)
+      return {error:item.name+'의 등록 표시 함량을 확인하세요.'};
+    if(basis!=='구성품 기준'&&basis!=='완제품 기준')
+      return {error:item.name+'의 등록 함량 기준이 없습니다. 구성품과 완제품 중 어느 기준인지 확인하세요.'};
+    // 등록값은 자동 표시 의무가 아니다. 식품명·기존 포장·다른 경로에 같은 숫자가 있어도
+    // 지금 검사하는 원료의 표시 근거인지는 담당자가 판단한다.
+    return {omitted:true,review:item.name+'의 등록 표시 함량 '+value+'%('+basis+')이 원재료 목록의 이 위치에 없습니다. '+
+      '원자료와 판매국 표시 조건을 대조해 다른 위치의 표시와 그 기준 또는 생략 사유와 근거를 확인했습니다.'};
+  }
   const displayed=read_percent(text);
   if(displayed===null)return {error:'표시 함량을 대조할 수 없습니다. 원료별로 0% 초과 100% 이하의 수치 하나를 표시하세요.'};
   if(!item)return {review:'구성품 표시 함량 '+displayed+'%의 기준과 근거를 대조했습니다.'};
-  const value=item.labeled_pct, basis=item.pct_basis;
   if(value==null)return {error:item.name+' 표시 함량 '+displayed+'%의 등록 근거가 없습니다. 제품 관리와 원료 규격서를 대조하세요.'};
   if(value!==displayed)return {error:item.name+' 표시 함량 '+displayed+'%가 등록값 '+value+'%와 다릅니다. 함량 기준을 대조하세요.'};
   if(basis!=='구성품 기준'&&basis!=='완제품 기준')return {error:item.name+'의 등록 함량 기준이 없습니다. 구성품과 완제품 중 어느 기준인지 확인하세요.'};
@@ -78,11 +88,14 @@ function name_quantities(line:string,registered:Item[],multi:boolean):Message[]{
       ??registered.find(({name})=>right.startsWith(name)&&!/^\p{L}/u.test(right.slice(name.length)));
     if(!found)continue;
     const same=registered.filter(x=>x.name===found.name);
+    const claim=m[0]+(line.indexOf('%')===line.lastIndexOf('%')?' '+suffix:'');
     if(same.length>1){
-      results.push({review:'여러 구성품에 등록된 '+found.item.name+'의 식품명 함량 '+m[0]+'와 기준을 대조했습니다.'});
+      // 같은 이름으로 등록된 경로가 여러 개면 단일 경로로 자동 연결하지 않는다.
+      if(same.every(x=>ingredient_quantity(claim,x.item).error))
+        results.push({error:found.item.name+' 표시 함량 '+m[0]+'와 기준이 어느 등록 원료와도 일치하지 않습니다.'});
+      else results.push({review:'여러 경로에 등록된 '+found.item.name+'의 표시 함량 '+m[0]+'와 기준을 해당 원료에 대조했습니다.'});
       continue;
     }
-    const claim=m[0]+(line.indexOf('%')===line.lastIndexOf('%')?' '+suffix:'');
     results.push(ingredient_quantity(claim,found.item,multi));
   }
   return results;
