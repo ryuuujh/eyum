@@ -14,7 +14,7 @@ import { has_access_cookie, KeptAccountScope, useAccount } from "./account_sessi
 import { server_refresh_needed } from "./login_gate_rules";
 import { LoginCheckFailed, LoginChecking, LoginCover, LoginScreen } from "./login_screen";
 
-export function LoginGate({ children }: { children: ReactNode }) {
+export function LoginGate({ children, login_only = false }: { children: ReactNode; login_only?: boolean }) {
   const { status, user_id, kept_user_id, recheck } = useAccount();
   const router = useRouter();
   const [, start_refresh] = useTransition();
@@ -31,7 +31,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (status === "unconfigured") return;
-    if (drawn_without_cookie.current === undefined) drawn_without_cookie.current = !has_access_cookie();
+    if (drawn_without_cookie.current === undefined) drawn_without_cookie.current = login_only || !has_access_cookie();
     if (status !== "ready") return;
     if (!user_id) { drawn_without_cookie.current = true; return; }
     const refresh = server_refresh_needed(drawn_without_cookie.current, server_user_id, user_id);
@@ -44,7 +44,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
       // 같은 계정(또는 첫 로그인): 탭 화면은 그대로 두고 서버 화면만 다시 불러온다.
       router.refresh();
     }
-  }, [status, user_id, router, server_user_id]);
+  }, [status, user_id, router, server_user_id, login_only]);
 
   if (status === "unconfigured") return children;
   const visible = confirmed && !switched;

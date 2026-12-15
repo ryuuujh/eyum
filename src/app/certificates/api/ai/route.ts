@@ -9,6 +9,7 @@
 // 담당자가 [AI 번역]을 누를 때만 호출한다. 화면에서 [취소]하면 요청이 끊기고 OpenAI 호출도 함께 멈춘다. 원문 내용은 서버 기록에 남기지 않는다.
 import { NextResponse } from "next/server";
 import { db, request_access_token } from "@/features/products/data";
+import { deployment_user_allowed } from "@/features/login_management/demo_access";
 import { AiUnavailableError, ai_model, ai_status, detect_language_ai, gloss_korean, gloss_limits, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
 import { ai_readable_mimes, check_file, mime_for } from "../../../../features/certificates/coa_files";
 import { is_known_language } from "../../../../features/certificates/coa_languages";
@@ -34,7 +35,7 @@ async function check_coa_access() {
         ? login_required : auth_unavailable;
     }
     if (!data.user?.id || data.user.is_anonymous) return login_required;
-    if (data.user.app_metadata?.eyum_member !== true) {
+    if (!deployment_user_allowed(data.user.id) || data.user.app_metadata?.eyum_member !== true) {
       return { status: 403, message: "혜윰 팀원 계정으로만 CoA AI를 사용할 수 있습니다." };
     }
     return null;
