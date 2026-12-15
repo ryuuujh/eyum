@@ -584,7 +584,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     finally{ai_busy_ref.current=false;set_ai_busy('');}
   }
   // 자동 실행: ① 불러온 저장본의 미번역 문구(문구가 바뀌면 새 지문) ② 한국어 뜻이 필요한 현지어 문구 — 입력창 포커스·연속 변경 중에는 1.2초 조용해질 때까지 기다린다.
-  const saved_sig=key&&pinned[key]&&draft&&!source_changed&&!stale?untranslated_row_keys(draft).map(kk=>`${kk}:${draft.rows.find(r=>r.key===kk)?.text}`).join('|'):'';
+  // 다른 줄을 재확인하는 동안 번역을 예약하지 않는다. 마지막 충돌을 풀면 원문이 같아도 예약을 시작한다.
+  const saved_sig=key&&pinned[key]&&draft&&!source_changed&&!stale&&!source_conflicts.length
+    ?untranslated_row_keys(draft).map(kk=>`${kk}:${draft.rows.find(r=>r.key===kk)?.text}`).join('|'):'';
   const meaning_req=draft&&!stale?build_meaning_request(draft):null;
   const meaning_sig=meaning_req&&meaning_request_has_work(meaning_req)?JSON.stringify(meaning_req):'';
   useEffect(()=>{

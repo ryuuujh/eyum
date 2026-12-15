@@ -1,10 +1,13 @@
 import type { MappedProduct } from '../adapters/product_api';
 import type { Ingredient } from '../adapters/product_validator';
+// @ts-expect-error -- Node.js 직접 실행 테스트를 위한 확장자 명시
+import { component_order } from './component_ref.ts';
 
 export type LabelCountry = 'fr' | 'sg';
 export type LabelPack = 'unit' | 'outer';
 export type DraftRow = { key: string; title: string; label_ko: string; text: string; meaning: string | null; status: 'candidate' | 'pending' | 'edited'; reason: string; mock_translation?: { source_field: string; source_text: string };
   allergen_source_key?: string;
+  ingredient_source_key?: string;
   // 12/3: 제품 관리 원문으로 미리 채운 줄(source_fill.ts). translate=true면 번역 필요.
   source_fill?: { field: string; language: 'ko' | 'en'; translate: boolean };
   // 12/4: AI 번역 정보(원문·AI 역번역 구분 표시용)와 굵게 표시 위치(검증된 알레르기 분류로 화면 코드가 계산, AI 서식 아님).
@@ -37,6 +40,18 @@ export function allergen_source_key(product: MappedProduct): string {
   ]));
 }
 
+// 표시 순서와 원료 경로를 보존한다. 원재료 번역에는 직접 함유만 쓰고 교차접촉은 별도 줄에서 다룬다.
+export function ingredient_source_key(product: MappedProduct, country: LabelCountry): string {
+  const ingredient = (item: Ingredient): unknown[] => [
+    item.name, country === 'sg' ? item.name_en : null, item.origin,
+    item.allergens, item.allergen_status, item.children.map(ingredient),
+  ];
+  return JSON.stringify(component_order(product.components).map(index => {
+    const c = product.components[index];
+    return [c.id, c.name, c.ingredients_confirmed, c.ingredient_field?.status, c.ingredients.map(ingredient)];
+  }));
+}
+
 const names = {
   product_name: ['Dénomination', 'Product name', '제품명'],
   // 2026-12-12(담당자 요청): SG 줄 제목 Net quantity → Net weight. 액체(mL·L)는 아래에서 Net volume.
@@ -67,6 +82,7 @@ export function generate_draft(product: MappedProduct, country: LabelCountry, pa
     const n = names[key];
     const row: DraftRow = { key, title: n[country === 'fr' ? 0 : 1], label_ko: n[2], text: value, meaning, status: value ? 'candidate' : 'pending', reason };
     if (key === 'allergens') row.allergen_source_key = allergen_source_key(product);
+    if (key === 'ingredients') row.ingredient_source_key = ingredient_source_key(product, country);
     rows.push(row);
   }
   const en = product.product_name.en;

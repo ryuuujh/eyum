@@ -7,8 +7,9 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
 const copy = mkdtempSync(path.join(tmpdir(), 'eyum_hs_switch_'));
-for (const file of ['package.json', 'tsconfig.json', 'next.config.mjs', 'public/fonts', 'src/components', 'src/lib', 'src/features',
-  'src/app/layout.tsx', 'src/app/globals.css', 'src/app/home.module.css', 'src/app/regulations/page.tsx']) {
+for (const file of ['package.json', 'tsconfig.json', 'next.config.mjs', 'public/fonts', 'public/images/eyum_wordmark.png',
+  'src/components', 'src/lib', 'src/features', 'src/app/layout.tsx', 'src/app/globals.css', 'src/app/home_fonts.css',
+  'src/app/home.module.css', 'src/app/regulations/page.tsx']) {
   cpSync(path.join(root, file), path.join(copy, file), { recursive: true });
 }
 symlinkSync(path.join(root, 'node_modules'), path.join(copy, 'node_modules'), 'junction');

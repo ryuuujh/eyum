@@ -698,20 +698,27 @@
 .recheck_item a::before { content: counter(recheck) ". "; color: var(--reg_muted); font-weight: 600; }
 .recheck_checked { color: var(--reg_muted); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .recheck_empty { margin: 0; padding: 12px 14px; background: var(--reg_soft); border: 1px dashed var(--reg_line); border-radius: 8px; color: var(--reg_muted); }
-.hs_trigger, .hs_buttons, .hs_panel_actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hs_trigger, .hs_panel_actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .hs_trigger { margin-top: 9px; }
 .hs_trigger > span, .hs_panel_actions > span { color: var(--reg_green); font-size: .8rem; font-weight: 650; }
-.hs_buttons { gap: 8px; }
+/* 문구가 바뀌어도 두 버튼의 자리는 고정하고, 폭이 부족하면 두 버튼을 함께 한 열로 바꾼다. */
+.hs_buttons {
+  display: grid;
+  width: min(100%, 16.5rem);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.75rem), 1fr));
+  gap: 6px;
+}
 .hs_buttons button { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 38px; padding: 6px 12px; border-radius: 7px; border: 1px solid #bddccc;
   background: white; color: var(--reg_green); font: inherit; font-size: .82rem; font-weight: 650; cursor: pointer; }
 .hs_buttons [data-hs-view="all"] span { font-size: .6rem; }
 .hs_buttons [data-hs-view="ai"] { background: #e6f5ed; border-color: #b9dfcc; }
+.hs_buttons button:global(.ai_busy) > span[aria-hidden] { display: none; }
 .hs_buttons button:enabled:hover { border-color: var(--reg_green); }
 .hs_buttons button[aria-expanded="true"] { border-color: var(--reg_green); background: var(--reg_green); color: white; }
 .hs_buttons button:disabled { color: var(--reg_muted); opacity: .7; cursor: default; }
 @media (max-width: 720px) {
-  .hs_buttons button { min-height: 44px; padding-inline: 8px; font-size: .8rem; }
+  .hs_buttons button { min-height: 44px; padding-inline: 4px; gap: 4px; font-size: .8rem; }
 }
 .hs_comparison { container: hs_compare / inline-size; min-width: 0; padding: clamp(14px, 2vw, 24px); background: white; border: 1px solid var(--reg_line); border-radius: 10px; overflow-wrap: anywhere; }
 .hs_comparison[hidden] { display: none; }
@@ -1128,4 +1135,8 @@
   .section_heading p {
     display: none;
   }
+}
+
+@media (max-width: 420px) {
+  .review_section > .card:has(.sg_hs), .aside:has(.sg_hs) { padding-inline: 12px; }
 }

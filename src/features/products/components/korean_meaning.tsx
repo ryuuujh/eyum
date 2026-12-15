@@ -1,7 +1,7 @@
 'use client';
 // 영문 조리방법 · 주의 문구의 한국어 해석 (Claude). 여기 보이는 해석은 이 브라우저에만 기억한다. 저장할 때 서버가 한국어 값을 DB에 넣는다 (ko_text.ts, 12/13).
 // KoreanMeaning: 등록 화면 입력 칸 아래 확인용 해석 / KoreanText: 제품 상세에서 한국어로 보여 주기 (12/11 채채: 상세는 한국어로)
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useState, useTransition } from 'react';
 import { account_access_token } from '@/features/login_management/account_session';
 import { translate_to_korean } from '@/features/products/translate';
 
@@ -24,10 +24,12 @@ export function KoreanMeaning({ text, names }: { text: string; names: string[] }
     if (r.ok) remember_meaning(t, r.text);
     setGot(r.ok ? { for: t, text: r.text } : { for: t, error: r.error });
   });
+  // 같은 원문으로 다시 예약하지 않고, 타이머가 실행될 때의 최신 제품명을 사용한다.
+  const ask_after_pause = useEffectEvent(ask);
   useEffect(() => {
     if (!has_en) return;
     const hit = cached_meaning(text);
-    const timer = window.setTimeout(() => (hit ? setGot({ for: text, text: hit }) : ask(text)), hit ? 0 : 1500);
+    const timer = window.setTimeout(() => (hit ? setGot({ for: text, text: hit }) : ask_after_pause(text)), hit ? 0 : 1500);
     return () => window.clearTimeout(timer);
   }, [text, has_en]);
   if (!has_en) return null;
