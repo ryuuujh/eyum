@@ -22,6 +22,7 @@ type AccountState = {
   kept_user_id: string | null;
 };
 type AccountContext = AccountState & {
+  access_denied: boolean;
   sign_in: (email: string, password: string) => Promise<void>;
   sign_out: () => Promise<void>;
   change_password: (current_password: string, new_password: string) => Promise<void>;
@@ -136,11 +137,12 @@ async function change_password(current_password: string, new_password: string) {
   throw new PasswordChangeError(error.code === "same_password" ? "same_password" : error.code === "weak_password" ? "weak_password" : "failed");
 }
 
-export function AccountProvider({ children }: { children: ReactNode }) {
+export function AccountProvider({ children, demo_only = false }: { children: ReactNode; demo_only?: boolean }) {
+  const [access_denied, set_access_denied] = useState(false);
   const [account, set_account] = useState<AccountState>({
     profile: null,
     user_id: null,
-    status: configured ? "loading" : "unconfigured",
+    status: configured ? "loading" : demo_only ? "error" : "unconfigured",
     kept_user_id: null,
   });
 
@@ -159,17 +161,42 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     };
     let active = true;
 
-    async function verify_user(access_token: string, request_revision: number, retried = false) {
+    async function verify_user(access_token: string, request_revision: number, expires_at?: number, retried = false) {
       try {
+        if (demo_only) {
+          // 아직 확인하지 않은 토큰을 화면·업무 요청의 쿠키로 사용하지 않는다.
+          const access = await fetch("/api/login_management/access", {
+            headers: { Authorization: `Bearer ${access_token}` },
+            credentials: "omit", cache: "no-store", redirect: "error",
+          });
+          if (!active || request_revision !== revision) return;
+          if (access.status === 401 || access.status === 403) {
+            verified_user_id = undefined;
+            kept_user_id = null;
+            write_access_cookie(undefined);
+            set_access_denied(access.status === 403);
+            publish({ profile: null, user_id: null, status: "ready" });
+            // 이전 확인 결과로 다른 창에서 새로 로그인한 계정을 로그아웃시키지 않는다.
+            const { data } = await get_client().auth.getSession();
+            if (active && request_revision === revision && data.session?.access_token === access_token) {
+              await get_client().auth.signOut({ scope: "local" });
+            }
+            return;
+          }
+          if (access.status !== 204) throw new Error("배포 접근 권한 확인 실패");
+        }
         const { data, error } = await get_client().auth.getUser(access_token);
         if (!active || request_revision !== revision) return;
         if (error?.status === 401 || error?.status === 403) {
           verified_user_id = undefined;
           kept_user_id = null;
+          write_access_cookie(undefined);
           publish({ profile: null, user_id: null, status: "ready" });
           return;
         }
         if (error || !data.user) throw new Error("사용자 정보를 확인할 수 없습니다.");
+        if (demo_only) write_access_cookie(access_token, expires_at);
+        set_access_denied(false);
         verified_user_id = data.user.id;
         publish({ profile: account_profile(data.user), user_id: data.user.id, status: "ready" });
       } catch {
@@ -178,7 +205,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
         if (verified_user_id && !retried) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
           if (!active || request_revision !== revision) return;
-          await verify_user(access_token, request_revision, true);
+          await verify_user(access_token, request_revision, expires_at, true);
           return;
         }
         verified_user_id = undefined;
@@ -207,8 +234,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
           kept_user_id = null;
           publish({ profile: null, user_id: null, status: "loading" });
         }
-        write_access_cookie(data.session.access_token, data.session.expires_at);
-        await verify_user(data.session.access_token, request_revision);
+        if (!demo_only) write_access_cookie(data.session.access_token, data.session.expires_at);
+        await verify_user(data.session.access_token, request_revision, data.session.expires_at);
       } catch {
         if (!active || request_revision !== revision) return;
         publish({ profile: null, user_id: null, status: "error" });
@@ -219,19 +246,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const { data } = get_client().auth.onAuthStateChange((event, session) => {
         if (!active) return;
         const request_revision = ++revision;
-        write_access_cookie(event === "SIGNED_OUT" ? undefined : session?.access_token, session?.expires_at);
         if (event === "SIGNED_OUT" || !session) {
+          write_access_cookie(undefined);
           verified_user_id = undefined;
           kept_user_id = null;
           publish({ profile: null, user_id: null, status: "ready" });
           return;
         }
+        if (!demo_only) write_access_cookie(session.access_token, session.expires_at);
         if (verified_user_id !== session.user.id) {
+          if (demo_only) write_access_cookie(undefined);
           if (kept_user_id !== session.user.id) kept_user_id = null;
           publish({ profile: null, user_id: null, status: "loading" });
         }
         // Auth notifies subscribers under a lock. Start verification after the callback returns.
-        queueMicrotask(() => void verify_user(session.access_token, request_revision));
+        queueMicrotask(() => void verify_user(session.access_token, request_revision, session.expires_at));
       });
       return () => {
         active = false;
@@ -242,10 +271,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       queueMicrotask(() => { if (active) publish({ profile: null, user_id: null, status: "error" }); });
       return () => { active = false; };
     }
-  }, []);
+  }, [demo_only]);
 
   return (
-    <account_context.Provider value={{ ...account, sign_in, sign_out, change_password, recheck }}>
+    <account_context.Provider value={{ ...account, access_denied, sign_in, sign_out, change_password, recheck }}>
       {children}
     </account_context.Provider>
   );

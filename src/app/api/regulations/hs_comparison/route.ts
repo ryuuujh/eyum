@@ -1,4 +1,5 @@
 import { db, product_read_status, request_access_token } from "@/features/products/data";
+import { deployment_user_allowed } from "@/features/login_management/demo_access";
 import { get_shared_product } from "@/features/products/share";
 import { compare_candidates, comparison_facts, comparison_timeout_ms } from "@/features/regulations/hs_comparison";
 import { comparison_model } from "@/features/regulations/hs_comparison_server";
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
     const { data, error } = await client.auth.getUser(token);
     if (error) return fail(error.status === 401 || error.status === 403 || error.status === 400 ? 401 : 503);
     if (!data.user || data.user.is_anonymous) return fail(401);
+    if (!deployment_user_allowed(data.user.id)) return fail(403);
     // get_shared_product enforces the product reader's membership before reading team data.
     const product = await get_shared_product(body.product_code, { external: true });
     if (!product) return fail(404);

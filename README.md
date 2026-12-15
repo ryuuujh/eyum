@@ -39,6 +39,14 @@ npm run dev
 
 기존 팀 계정으로 로그인하려면 `.env.example`을 참고해 `.env.local`에 팀 개발 프로젝트의 `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 설정한 뒤 개발 서버를 다시 시작한다. Supabase에 등록된 계정의 이메일과 비밀번호를 사용한다. 실제 환경변수는 Git으로 공유하지 않는다.
 
+## Docker 시연 배포
+
+1. `NEXT_PUBLIC_SUPABASE_URL`과 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` 두 공개 값만 Docker 빌드 인자에 넣는다. 연결 대상이 바뀌면 다시 빌드한다.
+2. 실행 환경의 `EYUM_DEMO_USER_IDS`에 Supabase Authentication의 Users에서 확인한 대표·직원 계정의 UID 두 개를 쉼표 하나로 구분해 입력한다. 이름과 이메일은 사용하지 않는다. 서버용 키와 DB 연결 문자열은 실행 환경에만 둔다. Docker는 UID 설정 누락·중복·형식 오류 시 업무 화면과 API 접근을 차단한다.
+3. 배포 직후 두 계정이 로그인되는지, 다른 계정과 비로그인 방문자가 업무 화면 및 파일에 접근할 수 없는지 확인한다. 일반 로컬 개발에서는 `EYUM_DEMO_USER_IDS`를 정의하지 않는다.
+
+시연 제한은 해당 배포본에 적용된다. Supabase 자체의 가입 설정이나 기존 DB 권한은 유지된다. 팀 DB를 연결하면 시연 중 저장한 내용도 팀 데이터에 반영된다. 포트폴리오 영상에는 가상 자료를 사용하고 계정 정보는 공개하지 않는다.
+
 ## 팀 문서
 
 | 문서 | 내용 |

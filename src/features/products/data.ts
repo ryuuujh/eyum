@@ -1,6 +1,7 @@
 // 제품 데이터 읽기 (Claude). 화면은 DB를 직접 읽지 않고 이 함수만 쓴다.
 // NEXT_PUBLIC_SUPABASE_URL · NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY가 있으면 Supabase에서, 없으면 예시 데이터에서 읽는다.
 import 'server-only';
+import { deployment_user_allowed } from '@/features/login_management/demo_access';
 import { createClient } from '@supabase/supabase-js';
 import { cache } from 'react';
 import type { Component, FieldStatus, Ingredient, LabelText, Nutrition, Product, ProductComponent, ProductExport } from '@/features/products/types';
@@ -63,6 +64,7 @@ export async function team_reader_check(token?: string): Promise<'ok' | 'login' 
     return status === 0 || status === 429 || status >= 500 ? 'unavailable' : 'login';
   }
   if (!data.user) return 'login';
+  if (!deployment_user_allowed(data.user.id)) return 'member';
   const meta = data.user.app_metadata ?? {};
   return meta.eyum_member === true || meta.product_writer === true ? 'ok' : 'member';
 }
@@ -149,7 +151,7 @@ export async function product_editor_db(token?: string) {
   if (!url || !service_key || !client) throw new SharedDbWriteBlocked('팀 공유 DB의 제품 저장 연결 미설정.');
   if (!token) throw new SharedDbWriteBlocked('제품 등록과 수정은 담당자 계정으로 로그인 필요.');
   const { data, error } = await client.auth.getUser(token);
-  if (error || data.user?.app_metadata?.product_writer !== true) {
+  if (error || data.user?.app_metadata?.product_writer !== true || !deployment_user_allowed(data.user.id)) {
     throw new SharedDbWriteBlocked('지정된 제품 담당자만 등록과 수정 가능.');
   }
   return createClient(url, service_key, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -163,7 +165,7 @@ export async function product_writer_now(): Promise<boolean> {
   const token = await request_access_token();
   if (!client || !token || !process.env.PRODUCT_WRITE_SERVICE_KEY) return false;
   const { data, error } = await client.auth.getUser(token).catch(() => ({ data: { user: null }, error: { status: 0 } }));
-  return !error && data.user?.app_metadata?.product_writer === true;
+  return !error && data.user?.app_metadata?.product_writer === true && deployment_user_allowed(data.user.id);
 }
 
 /** 변경 기록 · 휴지통에 남길 이름: 로그인 계정 이메일 (예시 · 로컬 DB에서 토큰이 없으면 null) */
@@ -171,7 +173,7 @@ export async function editor_label(token?: string): Promise<string | null> {
   const client = db();
   if (!client || !token) return null;
   const { data } = await client.auth.getUser(token).catch(() => ({ data: { user: null } }));
-  return data.user?.email ?? null;
+  return data.user && deployment_user_allowed(data.user.id) ? data.user.email ?? null : null;
 }
 
 /** selected: true면 "수출할 제품"으로 체크한 것만 */
