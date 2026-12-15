@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { apply_preview_edit, caret_offset, caret_point, key_edit, linear_text, only_moved, pad_spaces, place_lines, place_text, shown_cell, shown_index, shown_prefix, tone_place, type EditNode, type KeyState } from "../src/features/certificates/coa_preview_edit.ts";
+import { apply_preview_edit, caret_offset, caret_point, key_edit, linear_text, only_moved, pad_spaces, place_lines, place_text, shown_cell, shown_index, shown_prefix, space_hidden, tone_place, type CharBox, type EditNode, type KeyState } from "../src/features/certificates/coa_preview_edit.ts";
 import { space_lines_max, type DocBlock } from "../src/features/certificates/coa_document.ts";
 
 const text = (value: string): EditNode => ({ nodeType: 3, nodeName: "#text", nodeValue: value, childNodes: [] });
@@ -14,6 +14,37 @@ const state = (more: Partial<KeyState>): KeyState => ({ text: "abc", start: 0, e
 test("틀 안 글 읽기: <br>은 줄바꿈, 굵은 이름도 이어서, 그림·펜 획은 글이 아니다", () => {
   const p = el("P", el("B", text("Name: ")), text("Kim"), el("BR"), text("  Seoul"), el("IMG"), el("svg", text("x")));
   assert.equal(linear_text(p), "Name: Kim\n  Seoul");
+});
+
+test("왼쪽·오른쪽 끝으로 나뉜 줄: 두 토막 사이를 탭 한 글자로 읽고, 커서 자리도 탭을 센다 (2026-12-14)", () => {
+  // print_html: <p class="right_line"><span>왼쪽</span><span>오른쪽</span></p> — 저장된 글은 '왼쪽\t오른쪽'
+  const left = text("Lab");
+  const right = text("No 1");
+  const p = { ...el("P", el("SPAN", left), el("SPAN", right), el("svg", text("x"))), className: "right_line" } as EditNode;
+  assert.equal(linear_text(p), "Lab\tNo 1");
+  assert.equal(caret_offset(p, left, 3), 3, "왼쪽 토막 끝 = 탭 앞");
+  assert.equal(caret_offset(p, right, 0), 4, "오른쪽 토막 앞 = 탭 뒤");
+  assert.equal(caret_offset(p, right, 4), 8);
+  assert.equal(caret_offset(p, p, 1), 3, "첫 토막 뒤 (탭 앞)");
+  assert.equal(caret_offset(p, p, 2), 8, "둘째 토막 뒤 (탭 포함)");
+  assert.deepEqual(caret_point(p, 3), { node: left, offset: 3 }, "탭 앞은 왼쪽 끝에");
+  assert.deepEqual(caret_point(p, 4), { node: right, offset: 0 });
+  assert.deepEqual(caret_point(p, 6), { node: right, offset: 2 });
+  // 왼쪽 가운데서 Enter로 나눈 뒤(<br>)도 같다
+  const a = text("La");
+  const b = text("b");
+  const r = text("No");
+  const broken = { ...el("P", el("SPAN", a, el("BR"), b), el("SPAN", r)), className: "right_line" } as EditNode;
+  assert.equal(linear_text(broken), "La\nb\tNo");
+  assert.equal(caret_offset(broken, r, 1), 6);
+  assert.deepEqual(caret_point(broken, 6), { node: r, offset: 1 });
+  // 왼쪽이 빈 줄: 탭 앞 커서는 빈 왼쪽 토막에
+  const empty = el("SPAN");
+  const solo = { ...el("P", empty, el("SPAN", text("No"))), className: "right_line" } as EditNode;
+  assert.equal(linear_text(solo), "\tNo");
+  assert.deepEqual(caret_point(solo, 0), { node: empty, offset: 0 });
+  // 이름이 같아도 나뉜 줄이 아닌 단락은 탭을 넣지 않는다
+  assert.equal(linear_text({ ...el("P", el("SPAN", text("a")), el("SPAN", text("b"))), className: "label_line" } as EditNode), "ab");
 });
 
 test("커서 자리 세기와 놓기는 서로 반대다 (글 노드 안·줄바꿈 앞뒤·끝)", () => {
@@ -312,4 +343,20 @@ test("띄어쓰기·줄 나눔만 바꾼 칸은 처음 번역의 글로 검사�
   const count = (blocks: DocBlock[]) => check_against_source(source_text, blocks).count;
   assert.equal(count(doc("Code  produit / N° de lot : 5JN09JSEZ01", first)), count(doc(first, first)));
   assert.equal(count(doc("Code produit / N° de lot :\n5JN09JSEZ01", first)), count(doc(first, first)));
+});
+
+test("줄 끝에 숨는 빈칸은 받지 않는다: 앞 빈칸과 뒤 첫 글자가 다른 줄이거나, 뒤에 글이 없고 앞 빈칸이 글 폭을 넘었을 때 (2026-12-14)", () => {
+  // 'abo    ve': 0~2 글자, 3~6 빈칸, 7~8 've'. 줄 1 top 0, 줄 2 top 20. 글 폭 끝 100
+  const text = "abo    ve";
+  const wrapped = (i: number): CharBox => (i >= 7 ? { top: 20, right: 10 + (i - 7) * 5 } : { top: 0, right: 80 + i * 5 });
+  assert.equal(space_hidden(text, 7, wrapped, 100), true, "'ve' 앞(아랫줄 맨 앞)");
+  assert.equal(space_hidden(text, 5, wrapped, 100), true, "빈칸 사이 — 뒤 첫 글자 've'가 아랫줄");
+  assert.equal(space_hidden(text, 3, wrapped, 100), false, "앞이 글자 'o' — 이 빈칸이 줄을 넘기는 것이라 받는다");
+  const same = (i: number): CharBox => ({ top: 0, right: 10 + i * 5 });
+  assert.equal(space_hidden(text, 7, same, 100), false, "같은 줄이면 보이는 빈칸");
+  assert.equal(space_hidden("ab  ", 4, (i) => ({ top: 0, right: 98 + i }), 100), true, "글 끝, 앞 빈칸이 폭을 넘음");
+  assert.equal(space_hidden("ab  ", 4, (i) => ({ top: 0, right: 10 + i }), 100), false, "글 끝, 폭 안");
+  assert.equal(space_hidden("ab \ncd", 3, (i) => ({ top: 0, right: 101 + i }), 100), true, "줄 나눔 앞도 글 끝처럼");
+  assert.equal(space_hidden(text, 7, () => null, 100), false, "재지 못하면 막지 않는다");
+  assert.equal(space_hidden(text, 0, wrapped, 100), false);
 });

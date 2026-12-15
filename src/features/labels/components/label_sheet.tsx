@@ -3,7 +3,7 @@
 // 한국어 뜻은 초안 줄 단위 값(row.meaning)이다.
 // 12/3 박진혁: 미리보기 직접 수정. 수정 가능한 문구를 누르면 툴팁을 바로 닫고 작은 편집 팝업을 띄운다.
 // 팝업은 시트 위에 겹쳐 띄워(absolute) 라벨 배치·크기를 바꾸지 않는다. 적용·복원은 workspace의 기존 편집 처리(edit_draft·restore_row)로 넘긴다.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { DraftRow } from '../services/label_generator';
 import { output_checks_left, type OutputCheck, type OutputCheckId } from '../services/output_checks';
@@ -137,20 +137,45 @@ function Basis({ text }: { text: string }) {
 // 2026-12-12(담당자 요청):
 // 예시·추가 설명(note)은 접어 두고, 설명 마지막 줄 끝 [+]를 누르면 아래에 펼친다(다시 누르면 [−]로 접힘). 체크 상자 라벨 안이라 눌러도 체크는 바뀌지 않는다.
 // 12/14 30차(채채: '검토용'에 마우스를 1초 올려야 이유가 보임 → 눌러서 바로 보기). 이유 목록을 작은 창으로, 바깥 클릭·Esc로 닫힘
+// 12/14 37차(채채: 창이 다른 상자 뒤로 숨음): 미리보기 카드가 스크롤 상자라 창이 카드 밖으로 못 나가 잘렸음 → 단추 자리를 재서 화면 기준(fixed)으로 띄우고, 스크롤하면 닫는다.
 function ReviewTag({ reasons }: { reasons: string[] }) {
-  const [open, set_open] = useState(false);
+  // 12/14 38차 (PR #76 검토): 240px 어림값 대신 열린 창의 실제 높이로 위·아래를 정하고, 양쪽 다 모자라면 넓은 쪽에 맞춰 창 안에서 스크롤.
+  const [open, set_open] = useState<{ top: number; bottom: number; right: number } | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
+  const pop_ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const pop = pop_ref.current;
+    if (!open || !pop) return;
+    const gap = 6, edge = 8;
+    const below = window.innerHeight - open.bottom - gap - edge;
+    const above = open.top - gap - edge;
+    const height = pop.scrollHeight;
+    const up = height > below && (height <= above || above > below);
+    pop.style.top = up ? 'auto' : `${open.bottom + gap}px`;
+    pop.style.bottom = up ? `${window.innerHeight - open.top + gap}px` : 'auto';
+    pop.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
+    pop.style.visibility = 'visible';
+  }, [open]);
   useEffect(() => {
     if (!open) return;
-    const down = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) set_open(false); };
-    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') set_open(false); };
+    const down = (event: globalThis.MouseEvent) => { if (!ref.current?.contains(event.target as Node)) set_open(null); };
+    const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') set_open(null); };
+    const scroll = (event: Event) => { const t = event.target; if (!(t instanceof Node) || !pop_ref.current?.contains(t)) set_open(null); };   // 창 안 스크롤은 닫지 않음
+    const resize = () => set_open(null);   // 크기 변경 대상은 window(Node 아님) → 따로 닫기만
     document.addEventListener('mousedown', down);
     document.addEventListener('keydown', key);
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); };
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('resize', resize);
+    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key); window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', resize); };
   }, [open]);
+  const toggle = (event: MouseEvent<HTMLButtonElement>) => {
+    if (open) { set_open(null); return; }
+    const r = event.currentTarget.getBoundingClientRect();
+    set_open({ top: r.top, bottom: r.bottom, right: Math.min(Math.max(8, window.innerWidth - r.right), Math.max(8, window.innerWidth - 8 - Math.min(340, window.innerWidth - 16))) });   // 창(최대 340px)이 화면 왼쪽 밖으로 나가지 않게
+  };
   return <span ref={ref} className={styles.review_tag_wrap}>
-    <button type="button" className={styles.sheet_review_tag} lang="ko" aria-expanded={open} aria-label="검토용 표시 이유 보기" onClick={() => set_open(v => !v)}>검토용</button>
-    {open && <span role="dialog" aria-label="검토용 표시 이유" lang="ko" className={styles.review_tag_pop}>
+    <button type="button" className={styles.sheet_review_tag} lang="ko" aria-expanded={Boolean(open)} aria-label="검토용 표시 이유 보기" onClick={toggle}>검토용</button>
+    {open && <span ref={pop_ref} role="dialog" aria-label="검토용 표시 이유" lang="ko" className={styles.review_tag_pop} style={{ position: 'fixed', top: open.bottom + 6, bottom: 'auto', right: open.right, left: 'auto', maxWidth: 'min(340px, calc(100vw - 16px))', overflowY: 'auto', overscrollBehavior: 'contain', visibility: 'hidden' }}>
       <strong>검토용으로 표시된 이유</strong>
       {reasons.length ? <span className={styles.review_tag_list}>{reasons.map(r => <span key={r}>{r}</span>)}</span> : <span>국가별 기준 검증 전</span>}
     </span>}

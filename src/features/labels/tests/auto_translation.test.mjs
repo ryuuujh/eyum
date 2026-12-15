@@ -33,6 +33,7 @@ test('버튼 제거와 자동 처리 연결: 사용자 화면에 [저장본 미�
  const ws=src('components/label_workspace.tsx');
  assert.ok(!ws.includes('저장본 미번역 번역(')&&!ws.includes('한국어 뜻 확인(')&&!/onClick=\{\(\)=>void (translate_saved|confirm_meaning)\(\)\}/.test(ws),'버튼·클릭 연결 없음');
  assert.ok(!/onClick=\{[^}]*(translate_saved|confirm_meaning)/.test(ws));
+ assert.match(ws,/const saved_sig=[^?;]*!source_conflicts\.length\s*\?untranslated_row_keys\(draft\)/,'직접 수정한 줄의 마지막 충돌을 해소하면 미번역 줄의 자동 요청을 다시 예약');
  assert.ok(/useEffect\(\(\)=>\{\s*if\(!saved_sig\|\|ai_busy\|\|ai_disabled\)return;\s*const timer=setTimeout\(\(\)=>\{void translate_saved\(\);\}/.test(ws),'저장본 미번역 문구 자동 번역');
  assert.ok(/if\(!meaning_sig\|\|ai_busy\|\|ai_disabled\|\|note_focus\)return;\s*const timer=setTimeout\(\(\)=>\{void confirm_meaning\(\);\},1200\);\s*return \(\)=>clearTimeout\(timer\);/.test(ws),'한국어 뜻 자동 생성: 입력 중 제외·1.2초 대기·정리');
  assert.ok(ws.includes('onFocus={()=>set_note_focus(true)} onBlur={()=>{set_note_focus(false);request_note();}}'),'주의 문구 입력 중에는 보내지 않고 입력이 끝나면 기존 번역 요청');

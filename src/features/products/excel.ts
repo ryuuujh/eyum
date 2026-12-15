@@ -6,7 +6,7 @@ import 'server-only';
 import ExcelJS from 'exceljs';
 import type { Nutrition } from '@/features/products/types';
 import type { ProductDetail } from './data';
-import { basis_mismatch, calc_nutrition, usable_nutrient } from './nutrition';
+import { calc_nutrition, usable_nutrient } from './nutrition';
 import { format_hs_code } from './hs_format';
 import { is_rice_cake } from './fields';
 import { ko_shown } from './ko_text';

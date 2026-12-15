@@ -44,10 +44,18 @@ const H = `
 `;
 async function step(b: Browser, stage: 'traits' | 'result') {
   const id = `step_tab_${stage}`;
+  // 계정 복원 직전의 임시 화면에 답하면 계정 초안을 불러올 때 선택이 사라진다.
   await b.until(`(() => { const t = document.getElementById('${id}'); return t && !t.disabled && t.getBoundingClientRect().width > 0
+    && document.querySelector('[data-history-open][data-account-mode="ready"]')
     && Object.keys(t).some((k) => k.startsWith('__reactProps$')) && !document.body.innerText.includes('진행 상태를 불러오는 중'); })()`, 90000);
   await b.evaluate(`const t = document.getElementById('${id}'); if (t.getAttribute('aria-selected') !== 'true') t.click(); return 1;`);
   await b.until(`document.getElementById('${id}').getAttribute('aria-selected') === 'true' && document.getElementById('review_${stage}')?.getBoundingClientRect().height > 0`);
+}
+async function reload_and_resume(b: Browser) {
+  await b.open(`${base}/regulations?country=sg&demo_user=a`);
+  await b.until("document.querySelector('dialog[open] [data-draft-resume]:enabled')", 60000);
+  await b.evaluate("document.querySelector('[data-draft-resume]').click(); return 1;");
+  await b.until("!document.querySelector('[data-draft-resume]') && document.querySelector('#step_tab_result:enabled')");
 }
 async function answer_first(b: Browser, value: 'yes' | 'no') {
   await step(b, 'traits');
@@ -194,8 +202,8 @@ for (const width of [1280, 390]) {
         assert.doesNotMatch(removed_c.note, /저장됨/);
         assert.equal(await b.evaluate<string>(kept), before, '진행 초안(준비 완료 체크)·증빙 연결 정보·올린 파일 그대로');
 
-        // 5. 새로고침 → 계정 복원 뒤 목록 D·B, CI 준비 완료 체크 그대로, B·D 증빙이 A와 같은 파일로 열림
-        await b.open(`${base}/regulations?country=sg&demo_user=a`);
+        // 5. 새로고침 후 초안에서 이어서 검토 → 목록 D·B, CI 준비 완료 체크 그대로, B·D 증빙이 A와 같은 파일로 열림
+        await reload_and_resume(b);
         await step(b, 'result');
         assert.equal(await b.evaluate<boolean>(`${H} await until(() => cb('ci')); return cb('ci').checked;`), true, '새로고침 뒤 CI 준비 완료 체크 그대로');
         assert.deepEqual(await open_list(b), [title_d, title_b], '새로고침 뒤 목록 = D·B');
@@ -227,7 +235,7 @@ for (const width of [1280, 390]) {
         assert.ok(emptied.text.includes(`이력 ‘${title_d}’을 삭제했어요.`));
         writeFileSync(path.join(dir, 'empty_after_delete.png'), await b.screenshot());
         assert.equal(await b.evaluate<string>(kept), before, '마지막 건 삭제 뒤에도 초안·증빙 그대로');
-        await b.open(`${base}/regulations?country=sg&demo_user=a`);
+        await reload_and_resume(b);
         assert.deepEqual(await open_list(b), [], '새로고침 뒤에도 빈 목록');
         // 본인 이력만: 다른 계정 이력 그대로, 모든 삭제 요청이 이 계정 조건
         const left = await b.evaluate<{ rows: { owner: string; title: string }[]; owners: string[] }>(`${H}

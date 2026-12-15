@@ -1,5 +1,5 @@
 // ① 싱가포르 HS 후보 패널의 키보드 초점 — 격리 브라우저 회귀 시험(2026-12-08)
-//   1. 패널 제목이 화면 밖(1280×900): 펼치기 버튼 Enter → 제목에 초점 → Tab 한 번 → 패널 ‘닫기’ → Enter → 패널 접힘·펼치기 버튼에 초점
+//   1. 패널 제목이 화면 밖(1280×768): 펼치기 버튼 Enter → 제목에 초점 → Tab 한 번 → 패널 ‘닫기’ → Enter → 패널 접힘·펼치기 버튼에 초점
 //   2. 제목이 처음부터 보임(1280×1100): Enter로 펼쳐도 스크롤 위치·펼치기 버튼 초점 유지
 //   3. ② ‘관련 서류와 판정 근거 펼치기’는 이번 변경과 무관: 스크롤돼도 초점은 펼치기 버튼에 남는다
 // 시험은 제목·‘닫기’에 직접 초점을 주지 않는다. 각 키를 누른 직후 document.activeElement를 읽는다.
@@ -29,7 +29,7 @@ async function ready(browser: Awaited<ReturnType<typeof launch_browser>>, width:
 test('1. 제목이 화면 밖: Enter → 제목 → Tab → 닫기 → Enter → 펼치기 버튼', { skip }, async () => {
   const browser = await launch_browser(9341);
   try {
-    await ready(browser, 1280, 900);
+    await ready(browser, 1280, 768);
     const before = await browser.evaluate<{ scroll: number; card_bottom: number; vh: number }>(`
       const card = document.getElementById('review_hs_next').closest('[class*="card"]');
       return { scroll: scrollY, card_bottom: card.getBoundingClientRect().bottom, vh: innerHeight };`);

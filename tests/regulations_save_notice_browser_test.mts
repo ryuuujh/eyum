@@ -71,7 +71,7 @@ async function fresh(b: Browser, width: number, country: 'sg' | 'fr' = 'sg') {
 }
 for (const width of [1280, 390]) {
   test(`${width}px: 정상 저장은 조용하게, 실패 후 재시도·복원 후 재확인은 단계 제목에 한 번`, { skip, timeout: 180000 }, async () => {
-    const b = await launch_browser(9700 + (width === 390 ? 1 : 0));
+    const b = await launch_browser(9716 + (width === 390 ? 1 : 0));
     try {
       await fresh(b, width);
       const first = await view(b, 'hs');

@@ -584,7 +584,9 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     finally{ai_busy_ref.current=false;set_ai_busy('');}
   }
   // 자동 실행: ① 불러온 저장본의 미번역 문구(문구가 바뀌면 새 지문) ② 한국어 뜻이 필요한 현지어 문구 — 입력창 포커스·연속 변경 중에는 1.2초 조용해질 때까지 기다린다.
-  const saved_sig=key&&pinned[key]&&draft&&!source_changed&&!stale?untranslated_row_keys(draft).map(kk=>`${kk}:${draft.rows.find(r=>r.key===kk)?.text}`).join('|'):'';
+  // 다른 줄을 재확인하는 동안 번역을 예약하지 않는다. 마지막 충돌을 풀면 원문이 같아도 예약을 시작한다.
+  const saved_sig=key&&pinned[key]&&draft&&!source_changed&&!stale&&!source_conflicts.length
+    ?untranslated_row_keys(draft).map(kk=>`${kk}:${draft.rows.find(r=>r.key===kk)?.text}`).join('|'):'';
   const meaning_req=draft&&!stale?build_meaning_request(draft):null;
   const meaning_sig=meaning_req&&meaning_request_has_work(meaning_req)?JSON.stringify(meaning_req):'';
   useEffect(()=>{
@@ -951,12 +953,16 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
         </div>}
       </dialog>;
   const product_pick=!single_product&&!list_error&&options&&options.length>0?<ProductSelect options={options} code={code} busy={busy} on_select={select_product}/>:null;
+  // 2026-12-14(채주현, PR #72 뒤 · 채채 '위에 바가 왜 생김'): #71의 [제품 정보 다시 조회] 단추가 본문 맨 위에 화면 폭 막대로 보여, 제목 줄 도구(보관함 옆)로 옮겼다. 뜻은 풍선 글로.
+  const refresh_button=selected&&<button type="button" className={`${styles.btn_small} ${styles.works_btn}`} disabled={blocked||checking} title="제품 관리의 최신 정보로 다시 조회 · 고친 문구는 유지" onClick={()=>void verify_latest(true)}>
+      {checking?'대조 중…':'정보 다시 조회'}
+    </button>;
   const works_button=<button type="button" className={`${styles.btn_small} ${styles.works_btn}`} aria-expanded={Boolean(works)} aria-controls="label_works" disabled={!work_repo} title={work_repo?undefined:(works_view?.notice||'로그인 시 보관함 조회 가능')} onClick={toggle_works}>보관함</button>;
   return <div className={styles.workspace}>
     {/* 2026-12-11(최유진, 담당자 요청): 포장 구분·[내보내기] 줄을 미리보기 위에서 제품 탭 줄 오른쪽으로 올렸다.
         2026-12-13(채주현, 전체 UI 통일 18차): 캔버스 배치대로 포장 구분·[내보내기]는 미리보기 카드 머리로, [이전 작업]은 화면 제목 줄(#top_bar_tools)로 옮겼다. 동작은 그대로다. */}
     {/* 2026-12-14(채주현, 25차): 제품 고르기는 탭 대신 드롭다운(ProductSelect)으로, 식품 규제처럼 제목 줄 수출국 옆에 둔다. 목록 조회 중·오류·빈 목록 안내만 본문(top_row)에 남는다. */}
-    {tool_slot&&country_code?createPortal(<>{product_pick}{works_button}</>,tool_slot):null}
+    {tool_slot&&country_code?createPortal(<>{product_pick}{refresh_button}{works_button}</>,tool_slot):null}
     {!single_product&&(!product_pick||!tool_slot)&&<div className={styles.top_row}>
       {product_pick&&!tool_slot?product_pick:<ProductTabs options={options} list_error={list_error} code={code} loaded_code={selected?selected.source.code:null} missing_count={selected?.missing_fields.length??0} busy={busy}
         on_select={select_product} on_retry={()=>{set_options(null);set_list_error('');set_list_version(v=>v+1);}}/>}
@@ -976,9 +982,7 @@ function LabelWorkspaceBody({ country_code, work_key, account, alcohol_pct }: { 
     {country_code&&<LawNoticePanel country={country_code}/>}
     {error&&<p role="alert" className={styles.warn}>{error} · 기존 조회 결과는 보존됩니다. <button type="button" className={styles.btn_small} disabled={busy||!code} onClick={()=>void read_product()}>다시 조회</button></p>}
     {busy&&<p role="status" className={styles.muted}>제품 데이터를 확인하고 있습니다.</p>}
-    {selected&&<button type="button" className={styles.btn_small} disabled={blocked||checking} onClick={()=>void verify_latest(true)}>
-      {checking?'최신 제품 정보 대조 중…':'제품 정보 다시 조회 · 수정 문구 유지'}
-    </button>}
+    {!tool_slot&&refresh_button}
     <div className={styles.split}>
       <div className={styles.left}>
         {context&&key&&<section className={styles.card} aria-labelledby="label_production_title" data-folded={prod_folded?'':undefined}>
