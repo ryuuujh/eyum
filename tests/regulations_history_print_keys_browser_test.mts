@@ -74,7 +74,7 @@ const state = (b: Browser) => b.evaluate<State>(`${H} return { dialog_open: !!do
   frames: window.__frames, printed: window.__printed, stored: stored() };`);
 
 test('‘PDF 출력’ 한 번: 키보드 Enter·빠른 두 번 클릭 모두 메뉴 없이 인쇄 1회, 같은 상세·필터·초점 유지, 이어서 Esc로 상세 창 닫힘', { skip, timeout: 300000 }, async () => {
-  const b = await launch_browser(9601);
+  const b = await launch_browser(9638);
   try {
     await b.viewport(1280, 900);
     await seed(b);

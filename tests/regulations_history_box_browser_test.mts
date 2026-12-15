@@ -21,6 +21,7 @@ import { fr_mixed_snapshot, sg_source_snapshot } from './history_print_fixtures.
 const base = process.env.REG_BROWSER_URL;
 const skip = !base ? 'REG_BROWSER_URL 없음(격리 화면을 띄운 뒤 실행)' : !chrome_path ? 'Chrome 없음' : false;
 const out = process.env.REG_BOX_OUT ?? path.join(tmpdir(), 'eyum_history_box');
+const open_border = 'rgb(220, 222, 220)';
 type Browser = Awaited<ReturnType<typeof launch_browser>>;
 
 const named = (snapshot: ReviewSnapshot, name: string): ReviewSnapshot => ({ ...snapshot, product: { ...snapshot.product, name } });
@@ -122,8 +123,8 @@ for (const [width, port] of [[1280, 9611], [390, 9612]] as const) test(`검토 �
       assert.deepEqual(r.buttons, ['열기'], `행의 작업은 ‘열기’ 하나 ${JSON.stringify(r)}`);
       assert.equal(r.icons, 0, 'PDF 출력·삭제 아이콘 없음');
       assert.ok(r.inside && r.hit, '‘열기’가 화면 안에 있고 눌림');
-      assert.equal(r.look, '1px solid rgb(198, 227, 213)', '‘열기’ 옅은 테두리(CoA)');
-      assert.ok(r.height >= (width <= 550 ? 44 : 28), `‘열기’ 높이 ${r.height}`);
+      assert.equal(r.look, `1px solid ${open_border}`, '‘열기’ 옅은 테두리');
+      assert.ok(r.height >= (width <= 550 ? 44 : 32), `‘열기’ 높이 ${r.height}`);
       if (width > 550) assert.equal(r.cell_w, r.open_w, `1280: 작업 칸 폭 = ‘열기’ 폭 (${r.cell_w} / ${r.open_w})`);
     }
     assert.equal(layout.head_shown, width > 550, width > 550 ? '1280: 표' : '390: 카드(표 머리 없음)');
@@ -275,7 +276,7 @@ const many: Seed[] = [A, B, F, O, ...Array.from({ length: 40 }, (_, n) => ({
 many[4] = { ...many[4], saved_at: '2026-12-10T09:00:00.000Z' }; // 긴 제목 이력을 맨 위로
 const rect = `(x) => { const r = x.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }`;
 
-test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색 전후 창·검색창 위치 그대로, 목록만 스크롤, 작업 버튼 CoA 값·키보드 초점', { skip, timeout: 300000 }, async () => {
+test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색 전후 창·검색창 위치 그대로, 목록만 스크롤, 열기 버튼 크기·키보드 초점', { skip, timeout: 300000 }, async () => {
   const b = await launch_browser(9617);
   const dir = path.join(out, '1280');
   mkdirSync(dir, { recursive: true });
@@ -283,8 +284,12 @@ test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색
     await b.viewport(1280, 900);
     // CoA 보관함 창의 실제 크기(같은 격리 화면)
     await b.open(`${base}/certificates?demo_user=a`);
-    const coa = await b.evaluate<number[]>(`${H} const open = await until(() => [...document.querySelectorAll('button')].find((x) => x.title === 'CoA 보관함 열기' && Object.keys(x).some((k) => k.startsWith('__reactProps$'))), 90000);
-      open.click(); const d = await until(() => document.querySelector('dialog[open]')); await wait(200); return (${rect})(d);`);
+    const coa = await b.evaluate<number[]>(`${H}
+      const open = await until(() => [...document.querySelectorAll('.top_bar button:enabled')]
+        .find((x) => /^보관함\\s*\\d*$/.test(x.textContent.trim()) && x.checkVisibility()), 90000);
+      open.click();
+      const d = await until(() => [...document.querySelectorAll('dialog[open]')].find((x) => x.innerText.includes('CoA 보관함')));
+      await wait(200); return (${rect})(d);`);
     await seed(b, many);
     await b.evaluate(`${H} document.querySelector('[data-history-open]').click(); await wait(150); await until(() => box() && titles().length === 44); return 1;`);
     const frame = () => b.evaluate<{ dialog: number[]; head: number[]; search: number[]; count: number[]; scroll_top: number; body_scrolls: boolean }>(`${H}
@@ -319,7 +324,7 @@ test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색
     const bottom = await frame();
     assert.deepEqual([bottom.dialog, bottom.head, bottom.search, bottom.count, bottom.body_scrolls], [start.dialog, start.head, start.search, start.count, false], '내려도 상단 그대로');
     writeFileSync(path.join(dir, 'scrolled.png'), await b.screenshot(false));
-    // 작업 칸: ‘열기’ 하나, CoA 값(옅은 테두리·크기), 칸 폭 = ‘열기’ 폭
+    // 작업 칸에 표시되는 ‘열기’의 테두리·크기와 칸 폭을 확인한다.
     await b.evaluate(`${H} document.querySelector('[data-history-scroll]').scrollTop = 0; await wait(100); return 1;`);
     const actions = await b.evaluate<{ buttons: string[]; open: Record<string, string | number>; cell_w: number; head_w: number }>(`${H}
       const cell = document.querySelector('[data-history-item] [data-history-actions]'); const span = cell.querySelector('[data-history-item-open] span'); const c = getComputedStyle(span);
@@ -329,9 +334,9 @@ test('검토 결과 보관함 1280px: CoA 보관함과 같은 창 크기, 검색
         cell_w: Math.round(cell.getBoundingClientRect().width), head_w: Math.round([...document.querySelectorAll('[role=columnheader]')].at(-1).getBoundingClientRect().width) };`);
     assert.deepEqual(actions, {
       buttons: ['열기'],
-      open: { border: 'rgb(198, 227, 213)', width: '1px', radius: '7px', w: 80, h: 28, font: '12px', color: 'rgb(24, 91, 72)' },
+      open: { border: open_border, width: '1px', radius: '999px', w: 80, h: 32, font: '12px', color: 'rgb(28, 33, 31)' },
       cell_w: 80, head_w: 80,
-    }, '작업 칸 = ‘열기’ 폭(5rem), CoA 값: 옅은 테두리 #c6e3d5, 28px');
+    }, '작업 칸과 ‘열기’ 폭은 5rem, 버튼 높이는 32px');
     // 키보드 초점: 정렬 다음 Tab → 첫 행 ‘열기’ → 둘째 행 ‘열기’. 보이는 글자 상자에 2px 선명한 초점 테두리 한 겹
     await b.evaluate(`${H} control('sort').focus(); return 1;`);
     const rings: Record<string, string>[] = [];

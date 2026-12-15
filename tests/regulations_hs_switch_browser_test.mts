@@ -39,20 +39,39 @@ async function check_buttons(b: Browser, label: string, active: 'ai' | 'all' | n
   const state = await b.evaluate(`
     const buttons = [...document.querySelectorAll('[data-hs-view]')];
     const group = buttons[0].closest('aside');
+    await document.fonts.ready;
     const rects = buttons.map(button => button.getBoundingClientRect());
+    const single_line = buttons.every(button => {
+      const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (!text) return false;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return range.getClientRects().length === 1;
+    });
     return {
       one_panel: document.querySelectorAll('[data-sg-hs-panel]').length === 1
         && document.querySelector('${panel}').hidden === ${active === null},
       in_card: !!group && buttons.every(button => group.contains(button) && button.checkVisibility()),
       touch_height: innerWidth > 720 || rects.every(rect => rect.height >= 44),
+      single_line,
+      fits: buttons.every(button => button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight),
       side_by_side: Math.abs(rects[0].top - rects[1].top) < 1 && rects[0].right < rects[1].left,
       controls: buttons.map(button => button.getAttribute('aria-controls')),
       names: buttons.map(button => button.textContent.replace(/[▲▼]/g, '').trim()),
       expanded: buttons.filter(button => button.getAttribute('aria-expanded') === 'true').map(button => button.dataset.hsView)
     };`);
-  assert.deepEqual(state, { one_panel: true, in_card: true, side_by_side: true, touch_height: true, controls: ['sg_hs_list', 'sg_hs_list'],
+  assert.deepEqual(state, { one_panel: true, in_card: true, side_by_side: true, touch_height: true, single_line: true, fits: true, controls: ['sg_hs_list', 'sg_hs_list'],
     names: ['전체 후보 보기', '✨ ' + label], expanded: active ? [active] : [] });
 }
+
+// 패널이 열릴 때의 자동 스크롤과 무관하게 안내 상자 안에서 두 버튼의 자리가 유지되는지 본다.
+const button_layout = (b: Browser) => b.evaluate(`
+  await document.fonts.ready;
+  return [...document.querySelectorAll('[data-hs-view]')].map(button => {
+    const card = button.closest('aside').getBoundingClientRect();
+    const rect = button.getBoundingClientRect();
+    return [rect.left - card.left, rect.top - card.top, rect.width, rect.height].map(Math.round);
+  });`);
 
 async function click(b: Browser, selector: string) {
   await b.until(`document.querySelector('${selector}')?.checkVisibility() && !document.querySelector('${selector}').disabled`, 5000);
@@ -145,14 +164,17 @@ for (const [width, country, port] of [[1280, 'sg', 9691], [1280, 'fr', 9692], [3
     try {
       await open(b, country, width);
       await capture(b, country + '-' + width + '-before', 'aside:has([data-hs-view])');
+      const initial = await button_layout(b);
       await view(b, ai);
       await check_buttons(b, 'AI 분석 중…', 'ai');
+      assert.deepEqual(await button_layout(b), initial, '분석 중 버튼 위치와 크기 유지');
       await click(b, ai);
       await b.until(`document.querySelector('${panel}').hidden`);
       const list = codes(country === 'sg' ? 10 : 5);
       await resolve_ai(b, list, 1);
       await b.until(`document.querySelector('${ai}').textContent.includes('AI 추천 결과')`);
       await check_buttons(b, 'AI 추천 결과', null);
+      assert.deepEqual(await button_layout(b), initial, '분석 후 버튼 위치와 크기 유지');
       await view(b, ai);
       await check_rows(b, 'ai', list.slice(0, 1), [], false);
       await check_buttons(b, 'AI 추천 결과', 'ai');
