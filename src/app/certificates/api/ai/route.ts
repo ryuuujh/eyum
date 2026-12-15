@@ -8,6 +8,7 @@
 //   action=gloss     texts(JSON 문자열 배열) → { korean } (번역문의 한국어 뜻, 같은 순서. 번역본 [한국어 뜻 표시]를 켤 때만)
 // 담당자가 [AI 번역]을 누를 때만 호출한다. 화면에서 [취소]하면 요청이 끊기고 OpenAI 호출도 함께 멈춘다. 원문 내용은 서버 기록에 남기지 않는다.
 import { NextResponse } from "next/server";
+import { db, request_access_token } from "@/features/products/data";
 import { AiUnavailableError, ai_model, ai_status, detect_language_ai, gloss_korean, gloss_limits, ocr_document, translate_document } from "../../../../features/certificates/coa_ai_server";
 import { ai_readable_mimes, check_file, mime_for } from "../../../../features/certificates/coa_files";
 import { is_known_language } from "../../../../features/certificates/coa_languages";
@@ -15,11 +16,42 @@ import { is_known_language } from "../../../../features/certificates/coa_languag
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export function GET() {
-  return NextResponse.json(ai_status());
+const headers = { "Cache-Control": "private, no-store" };
+const login_required = { status: 401, message: "로그인한 뒤 다시 시도해 주세요." };
+const auth_unavailable = { status: 503, message: "로그인 상태를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요." };
+
+// CoA 보관함과 같은 팀원 기준을 적용한다. 제품 편집 권한이나 예시 모드만으로는 AI를 사용할 수 없다.
+async function check_coa_access() {
+  const token = await request_access_token();
+  if (!token) return login_required;
+  try {
+    const client = db();
+    if (!client) return auth_unavailable;
+    const { data, error } = await client.auth.getUser(token);
+    if (error) {
+      const status = error.status;
+      return status && status >= 400 && status < 500 && status !== 408 && status !== 429
+        ? login_required : auth_unavailable;
+    }
+    if (!data.user?.id || data.user.is_anonymous) return login_required;
+    if (data.user.app_metadata?.eyum_member !== true) {
+      return { status: 403, message: "혜윰 팀원 계정으로만 CoA AI를 사용할 수 있습니다." };
+    }
+    return null;
+  } catch {
+    return auth_unavailable;
+  }
 }
 
-const fail = (message: string, status = 400) => NextResponse.json({ error: message }, { status });
+export async function GET() {
+  const denied = await check_coa_access();
+  if (denied) {
+    return NextResponse.json({ enabled: false, model: "", reason: denied.message }, { status: denied.status, headers });
+  }
+  return NextResponse.json(ai_status(), { headers });
+}
+
+const fail = (message: string, status = 400) => NextResponse.json({ error: message }, { status, headers });
 
 async function read_file(form: FormData) {
   const file = form.get("file");
@@ -33,7 +65,16 @@ async function read_file(form: FormData) {
 }
 
 export async function POST(request: Request) {
-  if (!ai_status().enabled) return fail(ai_status().reason ?? "AI를 사용할 수 없습니다.", 503);
+  // 프록시 뒤의 내부 주소가 브라우저 주소와 다를 수 있어 브라우저의 출처 판정을 우선한다.
+  const site = request.headers.get("sec-fetch-site");
+  const origin = request.headers.get("origin");
+  if (site ? site !== "same-origin" : origin && origin !== new URL(request.url).origin) {
+    return fail("허용되지 않은 출처의 요청입니다.", 403);
+  }
+  const denied = await check_coa_access();
+  if (denied) return fail(denied.message, denied.status);
+  const status = ai_status();
+  if (!status.enabled) return fail(status.reason ?? "AI를 사용할 수 없습니다.", 503);
   let form: FormData;
   try {
     form = await request.formData();
@@ -45,12 +86,12 @@ export async function POST(request: Request) {
   try {
     if (action === "detect") {
       if (!text.trim()) return fail("판단할 원문이 없습니다.");
-      return NextResponse.json({ language: await detect_language_ai(text) });
+      return NextResponse.json({ language: await detect_language_ai(text) }, { headers });
     }
     if (action === "ocr") {
       const file = await read_file(form);
       if (!file) return fail("글자를 인식할 파일이 없습니다.");
-      return NextResponse.json({ text: await ocr_document(file.bytes, file.mime) });
+      return NextResponse.json({ text: await ocr_document(file.bytes, file.mime) }, { headers });
     }
     if (action === "translate") {
       const source = String(form.get("source") ?? "unknown");
@@ -62,7 +103,7 @@ export async function POST(request: Request) {
       const file = await read_file(form);
       if (!text.trim() && !file) return fail("번역할 원문이 없습니다.");
       const { blocks, source_language } = await translate_document({ text: text.trim() || null, file, source, target }, request.signal);
-      return NextResponse.json({ blocks, model: ai_model, source_language });
+      return NextResponse.json({ blocks, model: ai_model, source_language }, { headers });
     }
     if (action === "gloss") {
       // 번역문 → 한국어 뜻 (검수 참고용). texts: 문자열 배열(JSON)
@@ -78,7 +119,7 @@ export async function POST(request: Request) {
       // 번역문의 언어 (같은 글자라도 언어마다 뜻이 다르다: 프랑스어 pain = 빵, 영어 pain = 통증)
       const lang = String(form.get("lang") ?? "");
       if (!is_known_language(lang)) return fail("번역문의 언어가 올바르지 않습니다.");
-      return NextResponse.json({ korean: await gloss_korean(list, lang, request.signal) });
+      return NextResponse.json({ korean: await gloss_korean(list, lang, request.signal) }, { headers });
     }
     return fail("알 수 없는 요청입니다.");
   } catch (error) {

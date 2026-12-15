@@ -29,8 +29,8 @@ ENV NODE_ENV=production \
     PYTHONUTF8=1
 
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
-# HS 엔진은 코드표를 팀 DB에서 읽으므로 psycopg 하나만 필요
-RUN pip install --no-cache-dir "psycopg[binary]==3.2.13" \
+# HS 엔진의 DB 연결에는 psycopg, 코드표 갱신 작업자의 엑셀 읽기에는 openpyxl이 필요하다.
+RUN pip install --no-cache-dir "psycopg[binary]==3.2.13" "openpyxl==3.1.5" \
  && useradd --create-home --uid 1001 app
 
 COPY --from=build --chown=app:app /app/package.json ./package.json
