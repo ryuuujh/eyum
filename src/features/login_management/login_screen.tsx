@@ -46,7 +46,7 @@ export function LoginFrame({ children }: { children: ReactNode }) {
 }
 
 export function LoginScreen() {
-  const { sign_in } = useAccount();
+  const { sign_in, access_denied } = useAccount();
   // 이 화면은 브라우저에서만 그려진다(서버가 그릴 때는 login_gate가 확인 중 화면을 보여 줌). 저장된 이메일은 처음 한 번 읽는다.
   const [saved_email] = useState(() => read_last_account()?.email ?? "");
   const [show_password, set_show_password] = useState(false);
@@ -108,7 +108,9 @@ export function LoginScreen() {
           </label>
           <span>비밀번호 분실 시 관리자 문의</span>
         </div>
-        {message && <p className={styles.error} role="alert">{message}</p>}
+        {(message || access_denied) && (
+          <p className={styles.error} role="alert">{message || "시연용으로 지정된 계정으로 로그인해 주세요."}</p>
+        )}
         <button className={styles.submit} type="submit" disabled={submitting}>{submitting ? "로그인 중…" : "로그인"}</button>
         <p className={styles.help}>계정이 없나요? <strong>관리자에게 요청</strong></p>
       </form>

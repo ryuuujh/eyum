@@ -14,13 +14,15 @@ ARG NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY \
     NEXT_TELEMETRY_DISABLED=1
-RUN npm run build && npm prune --omit=dev && rm -rf .next/cache node_modules/@next/swc-linux-x64-musl
+RUN test -n "$NEXT_PUBLIC_SUPABASE_URL" && test -n "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" \
+ && npm run build && npm prune --omit=dev && rm -rf .next/cache node_modules/@next/swc-linux-x64-musl
 
 # 2단계: 실행 이미지
 # 파이썬 공식 이미지 위에 1단계의 node 실행 파일만 옮겨 온다 (apt 설치 없이 파이썬·노드 둘 다 들어감)
 FROM python:3.12-slim-bookworm AS run
 WORKDIR /app
 ENV NODE_ENV=production \
+    EYUM_DEMO_USER_IDS="" \
     NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
     PORT=3000 \

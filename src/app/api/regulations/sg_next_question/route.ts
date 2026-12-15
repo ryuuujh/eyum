@@ -5,6 +5,7 @@
 //       모델이 없거나(키·모델 미설정) 시간 초과·API 오류·검증 실패면 by "default"(규칙 데이터의 기본 질문)
 //   400 형식 오류 · 401 로그인 필요 · 403 다른 출처 · 429 호출 횟수 초과 · 503 인증/규칙 조회 불가
 import { db, request_access_token } from "@/features/products/data";
+import { deployment_user_allowed } from "@/features/login_management/demo_access";
 import { is_same_origin } from "@/features/regulations/request_origin";
 import { load_sg_reference } from "@/features/regulations/sg_reference_server";
 import { parse_fact_sheet } from "@/features/regulations/sg_rule_engine";
@@ -22,7 +23,7 @@ async function session_status(token: string): Promise<200 | 401 | 503> {
       const status = error.status;
       return status && status >= 400 && status < 500 && status !== 408 && status !== 429 ? 401 : 503;
     }
-    return data.user?.id && !data.user.is_anonymous ? 200 : 401;
+    return data.user?.id && !data.user.is_anonymous && deployment_user_allowed(data.user.id) ? 200 : 401;
   } catch {
     return 503;
   }
