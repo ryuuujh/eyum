@@ -2557,3 +2557,11 @@
 - `src/features/certificates/feature_spec.md`와 `tests/coa_ai_access_test.mts`에 권한과 실패·성공 조건을 반영했다. 로그인 설정이 없는 환경에서도 AI는 열리지 않는다. 기존 글자 추출 기능, AI 모델과 프롬프트, 외부 전송 승인 기준은 유지했다.
 - `Dockerfile`에 코드표 갱신 시 필요한 openpyxl 3.1.5를 추가했다. 실제 계정·문서 없이 격리한 이미지에서 확인했다. npm 점검에서 함께 발견한 기존 엑셀 패키지 경고는 버전 변경에 따른 호환성 검토가 필요해 이번 변경에서 제외했다.
 - 검증 후 담당자가 이번 변경 6개 파일의 커밋과 푸시도 요청했다. 대상은 `feature/deployment_fixes` 한 브랜치로 한정했다.
+
+### 2026-12-15 · 배포 전 ExcelJS 하위 패키지 보안 업데이트
+
+- PR #81 병합 후 운영 의존성의 높은 등급 경고 2건을 우선 해소하고 엑셀 호환성, 전체 자동 시험, Docker 빌드와 실행을 확인해 달라는 요청을 받았다. 최신 develop(897333f)에서 `feature/security_fixes`를 분기했다.
+- `package.json`의 ExcelJS 하위 의존성에만 `unzipper` 0.12.5를 지정하고 npm으로 `package-lock.json`을 갱신했다. 기존 ExcelJS 4.4.0과 앱의 직접 의존성 버전은 유지했다. 두 경고의 원인은 같은 하위 패키지였다.
+- 첫 Docker 빌드에서 Turbopack이 앱에서 사용하지 않는 S3 모듈까지 찾다가 실패했다. `next.config.mjs`의 `serverExternalPackages`에 ExcelJS를 추가해 서버에서 설치된 패키지를 직접 불러오도록 했다. AWS SDK, 신규 환경변수, DB 변경은 없다.
+- 가상 엑셀 파일과 모의 계정으로 검증했다. 남아 있는 보통 등급 경고와 개발 도구 경고는 이번 수정 범위에서 제외했다.
+- 검증 후 담당자가 이번 변경 파일 5개의 커밋과 `feature/security_fixes` 푸시, develop 대상 PR 제목과 본문 작성을 요청했다. PR 등록과 병합, 공개 배포는 이번 요청 범위에 포함하지 않았다.

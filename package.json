@@ -25,6 +25,11 @@
     "unpdf": "2.1.0",
     "zod": "4.6.7"
   },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5"
+    }
+  },
   "devDependencies": {
     "@types/node": "24.10.1",
     "@types/react": "19.2.2",
