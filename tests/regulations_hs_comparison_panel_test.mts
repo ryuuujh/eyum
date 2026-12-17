@@ -3,8 +3,24 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComparisonRow } from "../src/features/regulations/hs_comparison.ts";
-import { ComparisonResult } from "../src/features/regulations/hs_comparison_panel.tsx";
+import { ComparisonResult, hs_comparison_error_message } from "../src/features/regulations/hs_comparison_panel.tsx";
 import { MissingCandidates } from "../src/features/regulations/hs_candidate_controls.tsx";
+
+test("HS 추천 · 403 응답 중 제품 열람이 거부된 경우에만 제품 권한을 안내한다", async () => {
+  const message = (body: object) => hs_comparison_error_message(Response.json(body, { status: 403 }));
+  const address = await message({ error: true, reason: "invalid_origin" });
+  assert.match(address, /접속 주소/);
+  assert.doesNotMatch(address, /권한/);
+  const demo = await message({ error: true, reason: "access_denied" });
+  assert.match(demo, /시연용/);
+  assert.equal(await message({ error: "access_denied" }), demo);
+  assert.match(await message({ error: true, reason: "member_required" }), /제품 열람 권한/);
+  const unknown = await message({ error: true });
+  assert.doesNotMatch(unknown, /권한|접속 주소|시연용/);
+  assert.equal(await message({ reason: "unexpected" }), unknown);
+  assert.equal(await hs_comparison_error_message(new Response("<html/>", { status: 403 })), unknown);
+  assert.match(await hs_comparison_error_message(new Response(null, { status: 401 })), /로그인/);
+});
 
 const candidate = (suffix: string, first: boolean): ComparisonRow => ({
   code: "190190" + suffix, official: "Official entry " + suffix, ingredient: null, evidence: null,
