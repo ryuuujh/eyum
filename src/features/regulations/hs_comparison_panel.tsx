@@ -104,6 +104,26 @@ export function ComparisonResult({ result, selection, remaining_open = false, on
 type Catalog = { country: "fr"; rows: FrCnRow[] }
   | { country: "sg"; view: Extract<SgHsView, { kind: "list" | "empty" }> };
 
+export async function hs_comparison_error_message(response: Response) {
+  if (response.status === 403) {
+    const body = await response.json().catch(() => null);
+    // 시연 계정 제한은 프록시에서 먼저 응답할 수도 있다.
+    switch (body?.reason ?? body?.error) {
+      case "invalid_origin": return "접속 주소를 확인할 수 없어요. 공식 배포 링크로 다시 접속해 주세요. 계속되면 관리자에게 주소 설정 확인을 요청해 주세요.";
+      case "access_denied": return "시연용으로 등록된 계정으로 다시 로그인해 주세요.";
+      case "member_required": return "이 계정은 제품을 열람할 수 없어요. 관리자에게 제품 열람 권한을 요청해 주세요.";
+      default: return "HS 코드 추천 요청이 거부됐어요. 문제가 계속되면 관리자에게 문의해 주세요.";
+    }
+  }
+  const messages: Record<number, string> = {
+    401: "로그인한 뒤 다시 시도해 주세요.",
+    404: "제품을 찾을 수 없어요. 제품 목록을 새로고침해 주세요.",
+    409: "제품의 HS 코드가 바뀌었어요. 새로고침한 뒤 다시 비교해 주세요.",
+    429: "잠시 후 다시 비교해 주세요.",
+  };
+  return messages[response.status] ?? "제품이나 품목표를 읽지 못했어요. 다시 시도해 주세요.";
+}
+
 // 두 버튼과 패널은 같은 요청을 공유한다. 보기 전환이나 접기는 요청을 취소하지 않는다.
 export function useHsComparison(key: string | null, country: string, product_code: string, hs6: string | null) {
   const [scope, set_scope] = useState(key);
@@ -136,13 +156,8 @@ export function useHsComparison(key: string | null, country: string, product_cod
         body: JSON.stringify({ country, product_code, hs6 }), signal: controller.signal,
       });
       if (!response.ok) {
-        const messages: Record<number, string> = {
-          401: "로그인한 뒤 다시 시도해 주세요.", 403: "제품 열람 권한을 확인해 주세요.",
-          404: "제품을 찾을 수 없어요. 제품 목록을 새로고침해 주세요.",
-          409: "제품의 HS 코드가 바뀌었어요. 새로고침한 뒤 다시 비교해 주세요.",
-          429: "잠시 후 다시 비교해 주세요.",
-        };
-        if (!controller.signal.aborted) set_error(messages[response.status] ?? "제품이나 품목표를 읽지 못했어요. 다시 시도해 주세요.");
+        const message = await hs_comparison_error_message(response);
+        if (!controller.signal.aborted) set_error(message);
         return;
       }
       const value: Comparison = await response.json();

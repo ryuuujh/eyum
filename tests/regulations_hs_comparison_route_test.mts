@@ -9,12 +9,21 @@ const origin = "https://dashboard.example";
 const make_request = (body: object, from = origin) => new Request(origin + "/api/regulations/hs_comparison", {
   method: "POST", headers: { origin: from, "content-type": "application/json" }, body: JSON.stringify(body),
 });
+const deployed_request = (body: object) => new Request("https://localhost:3000/api/regulations/hs_comparison", {
+  method: "POST", headers: { origin, host: new URL(origin).host, "sec-fetch-site": "same-origin", "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+async function assert_forbidden(request: Request, reason: string) {
+  const response = await POST(request);
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: true, reason });
+}
 const source_product = sample_products[0];
 const body = { country: "sg", hs6: "190190", product_code: source_product.code };
 const catalog = JSON.parse(readFileSync(new URL("../src/features/regulations/data/fr_cn_2026_en.json", import.meta.url), "utf8"));
 
 test("비교 POST · 잘못된 출처·HS·국가와 비로그인 요청은 제품 조회 전에 거부", async () => {
-  assert.equal((await POST(make_request(body, "https://different.example"))).status, 403);
+  await assert_forbidden(make_request(body, "https://different.example"), "invalid_origin");
   assert.equal((await POST(make_request({ ...body, hs6: "0000" }))).status, 400);
   assert.equal((await POST(make_request({ ...body, country: "unknown" }))).status, 400);
   assert.equal((await POST(make_request(body))).status, 401);
@@ -22,7 +31,10 @@ test("비교 POST · 잘못된 출처·HS·국가와 비로그인 요청은 제�
 
 test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실제 SDK에 전달하고 비팀원·변경된 HS는 차단", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-11T03:00:00Z") });
+  const owner = "11111111-1111-4111-8111-111111111111", staff = "22222222-2222-4222-8222-222222222222";
+  let user_id = owner;
   const defaults = { NEXT_PUBLIC_SUPABASE_URL: "https://db.example", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "example-public",
+    EYUM_DEMO_USER_IDS: [owner, staff].join(","), EYUM_PUBLIC_ORIGIN: origin, PORT: "3000",
     PRODUCT_WRITE_SERVICE_KEY: "example-server", OPENAI_API_KEY: "example-model", OPENAI_MODEL: "example", OPENAI_BASE_URL: "https://model.example/v1" };
   const previous = { ...process.env };
   for (const [key, value] of Object.entries(defaults)) process.env[key] = value;
@@ -60,7 +72,8 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
     }
     assert.equal(url.origin, defaults.NEXT_PUBLIC_SUPABASE_URL);
     assert.equal(req.method, "GET");
-    if (url.pathname === "/auth/v1/user") return Response.json({ id: "user", aud: "authenticated", created_at: "", app_metadata: { eyum_member: team_member } });
+    if (url.pathname === "/auth/v1/user") return Response.json({ id: user_id, aud: "authenticated", created_at: "",
+      app_metadata: { eyum_member: team_member, product_writer: user_id === owner } });
     const table = url.pathname.replace("/rest/v1/", "");
     if (table === "products") return Response.json([{ ...source_product, name_en: pasta ? null : prepared_meal ? "CUP-TOTTEOK" : "Malt extract",
       food_type_kr: pasta ? "건조 파스타" : prepared_meal ? "즉석조리식품" : null }]);
@@ -89,7 +102,8 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
   });
 
   for (const country of ["sg", "fr"]) {
-    const result = await POST(make_request({ ...body, country, fields: { item_name_en: "forged" }, rows: [{ code: "00000000" }] }));
+    user_id = country === "sg" ? owner : staff;
+    const result = await POST(deployed_request({ ...body, country, fields: { item_name_en: "forged" }, rows: [{ code: "00000000" }] }));
     assert.equal(result.status, 200);
     const value = await result.json();
     assert.equal(value.unavailable, false);
@@ -122,7 +136,10 @@ test("팀원 POST · 두 나라 공식 자료와 확인된 제품 필드만 실�
   assert.deepEqual(result.rows.filter(r => r.first_reason).map(r => r.code), ["19023010"]);
   assert.deepEqual(result.rows[0].conditions.map(c => c.quote), ["Dried", "excl. stuffed"]);
   assert.ok(!JSON.stringify(seen).includes("무시할 값"));
+  user_id = "33333333-3333-4333-8333-333333333333";
+  await assert_forbidden(deployed_request(body), "access_denied");
+  user_id = staff;
   team_member = false;
-  assert.equal((await POST(make_request(body))).status, 403);
+  await assert_forbidden(deployed_request(body), "member_required");
   assert.equal(seen.length, 4);
 });

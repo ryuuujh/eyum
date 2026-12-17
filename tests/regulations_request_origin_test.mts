@@ -1,4 +1,4 @@
-// AI 문구 라우트의 같은 출처 판별(request_origin.ts). 외부 호출 없음.
+// HS 추천·싱가포르 질문 라우트의 같은 출처 판별(request_origin.ts). 외부 호출 없음.
 // node --import ./tests/ts_resolve_hook.mjs --test tests/regulations_request_origin_test.mts
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -38,7 +38,7 @@ test('거부: Origin 누락·다른 출처·교차 출처(localhost → 127.0.0.
   for (const [name, headers] of cases) assert.equal(is_same_origin(req(headers)), false, name);
 });
 
-// 재검토 보완: 주소 불일치 예외는 localhost ↔ 127.0.0.1 로컬 호환에만 쓴다.
+// 공개 주소를 설정하지 않으면 localhost ↔ 127.0.0.1 로컬 호환만 허용한다.
 test('로컬 호환 예외의 범위: 일반 운영 호스트 불일치·요청 URL 포트 불일치·다른 로컬 이름은 거부', () => {
   const same = { 'sec-fetch-site': 'same-origin' };
   // 기존 두 로컬 주소의 정상 동작 유지(request.url은 Next가 만든 localhost:3107)
@@ -64,4 +64,42 @@ test('로컬 호환 예외의 범위: 일반 운영 호스트 불일치·요청 
     ['Host 없음', { ...same, origin: 'http://127.0.0.1:3107' }, local_url],
   ];
   for (const [name, headers, url] of rejected) assert.equal(is_same_origin(req(headers, url)), false, name);
+});
+
+test('배포 프록시 · 등록한 HTTPS 주소에서 Next 실행 주소로 전달된 같은 출처 요청만 허용', t => {
+  for (const key of ['EYUM_PUBLIC_ORIGIN', 'PORT']) {
+    const previous = process.env[key];
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const origin = 'https://dashboard.example';
+  const host = 'dashboard.example';
+  const browser = { origin, host, 'sec-fetch-site': 'same-origin' };
+  const internal = 'https://localhost:3000/api/regulations/hs_comparison';
+  process.env.PORT = '3000';
+  delete process.env.EYUM_PUBLIC_ORIGIN;
+  assert.equal(is_same_origin(req(browser, internal)), false);
+  for (const invalid of ['', '*', 'https://*.example', origin + '/path', origin + '?q=1', origin + ',https://other.example']) {
+    process.env.EYUM_PUBLIC_ORIGIN = invalid;
+    assert.equal(is_same_origin(req(browser, internal)), false, invalid);
+  }
+  process.env.EYUM_PUBLIC_ORIGIN = 'http://' + host;
+  assert.equal(is_same_origin(req({ ...browser, origin: 'http://' + host }, internal)), false);
+  process.env.EYUM_PUBLIC_ORIGIN = origin + '/';
+  assert.equal(is_same_origin(req(browser, internal)), true);
+  assert.equal(is_same_origin(req(browser, 'http://0.0.0.0:3000/api/regulations/sg_next_question')), true);
+  const rejected: Record<string, string>[] = [
+    { ...browser, origin: 'https://other.example', host: 'other.example' },
+    { ...browser, host: 'internal.example', 'x-forwarded-host': host },
+    { ...browser, origin: origin + ':8443', host: host + ':8443' },
+    { origin, 'sec-fetch-site': 'same-origin', 'x-forwarded-host': host },
+    { origin, host },
+    { ...browser, 'sec-fetch-site': 'same-site' },
+    { ...browser, 'sec-fetch-site': 'cross-site' },
+  ];
+  for (const headers of rejected) assert.equal(is_same_origin(req(headers, internal)), false);
+  assert.equal(is_same_origin(req(browser, 'https://internal.example:3000/')), false);
+  assert.equal(is_same_origin(req(browser, local_url)), false);
+  process.env.PORT = '3107';
+  assert.equal(is_same_origin(req(browser, local_url)), true);
+  assert.equal(is_same_origin(req(browser, internal)), false);
 });
