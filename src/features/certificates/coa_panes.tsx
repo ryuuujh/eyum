@@ -1636,6 +1636,9 @@ const is_value = (issue: VerifyIssue) => issue.kind !== "empty" && issue.kind !=
 /** 주황 '직접 확인 — 다르게 읽힘' 한 줄의 이유 이름 */
 const soft_why = "다르게 읽힘";
 /** 칸의 soft 경고를 보여 줄 글로 ('양성 → 음성', '다른 시험 줄에 붙은 결과') */
+/** 칸 수가 원본과 다른 행의 주황 '직접 확인' 제목 (2026-12-15) */
+const column_unsure_title = "칸 수가 원본과 다름 — 값이 다른 열로 밀렸는지 확인";
+const column_why = "칸 수가 원본과 다름";
 const soft_lines = (issues: VerifyIssue[]) => issues.filter((issue) => issue.soft).flatMap((issue) => (issue.fixes?.length ? issue.fixes : [issue.message]));
 /** 칸의 값 경고가 모두 내가 고쳐서 생긴 것인지 (하나라도 AI가 처음부터 틀린 값이면 그 칸은 빨강) */
 const mine_cell = (issues: VerifyIssue[]) => {
@@ -1873,7 +1876,8 @@ function IssueNotes({
     ...empty_issues.map(() => (empty_unread ? { text: "원본을 보고 값 채우기", why: "AI가 못 읽음" } : { text: "번역을 적어 넣기", why: "빈 칸" })),
     ...unclear_issues.map(() => ({ text: with_unclear && fixes.diff.length ? `채울 값 ${fixes.diff.join(", ")}` : "원본을 보고 값 채우기", why: "AI가 못 읽음" })),
     // 시험명·부정 표현·판정 여럿은 할 일이 같아 '판정' 하나로 보인다 (2026-12-09 담당자 요청: 이유마다 이름·안내가 달라 읽을 것이 많았음)
-    ...pair_checks.map(() => ({ text: "판정이 원문과 같은지", why: "판정" })),
+    // 칸 수가 원본과 다른 행(PDF 원본, 2026-12-15): 판정이 아니라 값이 제 열에 있는지 본다
+    ...pair_checks.map((issue) => (issue.key === file_column_key ? { text: issue.message, why: column_why } : { text: "판정이 원문과 같은지", why: "판정" })),
     // 판정 낱말·낱말 비교 표현이 원문과 다르게 읽힘: 프로그램이 읽은 차이('양성 → 음성')를 그대로 보여 준다
     ...soft_lines(issues).map((text) => ({ text, why: soft_why })),
   ];
@@ -2024,6 +2028,16 @@ function IssueNotes({
                         <p>
                           <b>원본 보고 값 입력</b>
                           <span>AI가 원문의 이 부분을 읽지 못해 [원문 확인 필요]로 남긴 자리</span>
+                        </p>
+                      )}
+                      {/* 칸 수가 원본과 다른 행 (2026-12-15): 어느 값이 어느 칸으로 밀렸는지 */}
+                      {group.fixes.some((fix) => fix.why === column_why) && (
+                        <p>
+                          <b>값이 원본과 같은 열에 있는지 확인</b>
+                          {group.fixes.filter((fix) => fix.why === column_why).map((fix) => (
+                            <span key={fix.text}>{fix.text}</span>
+                          ))}
+                          <span>이 행만 원본과 칸 수가 다름 · 칸이 밀렸으면 빈 칸을 지우거나 값을 제 칸으로 옮기기</span>
                         </p>
                       )}
                       {group.fixes.some((fix) => fix.why === "빈 칸") && (
@@ -2620,6 +2634,7 @@ function SourceCheckLine({
   const fixed_at = [...all_items.flatMap((item) => (item.at ? [item.at] : [])), ...mine_rows.map((row) => row.at)];
   const covered = (at: string | null) => at !== null && fixed_at.some((fixed) => fixed === at || fixed.startsWith(`${at}:`) || at.startsWith(`${fixed}:`));
   const column_rest = check.column_mismatch.filter((item) => !covered(item.at ?? locate(blocks, "", "target", item.target)));
+  const column_unsure_rest = check.column_unsure.filter((item) => !covered(item.at ?? locate(blocks, "", "target", item.target)));
   // 낱말 목록으로 읽은 것이 원문과 다름(판정 낱말·낱말 비교 표현·시험명과 결과의 짝): 주황 한 구역. 칸에 붙은 것은 칸 표시(checks)에서,
   // 칸을 짚지 못한 것만 원본 대조 결과에서 가져온다 (2026-12-09 담당자 요청: 빨강은 글자가 다른 것만)
   const soft_cells = [...checks.entries()].filter(([, issues]) => issues.some((issue) => issue.soft)).map(([at, issues]) => ({ at: at as string | null, line: text_at(blocks, at, "source"), lines: soft_lines(issues) }));
@@ -2793,7 +2808,7 @@ function SourceCheckLine({
     .filter((group) => group.items.length > 0);
   const empty = empty_cells.length;
   const cleared = cleared_cells.filter((cell) => !split.places.includes(cell.at));
-  const amber = unverified + manual + unread + cleared.length + empty + word_total + mine_total + soft_total;
+  const amber = unverified + manual + unread + cleared.length + empty + word_total + mine_total + soft_total + column_unsure_rest.length;
   // AI가 못 읽은 곳 한 줄 = 한 칸: [어디] [채울 값(원본 대조의 빠진 값), 없으면 원본을 보고 적기] [바로 가기]
   const unread_rows = rows(
     split.places.map((at) => {
@@ -2904,6 +2919,12 @@ function SourceCheckLine({
             </span>
           ))}
           {mine_group}
+          {column_unsure_rest.length > 0 && (
+            <span className={styles.source_amber}>
+              <b>{column_unsure_title}</b>
+              {pair_rows(column_unsure_rest)}
+            </span>
+          )}
           {unverified > 0 && (
             <span className={styles.source_amber}>
               <b>시험명 — 결과로 옮기지 않았는지 확인</b>
@@ -3132,6 +3153,12 @@ export function TranslationPane({
     ]);
     const my_soft = (at: string) => !first_soft.has(at) && (out.get(at) ?? []).some((issue) => issue.kind === "edited") && text_at(blocks, at, "target") !== text_at(first_blocks, at, "target");
     for (const [at, issues] of out) if (issues.some((issue) => issue.soft) && my_soft(at)) out.set(at, issues.filter((issue) => !issue.soft));
+    // 칸 수가 원본과 다른 행(주황): 그 칸의 '직접 확인'으로 붙인다. [이 경고 무시]하면 file_column_key가 칸에 적혀 원본 대조에서도 빠진다
+    for (const item of source_check.column_unsure) {
+      if (!item.at) continue;
+      const list = out.get(item.at) ?? [];
+      if (!list.some((issue) => issue.key === file_column_key)) out.set(item.at, [...list, { kind: "pair_check", message: item.target, key: file_column_key }]);
+    }
     for (const item of source_check.result_unverified) {
       if (!item.at || ignored_at(blocks, item.at).includes(top_pair_key)) continue;
       const list = out.get(item.at) ?? [];
@@ -3230,7 +3257,7 @@ export function TranslationPane({
         ...issues.filter((issue) => issue.kind === "unclear").map(() => "AI가 못 읽음 — 원본을 보고 값 채우기"),
         ...issues
           .filter((issue) => issue.kind === "pair_check")
-          .map(() => "판정 확인 — 원문과 같은지 읽어 보기"),
+          .map((issue) => (issue.key === file_column_key ? column_unsure_title : "판정 확인 — 원문과 같은지 읽어 보기")),
         ...(empty ? [source.includes(unclear_mark) ? "AI가 못 읽음 — 원본을 보고 값 채우기" : "번역을 적어 넣기"] : []),
       ];
       const cleared = issues.some((issue) => issue.key === "unclear_cleared");

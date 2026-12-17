@@ -138,3 +138,15 @@ test("PDF: 합친 칸·열 넓이·선 모양·글자 크기·줄 정렬", () =>
   assert.match(html, /<th rowspan="2">Test item<\/th><th colspan="2">Result<\/th><\/tr><tr><th>Value<\/th><th>Unit<\/th>/);
   assert.match(html, /<table class="lines_outer">/);
 });
+
+test("글자 크기: 쪽마다 되풀이되는 작은 각주는 본문 기준을 빼앗지 않는다", () => {
+  const notes = ["note 1", "note 2", "note 3", "note 4", "note 5"];
+  const scale = original_font_scale([
+    ...["a", "b", "c", "d", "e", "f", "g"].map((source) => ({ kind: "paragraph", font_pt: 11, source })),
+    // 두 쪽에 같은 각주 5줄씩: 10줄이지만 서로 다른 줄은 5줄
+    ...notes.map((source) => ({ kind: "paragraph", font_pt: 4.5, source })),
+    ...notes.map((source) => ({ kind: "paragraph", font_pt: 4.5, source: ` ${source.toUpperCase()} ` })),
+  ]);
+  assert.equal(scale.body, 11);
+  assert.equal(scale.scaled(11), 9.5);
+});

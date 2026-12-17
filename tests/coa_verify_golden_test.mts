@@ -380,3 +380,18 @@ test("불검출 기호(N.D.)는 대조하지 않는다: 빠지거나 낱말로 �
   assert.ok(kinds("LOD 0.01 mg/kg", "LOD 0.1 mg/kg").includes("number"));
   assert.ok(kinds("Lead 0.5 mg/kg", "Lead ND").includes("number"));
 });
+
+// 2026-12-15 바탕화면 성적서 74개 가상 시험에서 놓친 것
+test("비교 낱말이 같은 줄에 있어도 원문 기호가 바뀌거나 빠지면 빨강, 띄어 쓰는 산가 단위도 단위로 읽는다", () => {
+  const kinds = (source: string, target: string) => verify_pair(source, target).map((issue) => `${issue.kind}:${issue.soft ? "soft" : "hard"}`);
+  assert.deepEqual(kinds('"< 10 CFU/g"은 결과가 정량한계 미만임을 의미합니다.', '"> 10 CFU/g"은 결과가 정량한계 미만임을 의미합니다.'), ["comparator:hard"]);
+  assert.deepEqual(kinds("납 기준 '≤ 0.3 mg/kg' 이하", "납 기준 '0.3 mg/kg' 이하"), ["comparator:hard"]);
+  // 같은 줄 그대로면 통과, 기호를 낱말로 옮긴 것은 전처럼 낱말 대조에 맡김
+  assert.deepEqual(kinds('"< 10 CFU/g"은 정량한계 미만임을 의미합니다.', '"< 10 CFU/g" means below the limit of quantification.'), []);
+  assert.deepEqual(kinds("≤ 5 mg/kg", "5 mg/kg 이하"), []);
+  // 산가·과산화물가 단위
+  assert.deepEqual(kinds("mg KOH/g", "g KOH/g"), ["unit:hard"]);
+  assert.deepEqual(kinds("Acid value 1.2 mg KOH/g", "Indice d'acide 1.2 mg KOH/g"), []);
+  assert.deepEqual(kinds("Acid value 1.2 mg KOH/g", "Indice d'acide 1.2 mgKOH/g"), []);
+  assert.deepEqual(kinds("Peroxide value 3 meq/kg", "Indice de peroxyde 3 mmol/kg"), ["unit:hard"]);
+});

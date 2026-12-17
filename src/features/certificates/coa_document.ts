@@ -429,12 +429,20 @@ export const scale_to_body = (pt: number, body: number) => Math.min(30, Math.max
 /** 그 줄 종류의 기본 크기(pt) — 번역문에서 font_pt가 없을 때 찍히는 크기 (PDF·편집 화면 기준) */
 export const usual_pt = (kind: DocBlock["kind"], plain = false) => (kind === "title" ? 15 : kind === "heading" ? 11.5 : kind === "table" && plain ? 10.5 : body_pt);
 
-export function original_font_scale(items: readonly { kind: string; font_pt: number }[]) {
+export function original_font_scale(items: readonly { kind: string; font_pt: number; source?: string }[]) {
   const usable = (pt: number) => Number.isFinite(pt) && pt >= 4 && pt <= 48;
   const counts = new Map<number, number>();
+  // 쪽마다 되풀이되는 같은 줄(머리말·각주)은 한 번만 센다 (2026-12-15 — 작은 각주 5줄을 두 언어로 쪽마다 찍은 스캔 성적서에서
+  // 각주 20줄이 본문 줄보다 많아 각주 크기가 본문으로 잡혀, 번역문 본문이 원본 비율보다 약 2.4배 크게 나왔음)
+  const seen = new Set<string>();
   for (const item of items) {
     if ((item.kind === "paragraph" || item.kind === "bullet") && usable(item.font_pt)) {
       const pt = Math.round(item.font_pt * 2) / 2;
+      const text = item.source?.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+      if (text) {
+        if (seen.has(`${pt}|${text}`)) continue;
+        seen.add(`${pt}|${text}`);
+      }
       counts.set(pt, (counts.get(pt) ?? 0) + 1);
     }
   }
@@ -843,12 +851,12 @@ const postfix_word_re = new RegExp(`(?<!\\p{L})(${latin_postfix})(?!(?![\\p{Scri
 const detection_re = /\b(?:N\.D\.|N\.D|ND|n\.d\.|LOD|LOQ|MDL|LOR)(?![A-Za-z])/g;
 // 단위는 홀로 쓰인 것만 (앞뒤에 다른 글자가 붙으면 낱말의 일부: écologique의 log, mppm 등은 단위가 아님)
 // 단, 뒤에 붙은 한글은 조사로 보고 단위로 센다 (25 g에서, 10 °C의, 5 %를). 한자·가나도 낱말 띄어쓰기가 없어 그대로 붙으므로 같다 (0.2mg/kg以下, 25g中)
-// 복합 단위(mg/kg 등)를 먼저 보고, 숫자 바로 뒤의 단순 단위(25 g, 25 mg, 5 mL, 100 IU)도 단위로 본다 (25 g ≠ 25 mg)
+// 복합 단위(mg/kg 등, 띄어 쓰는 산가 단위 mg KOH/g·과산화물가 meq/kg 포함 — 2026-12-15)를 먼저 보고, 숫자 바로 뒤의 단순 단위(25 g, 25 mg, 5 mL, 100 IU)도 단위로 본다 (25 g ≠ 25 mg)
 const unit_re =
-  /(?<!\p{L})(?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!(?![\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{L})|(?<=\d\s?)(?:mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal)(?![\d/]|(?![\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{L})/gu;
+  /(?<!\p{L})(?:(?:mg|[µμu]g|g)\s?(?:KOH|NaOH)\/g|m(?:eq|Eq|mol)\/kg|[µμu]g\/(?:kg|g|L|mL|100\s?g)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?)(?!(?![\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{L})|(?<=\d\s?)(?:mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal)(?![\d/]|(?![\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])\p{L})/gu;
 // 칸 하나가 통째로 단위인 경우 (표의 단위 열). 줄 처음·탭 뒤에서 시작해 탭·줄 끝에서 끝나야 한다
 const unit_cell_re =
-  /(?<=^|\t)[ ]*((?:[µμu]g\/(?:kg|g|L|mL)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|\/\s?\d+\s?(?:g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?|mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal))[ ]*(?=\t|$)/gmu;
+  /(?<=^|\t)[ ]*((?:(?:mg|[µμu]g|g)\s?(?:KOH|NaOH)\/g|m(?:eq|Eq|mol)\/kg|[µμu]g\/(?:kg|g|L|mL|100\s?g)|mg\/(?:kg|g|L|mL|100\s?g)|g\/(?:100\s?g|100\s?mL|kg|L)|CFU\/(?:g|mL)|cfu\/(?:g|mL)|MPN\/(?:g|100\s?g|mL)|\/\s?\d+\s?(?:g|mL)|ppm|ppb|kcal|kJ|°C|℃|%|log(?:10)?|mg|[µμu]g|ng|kg|g|mL|ml|[µμ]L|L|IU|mmol|mol|cal))[ ]*(?=\t|$)/gmu;
 const code_re = /\b(?=[A-Za-z0-9-]*\d)(?=[A-Za-z0-9-]*[A-Za-z])[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b/g;
 
 type TokenKind = "number" | "comparator" | "detection" | "unit" | "code" | "date" | "result";
@@ -1579,8 +1587,43 @@ function comparator_bind_fixes(source: string, target: string) {
 const is_nd = (token: Token) => token.kind === "detection";
 
 /** 원문 한 조각과 번역문 한 조각의 수치·단위·기호·LOT·판정이 같은지 */
+/**
+ * 한 줄에 두 언어로 이어 쓴 원문을 한 번만 옮긴 번역이면, 대조할 원문으로 뒤 토막(앞 토막의 줄 번호 포함)을 돌려준다
+ * (2026-12-15 담당자 화면 — '… ISO/IEC 17025/ Method is accredited … ISO/IEC 17025.'은 원문에 17025가 두 번, 번역에 한 번이라 '(빠짐) → 17025',
+ * 'Điểm tiếp nhận yêu cầu 1/ Service Office 1: 주소'는 '(빠짐) → 1'). '/ '·' /'(또는 '1/Service'처럼 숫자 뒤 붙은 '/')로 나눈 두 토막이 모두 글이 있는 문장이고, 앞 토막의 값(숫자·단위·코드 등)이
+ * 모두 뒤 토막에도 있으며, 번역의 값이 뒤 토막과 똑같을 때만. 원문 전체와 번역의 값이 이미 같으면 그대로 둔다
+ */
+function twin_line_half(source: string, target: string): string | null {
+  if (source.includes("\n")) return null;
+  // 줄 앞 번호('4.'·'(*)')는 앞 토막에만 있으므로 빼고 센다
+  const lead = /^\s*(?:\(?\d{1,2}[.)]\s*)?(?:\(\*\)\s*)?/u;
+  const values = (text: string) => ordered_tokens(text.replace(lead, "")).filter((token) => !is_nd(token)).map((token) => `${token.kind}:${token.value}`).sort();
+  const whole = values(target).join("|");
+  if (!whole || whole === values(source).join("|")) return null;
+  // AI가 원문을 옮겨 적으며 '/'를 마침표로 바꾼 줄('… 17025. Method …', 2026-12-15 담당자 화면)도 나눈다 — 다만 마침표로 나눌 때는
+  // 두 토막의 글자 체계가 달라야 한다(부호 붙은 로마자 ↔ 로마자 등). 같은 언어의 두 문장은 병기가 아니다
+  for (const match of source.matchAll(/\s*\/\s+|\s+\/\s*|(?<=\p{N})\/(?=\p{Lu}\p{Ll})|(?<=[\p{L}\p{N})])\.\s+(?=\p{Lu}\p{Ll})/gu)) {
+    const a = source.slice(0, match.index).trim();
+    const b = source.slice(match.index + match[0].length).trim();
+    if (match[0].trim() === "." && letter_kinds(a.replace(lead, "")) === letter_kinds(b)) continue;
+    // 두 토막 모두 글(낱말)이 있는 문장일 때만 ('5 / 5' 같은 값 나눔은 아님)
+    if (!/\p{L}{2}/u.test(a.replace(lead, "")) || !/\p{L}{2}/u.test(b) || values(b).join("|") !== whole) continue;
+    const rest = [...values(b)];
+    const inside = values(a).every((value) => {
+      const at = rest.indexOf(value);
+      if (at < 0) return false;
+      rest.splice(at, 1);
+      return true;
+    });
+    if (inside) return `${a.match(lead)?.[0] ?? ""}${b}`;
+  }
+  return null;
+}
+
 export function verify_pair(source: string, target: string, ignored: string[] = []): VerifyIssue[] {
   if (!source.trim()) return [];
+  const half = twin_line_half(source, target);
+  if (half) return verify_pair(half, target, ignored);
   // 빈 번역은 [이 경고 무시]로 숨길 수 있다 (원래 비워 두는 칸, 2026-12-08)
   if (!target.trim()) return ignored.includes("empty") ? [] : [{ kind: "empty", message: "번역 미입력", key: "empty" }];
   const issues: VerifyIssue[] = [];
@@ -1619,6 +1662,28 @@ export function verify_pair(source: string, target: string, ignored: string[] = 
     const shown = soft && kind === "comparator" ? fixes.filter(reversed_comparator) : fixes;
     if (!shown.length) continue;
     issues.push({ kind, message: `원문과 다름 — ${shown.join(", ")}`, key: `${kind}:${missing.join(",")}|${extra.join(",")}`, missing, extra, fixes: shown, ...(soft ? { soft: true } : {}) });
+  }
+  // 원문에 쓰인 비교 기호 글자가 번역에서 빠졌거나 다른 기호로 바뀜 (2026-12-15 — 같은 줄에 '미만'·'이하' 같은 비교 낱말이 함께 있으면
+  // 위 대조가 낱말 기준(주황)으로 보아, 꺼져 있는 주황과 함께 숨겨져 '< 10'이 '> 10'이 되어도 알리지 않았음). 기호는 번역하지 않고 그대로
+  // 옮기는 것이므로 낱말과 상관없이 빨강. 번역에만 더 있는 기호는 낱말을 기호로 옮긴 것일 수 있어 여기서는 보지 않는다
+  if (!issues.some((issue) => issue.kind === "comparator" && !issue.soft)) {
+    const one = (ch: string) => ({ "≦": "≤", "≧": "≥", "＜": "<", "＞": ">" })[ch] ?? ch;
+    const count = (text: string) => {
+      const out = new Map<string, number>();
+      for (const ch of text.match(/[<>≤≥≦≧±＜＞]/gu) ?? []) out.set(one(ch), (out.get(one(ch)) ?? 0) + 1);
+      return out;
+    };
+    const s_count = count(source);
+    const t_count = count(target);
+    const surplus = [...t_count].flatMap(([ch, n]) => Array.from({ length: Math.max(0, n - (s_count.get(ch) ?? 0)) }, () => ch));
+    const lost = [...s_count].flatMap(([ch, n]) => Array.from({ length: Math.max(0, n - (t_count.get(ch) ?? 0)) }, () => ch));
+    // 번역에 비교 낱말이 원문보다 많으면 빠진 기호를 낱말로 옮긴 것일 수 있다('≤ 5 mg/kg' → '5 mg/kg 이하') — 위 낱말 대조에 맡긴다
+    const words = (text: string) => (text.match(new RegExp(postfix_word_re.source, postfix_word_re.flags)) ?? []).length + (text.match(new RegExp(prefix_word_re.source, prefix_word_re.flags)) ?? []).length;
+    if (lost.length && words(target) <= words(source)) {
+      const fixes = lost.map((ch, i) => `${surplus[i] ?? "(빠짐)"} → ${ch}`);
+      for (let i = issues.length - 1; i >= 0; i--) if (issues[i]!.kind === "comparator") issues.splice(i, 1);
+      issues.push({ kind: "comparator", message: `원문과 다름 — ${fixes.join(", ")}`, key: `comparator_symbol:${lost.join(",")}|${surplus.slice(0, lost.length).join(",")}`, missing: lost, extra: surplus.slice(0, lost.length), fixes });
+    }
   }
   // 판정 개수가 같아도 시험끼리 판정이 서로 바뀌었는지 (살모넬라 음성·리스테리아 양성 → 살모넬라 양성·리스테리아 음성).
   // 개수가 달라 이미 경고했으면 더하지 않는다
@@ -2162,7 +2227,7 @@ function check_pairs(source_text: string, blocks: DocBlock[], strict_columns: bo
     unverified.push(issue);
   }
   const column_check = check_columns(source_text, blocks, strict_columns);
-  return { mismatch, columns: [...columns, ...column_check.moved], unverified: pair_unverified_enabled ? [...unverified, ...column_check.unverified, ...text_results(source_text)] : [] };
+  return { mismatch, columns: [...columns, ...column_check.moved], unsure: column_check.unsure, unverified: pair_unverified_enabled ? [...unverified, ...column_check.unverified, ...text_results(source_text)] : [] };
 }
 
 /**
@@ -2173,6 +2238,12 @@ function check_pairs(source_text: string, blocks: DocBlock[], strict_columns: bo
 function check_columns(source_text: string, blocks: DocBlock[], strict_columns: boolean) {
   const moved: PairIssue[] = [];
   const unverified: PairIssue[] = [];
+  // 칸 구분이 어림인 원문(PDF 글자 간격)에서 칸 수가 다른 행: 같은 표의 다른 행이 원문과 칸 수가 맞으면 원문 칸 구분을 믿을 수 있으므로
+  // 그 행만 칸이 늘거나 줄어 값이 다른 열로 밀린 것으로 보고 주황 '직접 확인'으로 알린다 (2026-12-15 담당자 요청 — AI가 표에 빈 칸을 하나 더 넣어
+  // 결과값이 기준 열로 밀려도 PDF 원본에서는 아무 표시가 없었음, 가상 시험)
+  const unsure: PairIssue[] = [];
+  const odd_rows: { table: string; issue: PairIssue }[] = [];
+  const table_rows = new Map<string, { same: number; odd: number }>();
   const signature = (cells: string[]) => cells.flatMap((cell) => (cell_values(cell) ? cell_values(cell).split(" ") : [])).sort().join(" ");
   const show_line = (cells: string[]) => cells.map((cell) => cell.trim() || "(빈칸)").join(" | ");
   // 가로로 합친 칸에 가려진 칸은 뺀다 (2026-12-10): 원문(Word 칸·PDF 글자 간격)에는 합친 칸이 칸 하나라, 넣으면 뒤 칸 값이 한 칸씩 밀려 보인다.
@@ -2215,7 +2286,11 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
     const column_of = (j: number) => (use_full ? j : (meta.columns[j] ?? j));
     // 칸 수가 다를 때: 칸 구조가 확실한 원문(CSV·엑셀·Word)이면 뒤를 빈칸으로 채워 같은 칸끼리 비교하고(칸이 줄거나 늘어 값이 밀리면 경고),
     // 칸 구분이 어림인 원문(PDF 글자 간격)이면 위치를 판단하지 않는다 (값·짝 대조는 따로 함)
-    if (cells.length !== target.length && !strict_columns) continue;
+    const odd = cells.length !== target.length && !strict_columns;
+    const tally = table_rows.get(meta.id) ?? { same: 0, odd: 0 };
+    if (cells.length === target.length) tally.same += 1;
+    else tally.odd += 1;
+    table_rows.set(meta.id, tally);
     const width = Math.max(cells.length, target.length);
     // 칸마다 값 묶음을 순서 없이 비교한다: 칸 안의 순서(살모넬라 음성·리스테리아 양성 → Listeria positive, Salmonella negative)는
     // 번역 어순일 수 있고, 값이 바뀐 것은 값 대조·시험별 판정 짝이 따로 본다. 여기서는 값이 다른 칸으로 옮겨 갔는지만 본다
@@ -2224,13 +2299,27 @@ function check_columns(source_text: string, blocks: DocBlock[], strict_columns: 
     if (!diff.length) continue;
     const label = (j: number) => (header?.[j] ? `'${header[j]}'` : `${j + 1}번째`);
     const at_column = Math.min(diff[0], Math.max(0, target.length - 1));
-    moved.push({
+    const issue = {
       source: show_line(cells),
       target: `${show_line(target)} — ${diff.map((j) => `${label(j)} 칸: 원문 ${cells[j] || "(빈칸)"} → 번역 ${target[j]?.trim() || "(빈칸)"}`).join(", ")}`,
       at: cell_key(meta.id, meta.r, column_of(at_column)),
-    });
+    };
+    if (odd) {
+      // 주황 안내는 한 줄로: 밀린 첫 값이 원문 어느 칸에서 번역 어느 칸으로 갔는지와 칸 수 차이
+      const from = diff.find((j) => bag(cells[j] ?? ""));
+      const to = from === undefined ? -1 : target.findIndex((cell, k) => k !== from && bag(cell) === bag(cells[from]));
+      const gap = target.length - cells.length;
+      const count_note = gap > 0 ? `번역 칸이 ${gap}개 많음` : `번역 칸이 ${-gap}개 적음`;
+      const what = from === undefined ? count_note : `${cells[from]}: ${label(from)} 칸 → ${to >= 0 ? `${label(to)} 칸` : "다른 칸"} (${count_note})`;
+      odd_rows.push({ table: meta.id, issue: { ...issue, target: what } });
+    } else moved.push(issue);
   }
-  return { moved, unverified };
+  // 같은 표에서 원문과 칸 수가 같은 행이 둘 이상이고, 칸 수가 다른 행보다 많을 때만 (표 전체의 칸 구분이 어긋난 PDF는 알리지 않음)
+  for (const { table, issue } of odd_rows) {
+    const tally = table_rows.get(table)!;
+    if (tally.same >= 2 && tally.same > tally.odd) unsure.push(issue);
+  }
+  return { moved, unverified, unsure };
 }
 
 /**
@@ -2281,7 +2370,7 @@ function join_missing_value(fixes: SourceFix[], source_text: string) {
 /** column_mismatch: 값이 원문과 다른 칸(열)에 있음 */
 /** missing_lines: 원본 파일에는 있는데 번역본(AI가 옮긴 원문 칸)에서 찾을 수 없는 줄 → 통째로 빠졌을 수 있어 직접 확인 */
 /** result_unverified: 한 칸(문단)에 여러 시험의 판정이 있는데 어느 판정이 어느 시험의 것인지 정할 수 없음 → 직접 확인 */
-export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; fixes: SourceFix[]; /** 낱말 목록으로 읽은 것이 원문과 다름 (주황 '직접 확인'. 고칠 곳 수 count에는 세지 않는다. pair_mismatch도 같다) */ soft_fixes: SourceFix[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; pair_unverified: PairIssue[]; result_unverified: PairIssue[]; missing_lines: string[]; lost_rows: string[]; count: number };
+export type SourceCheck = { available: boolean; partial: boolean; missing: SourceItem[]; extra: SourceItem[]; fixes: SourceFix[]; /** 낱말 목록으로 읽은 것이 원문과 다름 (주황 '직접 확인'. 고칠 곳 수 count에는 세지 않는다. pair_mismatch도 같다) */ soft_fixes: SourceFix[]; ai_source: SourceItem[]; pair_mismatch: PairIssue[]; column_mismatch: PairIssue[]; /** 칸 구분이 어림인 원문(PDF 글자)에서 한 행만 칸 수가 원본과 달라 값이 다른 열로 밀렸을 수 있음 → 주황 '직접 확인' (count에 세지 않음) */ column_unsure: PairIssue[]; pair_unverified: PairIssue[]; result_unverified: PairIssue[]; missing_lines: string[]; lost_rows: string[]; count: number };
 
 const norm_text = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -2812,7 +2901,7 @@ function move_to_short_cell(missing: SourceItem[], blocks: DocBlock[]) {
 }
 
 function check_core(source_text: string | null, blocks: DocBlock[], partial = false, strict_columns = false): SourceCheck {
-  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], fixes: [], soft_fixes: [], ai_source: [], pair_mismatch: [], column_mismatch: [], pair_unverified: [], result_unverified: [], missing_lines: [], lost_rows: [], count: 0 };
+  const empty: SourceCheck = { available: Boolean(source_text?.trim()), partial, missing: [], extra: [], fixes: [], soft_fixes: [], ai_source: [], pair_mismatch: [], column_mismatch: [], column_unsure: [], pair_unverified: [], result_unverified: [], missing_lines: [], lost_rows: [], count: 0 };
   if (!source_text?.trim() || !has_any_target(blocks)) return empty;
   const target = layout(blocks, "target");
   const ai_layout = layout(blocks, "source");
@@ -2917,6 +3006,7 @@ function check_core(source_text: string | null, blocks: DocBlock[], partial = fa
   };
   fixes = fixes.filter((fix) => !ignored_of(fix.at).includes(file_fix_key(fix.text)));
   const columns_left = pairs.columns.filter((item) => !ignored_of(item.at).includes(file_column_key));
+  const unsure_left = pairs.unsure.filter((item) => !ignored_of(item.at).includes(file_column_key));
   const ai_left = ai_source.filter((item) => !ignored_of(item.at).includes(file_fix_key(`ai:${item.value}`)));
   const kept = { missing: fresh(missing), extra: fresh(extra), fixes: fresh(fixes), ai_source: fresh(ai_left), mismatch: fresh(pairs.mismatch), columns: fresh(columns_left), unverified: fresh(pairs.unverified), manual: fresh(manual) };
   return {
@@ -2929,6 +3019,7 @@ function check_core(source_text: string | null, blocks: DocBlock[], partial = fa
     ai_source: kept.ai_source,
     pair_mismatch: word_checks_enabled ? kept.mismatch : [],
     column_mismatch: kept.columns,
+    column_unsure: fresh(unsure_left),
     pair_unverified: kept.unverified,
     result_unverified: word_checks_enabled ? kept.manual : [],
     missing_lines: partial || all_approved(blocks) ? [] : find_missing_lines(source_text, blocks),

@@ -1,7 +1,7 @@
 // 두 언어로 나란히 찍힌 같은 줄 합치기 (merge_twin_lines)
 import assert from "node:assert/strict";
 import test from "node:test";
-import { merge_twin_lines, type DocBlock } from "../src/features/certificates/coa_document.ts";
+import { merge_twin_lines, verify_pair, type DocBlock } from "../src/features/certificates/coa_document.ts";
 
 const line = (id: string, kind: "title" | "heading" | "paragraph", source: string, target: string, more: Partial<DocBlock> = {}): DocBlock => ({ id, kind, source, target, ...more }) as DocBlock;
 
@@ -27,4 +27,28 @@ test("합치지 않는 경우: 원문까지 같음, 번역이 다름, 글자 없
   assert.equal(merge_twin_lines(pages), pages);
   const with_table: DocBlock[] = [line("b1", "title", "시험성적서", "Test Report"), { id: "b2", kind: "table", rows: [] }];
   assert.equal(merge_twin_lines(with_table), with_table);
+});
+
+test("한 줄에 두 언어로 이어 쓴 원문을 한 번만 옮기면 같은 번호를 두 번 세지 않는다", () => {
+  const messages = (source: string, target: string) => verify_pair(source, target).map((issue) => issue.message);
+  // 지어낸 각주 줄: 앞 토막(번호 포함)과 뒤 토막의 값이 같고, 번역은 한 번
+  assert.deepEqual(messages("4. (*) Phép thử theo ISO/IEC 17025/ Method is accredited with ISO/IEC 17025.", "4. (*) The test is accredited with ISO/IEC 17025."), []);
+  assert.deepEqual(messages("2. Hàm lượng chì 0,5 mg/kg/ Lead content 0,5 mg/kg", "2. Lead content 0,5 mg/kg"), []);
+  // 번역 값이 틀리면 그대로 알린다
+  assert.notDeepEqual(messages("4. (*) Phép thử ISO/IEC 17025/ Method ISO/IEC 17025.", "4. (*) The test ISO/IEC 17026."), []);
+  // 두 토막의 값이 다르면 나눠 보지 않는다
+  assert.notDeepEqual(messages("2. Hàm lượng chì 0,5 mg/kg/ Lead content 0,6 mg/kg", "2. Lead content 0,5 mg/kg"), []);
+  // 글 없는 값 나눔('5 / 5')은 병기가 아니다
+  assert.notDeepEqual(messages("Result: 5 / 5", "Result: 5"), []);
+  // 앞 토막은 이름표만, 뒤 토막에 이름표 + 값 (지어낸 머리말 줄)
+  assert.deepEqual(messages("Điểm tiếp nhận 1/ Service Office 1: Room 12, Street 34", "Service Office 1: Room 12, Street 34"), []);
+  assert.notDeepEqual(messages("Điểm tiếp nhận 1/ Service Office 1: Room 12, Street 34", "Service Office 1: Room 12, Street 35"), []);
+  assert.deepEqual(messages("Điểm tiếp nhận 1/Service Office 1: Room 12", "Service Office 1: Room 12"), []);
+  // AI가 '/'를 마침표로 옮겨 적은 줄: 두 토막의 글자 체계가 다를 때만(베트남어 ↔ 영어)
+  assert.deepEqual(messages("4. (*) Phép thử được công nhận theo yêu cầu của ISO/IEC 17025. Method is accredited with ISO/IEC 17025.", "4. (*) The test is accredited with ISO/IEC 17025."), []);
+  assert.notDeepEqual(messages("Lead is 0,5 mg/kg. Lead is 0,5 mg/kg again.", "Lead is 0,5 mg/kg."), []);
+  // 앞 토막에만 있는 값을 빠뜨리면 알린다
+  assert.notDeepEqual(messages("Mẫu 7 chai/ Sample: Room 12", "Sample: Room 12"), []);
+  // 두 번 모두 옮긴 번역은 전처럼 통과
+  assert.deepEqual(messages("Chì 5 mg/kg / Lead 5 mg/kg", "Lead 5 mg/kg / Lead 5 mg/kg"), []);
 });

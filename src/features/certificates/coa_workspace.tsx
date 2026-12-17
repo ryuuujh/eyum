@@ -981,7 +981,7 @@ export function CoaWorkspace({ top_country }: { top_country: string | null }) {
     const to_fix = source_left > 0 || summary.mismatch > 0 || Boolean(source?.missing_lines.length) || absent_pages(work.blocks, original?.pages).length > 0;
     // 낱말 목록으로 읽은 것이 다름(판정·낱말 비교 표현·시험명과 결과의 짝)은 주황: 칸 검사의 summary.manual(칸에서 [이 경고 무시]한 것은 빠진다)과 원본 대조의 pair_mismatch
     // 낱말만 고친 칸(화면 '내가 고친 곳 — 실수인지 확인', 위 '직접 확인'에 셈)도 주황 (2026-12-11 캡처에서 화면은 '직접 확인 1'인데 창은 상자 없음)
-    const to_check = Boolean(source && (source.pair_unverified.length || source.pair_mismatch.length)) || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0 || summary.mine > 0 || mine_at.size > 0 || summary.edited > 0 || summary.saved_edited > 0;
+    const to_check = Boolean(source && (source.pair_unverified.length || source.pair_mismatch.length || source.column_unsure.length)) || summary.empty > 0 || summary.unclear > 0 || summary.manual > 0 || summary.mine > 0 || mine_at.size > 0 || summary.edited > 0 || summary.saved_edited > 0;
     const ok = await ask({
       title: "검수 완료 저장",
       message: (
